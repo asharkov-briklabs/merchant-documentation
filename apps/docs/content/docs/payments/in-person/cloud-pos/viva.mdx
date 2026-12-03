@@ -1,0 +1,122 @@
+---
+title: "Coming from Viva"
+description: "Move an existing Viva integration to VINR."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/viva"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+If your POS already speaks the Viva ECR wire protocol to a directly-connected terminal, `POST
+/pos-transactions/viva` (see
+[`createPosTransactionViva`](/api-reference/pos-transactions#run-a-card-operation-on-a-terminal-viva-ecr-dialect)) accepts the
+same framed message. It answers with the same framed shape, addressed over HTTP instead of a
+socket. Both directions are `text/plain`. The frame format matches the Viva POS Integration Guide
+exactly. It has a 4-digit UTF-8 byte-length prefix, a leading `|`, and pipe-delimited, positionally
+indexed fields.
+
+```bash
+curl "https://api.vinr.com/pos-transactions/viva?terminalId=0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3" \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: text/plain" \
+  --data-raw '0034|002690|200|00|sale-001|10.00|0000'
+```
+
+```
+0171|002690|210|00|00|CHIP/PIN~RRN:000123456789|||000045|123456||10.00|1010|00|00|00|00|00|00|16000001|1069120310000201|1069120310||||||||TXNREF123|2026-07-17T10:30:00+03:00|1
+```
+
+## What's the same
+
+- The frame format, field indices, and `text/plain` framing.
+- Idempotency on your request id (frame field 4), the three-minute delivery window, and the
+  `EXPIRED`/`UNKNOWN` distinction. See [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses).
+- Amounts on the wire stay in **major units** (`10.00`, not `1000`). This is the one dialect where
+  they aren't minor units.
+
+## What's different
+
+**Addressing lives in the query string, not the frame.** A real Viva connection is addressed by
+having dialled that terminal's socket. Over HTTP, you supply exactly one of `terminalId` or
+`serialNumber` as a query parameter instead. The frame itself carries no terminal field.
+
+**Only three message types are executed:**
+
+| `msgType` | `msgCode` | Operation | Response `msgType` |
+| --------- | --------- | --------- | ------------------ |
+| `200`     | `00`      | Sale      | `210`              |
+| `100`     | `00`      | Preauth   | `110`              |
+| `200`     | `04`      | Reversal  | `210`              |
+
+Anything else answers `UN`. That is not an HTTP error but a refusal frame. **This route always answers `200`
+at the HTTP level.** Refusals, declines and "no answer yet" all come back as a frame with a code in
+field 4. Read that field, not the HTTP status line.
+
+**No poll or callback mode.** A real Viva connection is one request, one response, then the socket
+closes. So this dialect doesn't invent a fire-and-forget mode. Every request holds open for the
+deployment's configured maximum. If you need to poll or receive a callback, send the same
+transaction through the [canonical JSON route](/docs/payments/in-person/cloud-pos) instead.
+
+**STAN-only reversals aren't supported.** A reversal might name the original transaction only by
+session id (field 8 absent). VINR refuses it with `NO`. On a directly-connected terminal, the
+terminal can search its own log. In cloud mode, VINR never saw the original transaction and can't
+resolve it. Send the `orderCode` the original response returned, at field 8.
+
+**Currency has no field in the frame.** It's resolved from the acceptance currencies configured on
+the terminal's account. If exactly one currency is configured, that one is used. Zero, or more than
+one, refuses the request (`IP`). If your account accepts more than one currency, use the
+[canonical JSON route](/docs/payments/in-person/cloud-pos) instead. It states the currency explicitly.
+
+**Field 15 must carry the `EV1` marker for field 12 to be read.** Send it on `SALE`, `PREAUTH` and
+`CANCEL` to attach a charging session. On an unmarked frame, field 12 (charging session id) is
+ignored, not treated as a charging session. This matches the terminal's own rule. Of the EV1
+extension block, only field 12 is read here. Field 13 (`parentCommandId`) and field 14 (currency)
+are not. A reversal still takes its parent from field 8. Currency is still resolved from the
+account as above. `chargingSessionId` is read but never echoed back on this dialect's replies,
+unlike the canonical route. Correlate on your own request id, or read the session back from
+`GET /pos-transactions/{id}`. See [EV charging sessions](/docs/payments/in-person/cloud-pos/ev-charging).
+
+## Move to the canonical route
+
+Other Viva messages, such as installments or preauth completion, get a `UN` refusal frame. To
+migrate, move to `POST /pos-transactions`. That route also has `CAPTURE`, `INCREMENT_PREAUTH` and
+`REFUND`.
+
+- Run preauth completion as `CAPTURE`. See
+  [Pre-authorize and capture](/docs/payments/in-person/cloud-pos/preauth).
+- Use `callbackUrl` instead of poll or callback modes. See
+  [Get the result](/docs/payments/in-person/cloud-pos/results).
+- Send `currency` if your account accepts several currencies.
+
+## Response field mapping
+
+For the three executed operations, the response frame carries these fields:
+
+- `4` response code
+- `5` response message
+- `8` reference number
+- `9` auth code
+- `11` amount in major units
+- `20` order code
+- `21` short order code: the first 10 characters of the order code, or empty if it's shorter than 10
+- `29` transaction id
+- `30` transaction date/time
+
+The response `msgType` is derived from the operation, not echoed from your request. `msgCode` is
+echoed.
+
+## Next steps
+
+<Cards>
+<Card title="Local (LAN) integration" href="/docs/payments/in-person/local">The direct, unauthenticated alternative to Cloud POS, for a POS on the same network as the terminal.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">Reading `EXPIRED` vs. `UNKNOWN` on a Viva-dialect request.</Card>
+</Cards>
+

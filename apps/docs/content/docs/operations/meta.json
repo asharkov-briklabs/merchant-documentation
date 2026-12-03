@@ -1,19 +1,19 @@
 {
-  "root": true,
   "title": "Operations",
-  "icon": "Activity",
   "pages": [
-    "index",
     "dashboard",
-    "account-management",
+    "---Money---",
+    "balances",
     "settlement",
     "payouts",
-    "reconciliation",
-    "reporting",
-    "balances",
-    "risk-management",
+    "reserves-and-holds",
+    "currencies",
+    "---Records---",
+    "reports",
+    "---Risk and disputes---",
+    "risk",
     "disputes",
-    "optimization",
-    "monitoring-and-alerts"
+    "---Compliance---",
+    "compliance"
   ]
 }

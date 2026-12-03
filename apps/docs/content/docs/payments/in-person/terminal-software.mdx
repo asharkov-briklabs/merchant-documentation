@@ -1,0 +1,62 @@
+---
+title: Terminal software and updates
+description: The VINR payment application that runs on every terminal, how updates reach devices, unattended mode for self-service estates, and the rules for third-party apps on the device.
+status: confirmed
+questions: ["Q-POS-02"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: concept
+---
+
+Every [supported terminal](/docs/payments/in-person/terminals) runs **VINR's own payment application** on
+Android. The application:
+
+- Takes the payment.
+- Prints the receipt.
+- Applies the [terminal settings](/docs/payments/in-person/setup/settings) composed for the device.
+- Keeps open the management connection that [Cloud POS](/docs/payments/in-person/cloud-pos) uses to
+  reach the terminal.
+
+## Updates
+
+VINR's terminal management system pushes updates **over the air**, in maintenance windows.
+You don't install updates yourself. You can't pin a terminal to an older version. Every device on
+your account runs the current application. A terminal that's switched off during a window gets
+the update the next time it's online and idle.
+
+
+
+## Unattended and kiosk mode
+
+For self-service estates, the application can run in an **unattended (kiosk) mode**. Examples are
+vending, EV charging, ticketing and parking. In this mode:
+
+- There's no cashier interaction.
+- The amount comes from the POS or charge point over Cloud POS.
+- The screen shows only the cardholder steps.
+
+Set the terminal's
+[acceptance profile](/api-reference/terminals#override-the-acceptance-profile-for-one-terminal) and
+the CAT level in its [profile](/api-reference/terminals#the-terminal-profile-object) accordingly. See
+[EV charging sessions](/docs/payments/in-person/cloud-pos/ev-charging) for the lifecycle unattended terminals
+typically run.
+
+## Third-party applications on the device
+
+Terminals are locked to the VINR application. You can run another application on the device
+**on request, for approved POS partners only**.
+VINR must review the application first. It isn't a self-serve option, and it isn't available to
+individual merchants.
+
+## What the merchant sees
+
+- The application's own screens are available in English, Bulgarian, Greek, Portuguese and
+  Romanian. The default comes from your account. You can override it per location.
+- The terminal's settings screen shows the current application version. Quote it when you
+  contact [support](/docs/support) about a device.
+
+## Related
+
+- [Activate a terminal](/docs/payments/in-person/setup/activate)
+- [Network and connectivity](/docs/payments/in-person/network)
+- [Terminal settings](/docs/payments/in-person/setup/settings)

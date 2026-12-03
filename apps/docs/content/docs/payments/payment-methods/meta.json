@@ -1,8 +1,9 @@
 {
   "title": "Payment methods",
-  "collapsible": false,
   "pages": [
-    "add-payment-methods",
-    "manage-payment-methods"
+    "cards",
+    "google-pay",
+    "apple-pay",
+    "click-to-pay"
   ]
 }

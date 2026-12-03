@@ -1,0 +1,282 @@
+---
+title: "Verify a card with Elements"
+description: "Check a card and the name on it without charging it, with a zero-amount Elements intent."
+status: verified
+source: "https://docs.vinr.com/docs/payments/scenarios/verify-a-card-with-elements"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+**Available with [Elements](/docs/payments/elements).**
+
+Check a customer's card before you rely on it. You confirm two things:
+
+- The card is good.
+- The name you hold for the customer is the name the issuer holds.
+
+For example, check when a player opens a wallet, or before you pay a withdrawal to them. The
+customer enters the card in the Elements form. The issuer approves a zero-amount verification.
+Nothing is reserved or charged.
+
+## Create the intent
+
+Call [`POST /checkout/intent`](/api-reference/payment-intents#create-a-payment-intent) from your server
+with `amount: 0`. Send the customer's name as `cardholder`, and their `customer.email`. The card
+submit needs an email.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/intent \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{
+    "amount": 0,
+    "currency": "EUR",
+    "customer": { "customerId": "player-4471", "email": "ada@example.com" },
+    "cardholder": { "firstName": "Ada", "lastName": "Lovelace" }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/intent', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": 0,
+    "currency": "EUR",
+    "customer": {
+      "customerId": "player-4471",
+      "email": "ada@example.com"
+    },
+    "cardholder": {
+      "firstName": "Ada",
+      "lastName": "Lovelace"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 0,
+        "currency": "EUR",
+        "customer": {
+            "customerId": "player-4471",
+            "email": "ada@example.com",
+        },
+        "cardholder": {
+            "firstName": "Ada",
+            "lastName": "Lovelace",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/intent');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 0,
+    'currency' => 'EUR',
+    'customer' => [
+      'customerId' => 'player-4471',
+      'email' => 'ada@example.com'
+    ],
+    'cardholder' => [
+      'firstName' => 'Ada',
+      'lastName' => 'Lovelace'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 0,
+      "currency": "EUR",
+      "customer": {
+        "customerId": "player-4471",
+        "email": "ada@example.com"
+      },
+      "cardholder": {
+        "firstName": "Ada",
+        "lastName": "Lovelace"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent")
+{
+    Content = new StringContent("""
+{
+      "amount": 0,
+      "currency": "EUR",
+      "customer": {
+        "customerId": "player-4471",
+        "email": "ada@example.com"
+      },
+      "cardholder": {
+        "firstName": "Ada",
+        "lastName": "Lovelace"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+- **`cardholder`** is optional. `lastName` is required when the object is present, and each part is
+  at most 35 characters and not blank. Send the name as you hold it, in its parts. VINR passes the parts
+  on to the issuer without splitting them again.
+- **`cardholder` is accepted only with `amount: 0`.** On any other amount, VINR refuses the request
+  with `400`.
+- **With `cardholder`, the Elements form shows no name field.** You've already said whose card it
+  should be. Without `cardholder`, the form asks the customer for their name. Once the name check is
+  on for your account, the issuer check uses that name.
+- **A card is saved only with `saveCard: true`.** Leave it out, or send `false`, for a one-off
+  verification. With `true` the card is saved too, and `token` comes back on your read below, as in
+  [Save a card](/docs/payments/scenarios/save-a-card). Saving needs a completed 3-D Secure. Some cards
+  can't be authenticated, such as one not enrolled in 3-D Secure. VINR doesn't save such a card,
+  and the attempt fails as `authentication_failed`.
+
+The rest is as in the [Elements quickstart](/docs/payments/elements):
+
+1. Mount the form.
+2. Call `submit()`.
+3. Send the encrypted card to
+   [`process`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent).
+
+## 3-D Secure
+
+Every zero-amount verification through Elements asks for 3-D Secure. The customer may go
+through a challenge. A challenge that fails, or that the issuer rejects, fails the attempt. See
+[Handle a challenge](/docs/payments/3d-secure/handle-a-challenge).
+
+## Read the result
+
+VINR sends no webhook for this. Once Elements reports completion, read the intent from your server
+with your `X-Api-Key`. Keep reading until `status` is final:
+
+```json
+{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "succeeded",
+  "amount": 0,
+  "currency": "EUR",
+  "cardholderProvided": true,
+  "threeDS": {
+    "transStatus": "Y",
+    "eci": "05",
+    "challenged": true,
+    "liabilityShift": true
+  },
+  "nameVerification": { "result": "MATCH", "code": "M" }
+}
+```
+
+`threeDS` is how the customer was authenticated. `nameVerification` is the issuer's answer to the
+name check. It's present once the attempt is final and reached the issuer, a decline included.
+The name check runs once VINR has turned it on for your account. Ask your VINR contact. Until then,
+the verification still runs with 3-D Secure, and `nameVerification` reads `NOT_PERFORMED`.
+
+| `result`        | `code` | Meaning                                                                                    |
+| --------------- | ------ | ------------------------------------------------------------------------------------------ |
+| `MATCH`         | `M`    | The name matches the one the issuer holds.                                                 |
+| `PARTIAL_MATCH` | `P`    | Some of it matches, for instance a missing middle name or an initial.                      |
+| `NO_MATCH`      | `N`    | The name does not match.                                                                   |
+| `NOT_PERFORMED` | `X`    | The check did not run: it is not turned on for your account, or the issuer did not run it. |
+| `NOT_SUPPORTED` | `Z`    | The issuer does not support the check.                                                     |
+| `NOT_AVAILABLE` | blank  | The issuer returned no answer.                                                             |
+
+Without your key, or with another account's, `nameVerification` is left out. The browser never sees
+it. A read without your key says only `cardholderProvided` about the name: whether you sent one.
+
+## What a success means
+
+`succeeded` means the card's issuer approved the verification, whatever the name result. A
+`NO_MATCH` can sit on a succeeded intent. VINR doesn't decide for you what a partial or no match
+means. That's your policy. You can accept it, ask the customer to try another card, or send it to
+manual review.
+
+The check does not cover every card type. Visa non-reloadable prepaid, Business and Commercial
+cards, and Mastercard fleet and central travel cards come back without a name result. **Don't refuse
+a customer only because no name result came back** on one of those. Refuse on a result you
+actually received.
+
+## Try it in the sandbox
+
+The name check has to be on for your sandbox account too. Otherwise `nameVerification` reads
+`NOT_PERFORMED` whatever name you send. Use the [test cards](/docs/developers/testing#test-cards).
+They're enrolled in 3-D Secure, so the verification authenticates and a card can be saved. Other
+card numbers skip 3-D Secure in the sandbox, and with `saveCard: true` their attempt fails.
+
+Once the check is on, the sandbox answers from the name, so you can exercise each branch of your
+policy:
+
+| Name                                      | Result                                                |
+| ----------------------------------------- | ----------------------------------------------------- |
+| Two words or more, such as `Ada Lovelace` | `MATCH`                                               |
+| One word, such as `Lovelace`              | `PARTIAL_MATCH`                                       |
+| A last name of `NOMATCH`                  | `NO_MATCH`                                            |
+| A last name of `CHALLENGE`                | A 3-D Secure challenge, then the name result as above |
+
+This holds for Visa and for Mastercard.
+
+## Next steps
+
+<Cards>
+<Card title="Save a card" href="/docs/payments/scenarios/save-a-card">Keep the verified card as a token.</Card>
+<Card title="Verify a card" href="/docs/payments/scenarios/verify-a-card">The same check from your server with the Payments API.</Card>
+<Card title="How 3DS works" href="/docs/payments/3d-secure">What the challenge asks of the customer.</Card>
+</Cards>
+

@@ -34,13 +34,13 @@ export function ApiTopBar() {
             Docs
           </Link>
           <Link
-            href="/docs/troubleshooting/support"
+            href="/docs/support"
             className="hidden h-8 items-center rounded-md px-2.5 text-[13px] font-medium text-vinr-50/[0.72] transition-colors hover:bg-white/[0.08] hover:text-vinr-50 md:flex"
           >
             Support
           </Link>
           <a
-            href="https://dashboard.vinr.com"
+            href="https://id.vinr.com/"
             target="_blank"
             rel="noopener noreferrer"
             className="flex h-8 items-center rounded-md border border-white/[0.14] px-3.5 text-[13px] font-medium text-vinr-50 transition-colors hover:bg-white/[0.08]"

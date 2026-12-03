@@ -1,0 +1,9 @@
+{
+  "title": "Direct API",
+  "pages": [
+    "card-and-order-data",
+    "phone-and-mail-orders",
+    "network-tokens",
+    "response"
+  ]
+}

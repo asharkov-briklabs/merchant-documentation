@@ -1,0 +1,51 @@
+---
+title: Handle results
+description: How VINR reports the outcome of a payment — the numeric response code, soft and hard declines, HTTP errors on each API, and which calls you can safely retry.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+---
+
+Every payment ends in a result, and the shape of that result depends on which API produced it. This
+section explains how to read a result correctly, what to tell the customer, and when a retry is safe.
+Get this right before you go live: a payment handled as "failed" when it was approved, or retried
+when it was already charged, is the most expensive class of integration bug.
+
+## Two conventions, one rule
+
+The **Payments API** returns **HTTP 200 for every processed transaction**, approved or declined; the
+outcome is the four-digit `code` in the body. The **Checkout, Transactions and In-person APIs** use
+real HTTP status codes and a JSON error envelope. In both cases the rule is the same: branch on the
+body, not on the status line alone.
+
+| First digit of `code` | Meaning | What to do |
+|---|---|---|
+| `2` | Approved (`2010` is a *partial* approval — check `amount`) | Fulfil, or collect the shortfall |
+| `3` | Soft decline | Retry with a corrected detail, another card, or later |
+| `4` | Risk decline by VINR | Do not retry as-is; offer another method |
+| `5` | Hard decline by the issuer | Never retry; ask for another card |
+| `6` | Strong customer authentication (`6000` = show the 3DS challenge) | Continue the flow |
+| `7` | Processor or format error | Read `additionalDetails`; fix the request or the state |
+
+## Pages in this section
+
+<Cards>
+<Card title="Response codes" href="/docs/results/response-codes">The full code table, range by range, with what each code means and which ones never reach you because VINR retries them for you.</Card>
+<Card title="Visa and Mastercard codes" href="/docs/results/response-codes/scheme-codes">Which Visa and Mastercard response codes produce which VINR code, and the advice codes that change the answer.</Card>
+<Card title="Verification results" href="/docs/results/response-codes/verification-results">The values of `avsResultCode`, `cvv2ResultCode` and `aniResultCode`: address, security code and account name checks.</Card>
+<Card title="Declines and retries" href="/docs/results/declines">Soft versus hard declines, partial approvals, the attempt limit on sessions and intents, and what to tell the customer — never the reason.</Card>
+<Card title="Errors" href="/docs/results/errors">The `400`/`401` shapes of the Payments API, the Checkout API's error envelope and its code-to-status table, and the `Brik-Trace-Id` header on every response.</Card>
+<Card title="Idempotency" href="/docs/results/idempotency">Which calls are safe to repeat after a timeout — hosted checkout and the Transactions and In-person APIs — and how to recover on the Payments API, which does not deduplicate today.</Card>
+</Cards>
+
+## What the customer should see
+
+Keep the message generic — "Your payment couldn't be completed, please try a different card" covers
+nearly every case. Never show the response code, the issuer's message or anything about *why* a risk
+or fraud decline happened; those reasons are internal to VINR and the issuer. Log the full response
+on your side instead, with the `Brik-Trace-Id`, so support can trace it.
+
+## Related
+
+- [API reference — Errors](/api-reference/errors) and [Response codes](/api-reference/response-codes)
+- [Troubleshooting](/docs/troubleshooting) — the ten most common integration failures

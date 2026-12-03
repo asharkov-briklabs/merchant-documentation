@@ -1,0 +1,14 @@
+{
+  "title": "Cloud POS",
+  "pages": [
+    "results",
+    "idempotency",
+    "statuses",
+    "callbacks",
+    "preauth",
+    "refunds",
+    "tips",
+    "ev-charging",
+    "viva"
+  ]
+}

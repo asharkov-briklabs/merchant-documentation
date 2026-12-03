@@ -1,0 +1,51 @@
+---
+title: E-commerce plugins
+description: VINR's published plugins for WooCommerce, Shopify, Magento / Adobe Commerce, Salesforce Commerce Cloud, PrestaShop, OpenCart and Shopware 6 — one page per platform with install, configure, payment methods, refunds, test and go-live steps.
+status: confirmed
+questions: ["Q-PLUG-01"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+A VINR plugin adds VINR as a payment method to your shop platform without custom code: the shopper
+is sent to [hosted checkout](/docs/payments/checkout) (or pays in Elements card fields
+inside the shop's checkout, depending on the plugin), and the order is marked paid once the plugin
+has verified the result with VINR. Refunds issued from the shop admin go through the
+[Transactions API](/api-reference/transaction-operations).
+
+| Platform | Plugin page |
+|---|---|
+| WooCommerce (WordPress) | [WooCommerce](/docs/payments/plugins/woocommerce) |
+| Shopify | [Shopify](/docs/payments/plugins/shopify) |
+| Magento / Adobe Commerce | [Adobe Commerce](/docs/payments/plugins/adobe-commerce) |
+| Salesforce Commerce Cloud | [Salesforce Commerce Cloud](/docs/payments/plugins/salesforce-commerce-cloud) |
+| PrestaShop | [PrestaShop](/docs/payments/plugins/prestashop) |
+| OpenCart | [OpenCart](/docs/payments/plugins/opencart) |
+| Shopware 6 | [Shopware 6](/docs/payments/plugins/shopware-6) |
+
+Every plugin page follows the same structure: where to get it, supported platform versions, install,
+configure (API key, checkout configuration), payment methods it offers, refunds from the admin,
+testing, going live, and troubleshooting. VINR engineering is supplying, per plugin, the marketplace
+link, the maintainer, the integration type and the supported versions and features; the pages carry
+the confirmed details as they arrive.
+
+## Which integration a plugin uses
+
+- **Hosted checkout redirect** — the shop redirects to `checkout.vinr.com` and the plugin verifies
+  the result server-side. No card data touches the shop; PCI scope stays at SAQ A.
+- **Elements in the shop checkout** — card fields render inside the shop's own checkout page in the
+  VINR iframe. Also SAQ A, with a custom look.
+
+Each plugin page states which one it uses.
+
+## Keeping plugins current
+
+Plugins are versioned with the shop platform. Update when a new version is published for your
+platform version; the changelog of each plugin states whether an update is required for a VINR API
+change. See [Versioning](/api-reference/versioning).
+
+## Related
+
+- [Checkout](/docs/payments/checkout)
+- [Use VINR without code](/docs/get-started/no-code)
+- [Refunds](/docs/payments/operations/refunds)

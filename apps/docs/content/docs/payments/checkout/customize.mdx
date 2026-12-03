@@ -1,0 +1,276 @@
+---
+title: "Customize hosted checkout"
+description: "Adjust what the hosted payment page shows and where it sends the customer afterwards."
+status: verified
+source: "https://docs.vinr.com/docs/payments/checkout/customize"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Two different things control what a hosted checkout session looks like. **Branding and feature
+toggles** live in a checkout configuration that VINR sets up for your account. You
+reference it by `configId`, so you don't send these on every session. **Cart, currency and promo
+codes** are yours to set on every [`POST /checkout/session`](/api-reference/sessions#create-a-hosted-checkout-session)
+call. The customer can still change some of them on the page afterwards. The checkout
+page itself talks to VINR to apply the change; there's no call for your server to make.
+
+## Branding and feature toggles
+
+Ask [VINR support](https://support.vinr.com) to set up a checkout configuration for you. It covers colors,
+logo, font, and which optional fields and payment methods the page offers. VINR gives you back a
+`configId`. Pass it on `POST /checkout/session` (or `POST /checkout/intent`) to use it instead of
+your account's default.
+
+A configuration controls:
+
+| Field                                                             | Controls                                                                                                                                                                        |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `primaryColor`, `backgroundColor`, `borderStyle`                  | Accent color, background and border style of the payment page.                                                                                                                  |
+| `logo`, `logoShape`                                               | Your logo (base64 data URI) and whether it's cropped to a circle or a square.                                                                                                   |
+| `fontFamily`                                                      | A Google Fonts family name, or `system` for the platform default.                                                                                                               |
+| `submitType`                                                      | The wording of the pay button — see [The pay button](#the-pay-button).                                                                                                          |
+| `buyerNameCollection`                                             | `off`, `optional` or `required`: whether the page asks for the buyer's own name — see [Buyer details](#buyer-details).                                                          |
+| `phoneCollection`                                                 | `off`, `optional` or `required`: whether the page asks for a phone number — see [Buyer details](#buyer-details).                                                                |
+| `allowShippingDetails`                                            | Whether shipping details are collected — see [Shipping](#shipping).                                                                                                             |
+| `allowBusinessPurchases`                                          | Whether the customer may pay as a business — see [Business purchases](#business-purchases).                                                                                     |
+| `termsUrl`, `privacyUrl`, `refundPolicyUrl`, `allowTermsAccepted` | Your policy links, and whether the customer must tick that they accept the terms — see [Terms and policies](#terms-and-policies).                                               |
+| `allowQuantityChange`                                             | Whether the customer may change cart item quantities at all.                                                                                                                    |
+| `allowTaxSupport`                                                 | Whether tax is calculated and shown on the page, at the rate configured on your account.                                                                                        |
+| `allowAddressAutocomplete`                                        | Whether address autocomplete is offered while typing.                                                                                                                           |
+| `allowSaveCard`                                                   | Whether the customer is offered a box to save their card for next time — see [Save a card](/docs/payments/scenarios/save-a-card#save-a-card-at-checkout).                        |
+| `captureMethod`                                                   | `sale`, `manual` or `estimated`: whether the payment is captured at once or held — see [Authorize now, capture later](/docs/payments/scenarios/capture#hold-a-checkout-payment). |
+| `allowPromoCode`                                                  | Whether a promo code field is shown — see [Promo codes](#promo-codes) below.                                                                                                    |
+| `allowSuggestedProducts`                                          | Whether cross-sell `suggestedItems` are shown.                                                                                                                                  |
+| `enableApplePay`, `enableGooglePay`, `enableClickToPay`           | Which wallets are offered — see [Payment methods](/docs/payments/payment-methods/cards).                                                                                 |
+
+The resolved configuration comes back as `checkoutConfig` on the `Session` you get from every
+session call. It's read-only from your side: set it once through VINR, not per session. You can override four of
+its settings for a single session when you create it: `submitType`,
+`buyerNameCollection`, `captureMethod`, and `saveCard` in place of `allowSaveCard`.
+
+## The pay button
+
+`submitType` sets the wording of the pay button. `pay` reads "Pay €8.50" and `donate` reads "Donate €8.50".
+`book` reads "Book for €8.50" and `subscribe` reads "Subscribe for €8.50". `auto`, the default, reads as `pay`.
+The wording is translated into the page's language, and the amount is formatted for it. A session
+that only saves a card (amount `0`) reads "Save card" whatever `submitType` says.
+
+Subscribe changes the wording only; it doesn't create a subscription.
+
+A `submitType` sent on session create wins over your checkout configuration's. A
+[payment link](/docs/payments/payment-links) can set its own, which wins over
+its configuration's. With none set the button reads "Pay".
+
+`donate` changes the wording only, too. To let a donor choose the amount, use a
+[payment link](/docs/payments/payment-links#what-a-link-can-be-set-up-to-do) with a customer-chosen
+amount. With [Elements](/docs/payments/elements) you render your own pay button and set its wording
+yourself, so `submitType` doesn't apply. Tips are available in person only.
+
+## Buyer details
+
+The page always asks for the customer's email, the cardholder's name and a billing address. There
+is no setting to switch them off. A billing address needs a valid country. Which countries also
+need a postcode or a state is the page's own rule, checked as the customer types. Send `customer`
+and `billingAddress` on session create to prefill them. The customer can edit them. The page
+shows them only while the session is open and for 30 minutes after you created it.
+
+Two more details are yours to switch on:
+
+- **The buyer's own name** (`buyerNameCollection`). A "Your name" field separate from the name on
+  the card, `optional` or `required`. It comes back as `buyerName` on the session result. When the
+  customer pays with a wallet and leaves it blank, the name on the wallet sheet stands in for it.
+- **A phone number** (`phoneCollection`), `optional` or `required`. It's passed to the card's issuer
+  as part of 3-D Secure. When the page also asks for a shipping address, the customer can reuse it
+  as the recipient's phone.
+
+Both are `off` unless you turn them on.
+
+## Shipping
+
+Turn on `allowShippingDetails` in your checkout configuration and the page asks for a shipping
+address. That's the recipient's name, an address and, optionally, a phone number. A box
+"Billing address is same as Delivery address" follows, ticked by default. If it's unticked, the page asks for the
+billing address too. `allowShippingDetails` is off by default.
+
+To spare the customer typing it, send `shippingDetails` on session create:
+
+```json
+{
+  "shippingDetails": {
+    "name": "Ana Petrova",
+    "phone": "+359888123456",
+    "address": { "line1": "12 Vitosha Blvd", "city": "Sofia", "postalCode": "1000", "country": "BG" }
+  }
+}
+```
+
+The page fills the form with it. The customer can still edit it, within the same 30 minutes as
+the other prefilled details. A payment with Apple Pay or Google Pay takes the shipping address from
+the wallet sheet instead. It takes the phone from there too when you ask for one.
+
+What VINR does with it:
+
+- It's sent to the card's issuer with the payment (3-D Secure) and used in fraud checks.
+- It stays on the session after payment. Read `shippingDetails` from the
+  [session result](/api-reference/sessions#get-the-outcome-of-a-completed-session) with your API key, until the
+  session expires. It's also kept on the payment's record, where
+  [`GET /transactions/{txRef}`](/api-reference/transactions#get-a-transaction) returns it as
+  `shipping`.
+- On the customer's device, the page can remember an address for next time. It shows a box "Save this
+  address for next time", unticked. This is stored on that device only, never with VINR.
+
+The checkout doesn't offer delivery methods, pickup points or shipping fees. You can't price
+shipping per country or weight, and there's no chosen method to read back. If you charge for
+shipping, add it as a cart line and include it in `amount`.
+
+### Business purchases
+
+Turn on `allowBusinessPurchases` to offer an "I'm purchasing as a business" box, independent of
+shipping. Ticked, it asks for a company name and an optional VAT number, with a country selector.
+The page checks the number's format as the customer types it. It sends the number with the country prefix
+(`BG175074752`).
+
+The company name and VAT number come back as `business` on the session result with your API key.
+They're kept on the payment's record as `purchaseData.companyName` and `purchaseData.vatNumber`.
+They're not printed on the card statement.
+
+## Tax
+
+Turn on `allowTaxSupport` and the page calculates and shows tax. It applies one rate: the rate
+configured on your account. `allowTaxSupport` is part of your checkout configuration, so VINR sets
+it. You can't turn it on per session.
+
+Your own tax ID is `taxId` in `merchantInfo`, the merchant details shown on the page. A business
+buyer's VAT number comes back as described in [Business purchases](#business-purchases).
+
+**Reporting** in the VINR Dashboard has Balance, Fees and Payment accounting reports. None of them
+is a tax report.
+
+## Terms and policies
+
+Your terms, privacy policy and refund policy links are set on the online location your checkout
+runs under. That location is the website, app or phone desk your store is. Each link can be overridden on a checkout
+configuration. VINR sets them up with the rest of your checkout configuration.
+
+- The **privacy policy** and **refund policy** show as plain links under the pay button.
+- The **terms** show as a box, "I agree to the Terms of Service", when `allowTermsAccepted` is on
+  and a terms link is set. For a card, the customer ticks it before paying. A wallet payment shows
+  "By paying with Google Pay you agree to the Terms of Service" instead of a box.
+
+Each acceptance is recorded with the payment. The record holds when it happened, the links the customer saw, the
+wording version and language of the page, and the customer's IP address and browser. Read it as
+`consent` on the session result with your API key, or as `consent` on the payment's record in the
+Transactions API. It's kept for as long as the transaction record is.
+
+## Cart items and quantity change
+
+`cartItems` on session create is the line-item list shown on the page:
+
+```json
+{
+  "cartItems": [
+    {
+      "id": "espresso",
+      "name": "Espresso",
+      "price": 350,
+      "quantity": 1,
+      "maxQuantity": 5,
+      "allowQuantityChange": true
+    }
+  ]
+}
+```
+
+`price` is per unit, in minor units of the session's currency. It's never editable by the
+customer or the browser; only quantities are. If `allowQuantityChange` is on (per item, and at
+the checkout-config level), the customer can change a quantity directly on the page. The page
+talks to VINR to apply it, so there's nothing for your server to do. VINR recomputes the session
+total from the stored item prices, so you never need to resend `amount`. An unrecognized item, a
+quantity below 1, or a quantity above the item's `maxQuantity` is rejected on the page. A
+multi-currency cart item can carry a `prices` map (currency code → minor-unit price). The same
+item is then priced correctly after a [currency switch](#multi-currency).
+
+### Cart items travel with the payment
+
+The cart items also travel with the payment as its basket. The item `id` is your SKU. `name`,
+`quantity` and `price` (per unit, minor units) are the rest of the line. Loyalty campaigns can reward
+the products in a basket, including campaigns a brand pays for. Use the same `id` for a product
+every time you sell it.
+
+A basket is bounded:
+
+- at most 100 lines;
+- `id` 1–64 characters of `A–Z`, `a–z`, `0–9`, `.`, `_` and `-`;
+- `name` 1–255 characters;
+- `quantity` 1–9999;
+- `price` at least `0`.
+
+Hosted checkout never refuses a session over it. A cart that breaks one of these bounds is left off the payment
+without a line to say so. The payment goes ahead as it would have. Payment links carry their cart items
+the same way. The lines may add up to more than the amount charged. That's because a promo code lowers the charge and
+not the list prices.
+
+## Promo codes
+
+Promo codes belong to your checkout configuration, the same place as branding. Ask VINR to add
+each code, its percentage discount and, optionally, a minimum purchase amount. Turn on the
+field with `allowPromoCode`. There's nothing to send on session create. The customer enters the
+code directly on the checkout page, and the page sends it to VINR for validation.
+
+VINR checks it case-insensitively against the codes configured for that session's `configId`.
+VINR computes the percentage discount server-side. The session's `appliedPromoCode` (`code`,
+`discountType`, `discountAmount`) reflects the resolved result once you read it back, e.g. via
+[`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session). Only one code applies at a
+time. Entering a second code replaces the first rather than stacking. A code that would bring the
+total to zero is refused with `INVALID_PROMO_CODE` (`400`): "A promo code cannot bring the total
+to zero". So is a cart change
+that would leave a session at zero. Only you create a session at zero, to
+[save a card](/docs/payments/scenarios/save-a-card#save-a-card-at-checkout).
+
+## Multi-currency
+
+List every currency the customer may switch to, besides the session's own `currency`, in
+`supportedCurrencies` on create:
+
+```json
+{ "currency": "EUR", "supportedCurrencies": ["EUR", "USD", "GBP"] }
+```
+
+The `Session` response then carries `amounts` (the total converted into each supported currency)
+and `exchangeRates`. Both are **display only**. The amount that's actually charged is always the
+session's own `amount` and `currency` at the moment the customer pays.
+
+The customer switches currency directly on the page, choosing one of `supportedCurrencies`. VINR
+re-prices the session server-side, and that new currency becomes the one that's charged. A
+currency switch and a promo code aren't applied in the same step.
+
+## Payment methods per session
+
+You choose payment methods in the checkout configuration, not per session. To offer different
+methods on different sessions, have VINR set up a configuration for each. Then pass its `configId`
+on session create. A session created with `paymentToken` pays with that saved card only.
+
+You can't restrict card brands per session. The card schemes you accept depend on your processing
+agreement.
+
+## Preselecting a payment method
+
+Set `metadata.defaultPaymentMethod` to `card`, `googlePay`, `applePay` or `clickToPay` to control
+which payment-method tab opens first on the page. Left unset, the page opens on Click to Pay when
+your account has it enabled, and on card otherwise.
+
+## A link back to your site
+
+`metadata.returnUrl` puts a "back to merchant" link on the checkout page itself. Where set, it also
+appears on the confirmation, failure and expiry screens. It's independent of `successUrl`/`cancelUrl`.
+Those still decide where the browser redirects once a payment actually resolves.
+`metadata.returnUrl` is just a link the customer can click at any point to leave and go back to
+your site. Use it when you want that exit available before the customer has paid.
+
+## Next steps
+
+<Cards>
+<Card title="Payment links" href="/docs/payments/payment-links">Reuse a configuration across a link instead of a one-off session.</Card>
+<Card title="Payment methods" href="/docs/payments/payment-methods/cards">Cards, Google Pay, Apple Pay and Click to Pay.</Card>
+</Cards>

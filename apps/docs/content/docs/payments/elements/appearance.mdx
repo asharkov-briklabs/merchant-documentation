@@ -1,0 +1,81 @@
+---
+title: "Appearance"
+description: "Style Elements to match your page."
+status: verified
+source: "https://docs.vinr.com/docs/payments/elements/appearance"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Elements fields render inside an iframe, so they can't be styled with your own CSS directly.
+Instead, pass an `appearance` object and VINR applies it inside the iframe for you.
+
+## Set it at construction
+
+```js
+const sdk = new VinrSDK({
+  merchantId: intent.accountId,
+  publicKey: intent.publicKey,
+  secureFormsUrl: 'https://elements.vinr.com',
+  appearance: {
+    theme: 'default', // or 'dark'
+    styles: {
+      colorPrimary: '#1976d2',
+      colorBackground: '#ffffff',
+      colorText: '#111111',
+      colorBorder: '#e0e0e0',
+      colorError: '#d32f2f',
+      colorSuccess: '#2e7d32',
+      fontFamily: 'Inter, system-ui, sans-serif',
+      borderRadius: '8px',
+    },
+  },
+});
+```
+
+`theme` picks a light (`default`) or dark base palette; `styles` overrides individual tokens on top
+of it. These are the keys the iframe currently reads — anything else in `styles` is ignored:
+
+| Key               | Overrides                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| `colorPrimary`    | Accent color — focus states, the active field icon. Hover/light variants are derived from it automatically. |
+| `colorBackground` | Field background color.                                                                                     |
+| `colorText`       | Primary text color.                                                                                         |
+| `colorBorder`     | Field border color.                                                                                         |
+| `colorError`      | Error text and border color.                                                                                |
+| `colorSuccess`    | Success/validated-field color.                                                                              |
+| `fontFamily`      | Font family for field text.                                                                                 |
+| `borderRadius`    | Field corner radius.                                                                                        |
+
+<Callout type="warn">
+Today, `appearance` visibly restyles the [individual fields](/docs/payments/elements/drop-in-vs-fields)
+(card number, CVV, and the rest). The drop-in forms (Standard, Two-step, Full) don't yet pick it up
+and render with VINR's own default look regardless of what you pass. If matching your page's
+styling on a drop-in form matters for your launch, confirm the current state with VINR, or build
+your form from individual fields instead.
+</Callout>
+
+## Update it after mounting
+
+Two different calls, for two different scopes:
+
+```js
+// Changes what elements you mount *after* this call use — not ones already on the page.
+sdk.updateAppearance({ theme: 'dark' });
+
+// Re-pushes new appearance to one already-mounted element, without unmounting it.
+element.update({ appearance: { styles: { colorPrimary: '#7c3aed' } } });
+```
+
+`element.update({ appearance })` is the one to reach for when your page has a live theme toggle;
+it's the iframe-equivalent of updating your own CSS, no remount required. If you're using the React
+hooks, `useVinrSDK`'s own `appearance` option already keeps the SDK's appearance in sync on every
+render — see [React](/docs/payments/elements/react).
+
+## Next steps
+
+<Cards>
+<Card title="React" href="/docs/payments/elements/react">Keep appearance in sync from component state.</Card>
+<Card title="Elements JS SDK reference" href="/docs/developers/sdks/elements">The full VinrSDKOptions and element.update() signatures.</Card>
+</Cards>

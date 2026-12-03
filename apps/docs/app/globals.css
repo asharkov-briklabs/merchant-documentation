@@ -178,3 +178,17 @@ body > div.p-3.empty\:hidden:has(button[data-active]) {
     scroll-behavior: auto !important;
   }
 }
+
+/* "Guide: …" line under each operation in the API reference (scripts/generate-api-reference.mjs). */
+.api-guide-link {
+  margin: -0.25rem 0 1rem;
+  font-size: 13px;
+  color: var(--color-fd-muted-foreground);
+}
+.api-guide-link a {
+  color: var(--color-fd-primary);
+  text-decoration: none;
+}
+.api-guide-link a:hover {
+  text-decoration: underline;
+}

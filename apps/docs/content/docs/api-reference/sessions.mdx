@@ -1,0 +1,2063 @@
+---
+title: "Checkout sessions"
+description: "Create a hosted checkout session from your server, send the customer to the VINR-hosted page, and read the result."
+api: "Checkout API"
+generated: true
+priority: "P0"
+---
+
+A **session** is a single hosted-checkout attempt: the amount, the cart, where to send the customer afterwards,
+and the configuration that styles the page. Your server creates it with your API key; the customer's browser
+then drives it to completion on `checkout.vinr.com` without your server being involved — VINR collects the
+payment method, runs 3-D Secure if the issuer asks, and redirects back to your `successUrl` or `cancelUrl`.
+
+The redirect is **not** proof of payment. Call `GET /checkout/session/{id}/result` from your server before you
+fulfil the order. That call takes no API key — the session id in the path identifies the session — so keep the id
+between your server and the customer's browser and never log it.
+
+A session lives for 15 minutes. Its `status` moves `created` → `in_progress` → `completed`, or ends in
+`expired`, `canceled` or `failed`. Start with the [Hosted checkout quickstart](/docs/payments/checkout).
+
+<EndpointList base="https://edge.vinr.com">
+
+- <code>POST</code> [`/checkout/session`](#create-a-hosted-checkout-session) — Create a hosted checkout session
+- <code>GET</code> [`/checkout/session/{id}/result`](#get-the-outcome-of-a-completed-session) — Get the outcome of a completed session
+
+</EndpointList>
+
+## The session object
+
+A hosted checkout session, as returned by every session operation.
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+The merchant account this session belongs to.
+
+</Attribute>
+<Attribute name="paymentIntentId" type="string (UUID)">
+
+The payment intent backing this session's payment attempts.
+
+</Attribute>
+<Attribute name="paymentLinkId" type="string (UUID)">
+
+The payment link this session was created from, if any.
+
+</Attribute>
+<Attribute name="configId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+Possible values: `created`, `in_progress`, `completed`, `canceled`, `failed`.
+
+</Attribute>
+<Attribute name="amount" type="integer">
+
+Current session total, in minor units of `currency`.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+<Attribute name="customer" type="object" expandable>
+
+<Attributes>
+<Attribute name="customerId" type="string" required>
+
+Your own customer identifier.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Customer email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Customer phone number.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Customer display name.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingAddress" type="object" expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="shippingDetails" type="object" expandable>
+
+Where the goods go and who receives them.
+
+<Attributes>
+<Attribute name="name" type="string" required>
+
+Name of the recipient.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Recipient's phone number.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="description" type="string">
+
+</Attribute>
+<Attribute name="cartItems" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="id" type="string">
+
+Your own identifier for this line item.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Item display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Item description.
+
+</Attribute>
+<Attribute name="price" type="integer">
+
+Unit price in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="quantity" type="integer">
+
+Quantity in the cart.
+
+</Attribute>
+<Attribute name="image" type="string">
+
+Item image URL.
+
+</Attribute>
+<Attribute name="minQuantity" type="integer">
+
+Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+
+</Attribute>
+<Attribute name="maxQuantity" type="integer">
+
+Highest quantity the shopper may set.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether the shopper may change this item's quantity at all.
+
+</Attribute>
+<Attribute name="prices" type="object">
+
+Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="suggestedItems" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="id" type="string">
+
+Your own identifier for this line item.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Item display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Item description.
+
+</Attribute>
+<Attribute name="price" type="integer">
+
+Unit price in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="quantity" type="integer">
+
+Quantity in the cart.
+
+</Attribute>
+<Attribute name="image" type="string">
+
+Item image URL.
+
+</Attribute>
+<Attribute name="minQuantity" type="integer">
+
+Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+
+</Attribute>
+<Attribute name="maxQuantity" type="integer">
+
+Highest quantity the shopper may set.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether the shopper may change this item's quantity at all.
+
+</Attribute>
+<Attribute name="prices" type="object">
+
+Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="metadata" type="object" expandable>
+
+Typed configuration and state attached to a session — mostly set by VINR or by merchant configuration rather than by the shopper directly.
+
+<Attributes>
+<Attribute name="returnUrl" type="string">
+
+A "back to merchant" link shown throughout the checkout page — not the post-payment redirect, which is always `successUrl`/`cancelUrl`. Where set, it takes priority over `successUrl` for that link on the confirmation, failure and expiry screens.
+
+</Attribute>
+<Attribute name="defaultPaymentMethod" type="enum">
+
+Which payment-method tab the checkout page preselects. Without it, the page defaults to Click to Pay when your account has it enabled, otherwise to card.
+
+Possible values: `card`, `googlePay`, `applePay`, `clickToPay`.
+
+</Attribute>
+<Attribute name="promoCode" type="object" expandable>
+
+The promo code applied to this session, if any, after validation.
+
+<Attributes>
+<Attribute name="code" type="string">
+
+The promo code as entered.
+
+</Attribute>
+<Attribute name="discount" type="number">
+
+Percent off the cart total (0-100).
+
+</Attribute>
+<Attribute name="discountType" type="string">
+
+How the discount is applied. Currently always `percentage`.
+
+</Attribute>
+<Attribute name="discountAmount" type="integer">
+
+Discount amount in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="valid" type="boolean">
+
+Whether the code is currently valid.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="paymentLink" type="object" expandable>
+
+Populated automatically when the session was created from one of your payment links.
+
+<Attributes>
+<Attribute name="id" type="string">
+
+The payment link's id.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+The payment link's display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+The payment link's description.
+
+</Attribute>
+<Attribute name="linkType" type="string">
+
+The payment link's type.
+
+</Attribute>
+<Attribute name="paymentPageImageUrl" type="string">
+
+Stored on the link and echoed back, but not currently rendered on the payment page.
+
+</Attribute>
+<Attribute name="afterPaymentImageUrl" type="string">
+
+Image shown on VINR's own confirmation screen, when afterPaymentBehavior is confirmation.
+
+</Attribute>
+<Attribute name="afterPaymentBehavior" type="enum">
+
+What the checkout page does once the payment succeeds: redirect to successUrl with sessionId (also the effect when unset), stay on VINR's confirmation screen, or stay on VINR's screen rendered as a paid invoice.
+
+Possible values: `redirect`, `confirmation`, `invoice`.
+
+</Attribute>
+<Attribute name="minimumAmount" type="integer">
+
+Lowest amount the shopper may set, when the link allows a custom amount. Enforced against the link's own record, not against anything the browser sends.
+
+</Attribute>
+<Attribute name="maximumAmount" type="integer">
+
+Highest amount the shopper may set, when the link allows a custom amount. Enforced the same way as minimumAmount.
+
+</Attribute>
+<Attribute name="presetAmounts" type="array of integer">
+
+Suggested preset amounts, when the link allows a custom amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="supportedCurrencies" type="array of string">
+
+</Attribute>
+<Attribute name="amounts" type="object">
+
+The session total converted into each of `supportedCurrencies` (ISO 4217 code to minor-unit amount).
+
+</Attribute>
+<Attribute name="exchangeRates" type="object">
+
+Exchange rate applied per supported currency (ISO 4217 code to rate), used to compute `amounts`.
+
+</Attribute>
+<Attribute name="successUrl" type="string">
+
+</Attribute>
+<Attribute name="cancelUrl" type="string">
+
+Omitted when the session was created without one.
+
+</Attribute>
+<Attribute name="submitType" type="enum">
+
+The wording of the payment page's button — "Pay", "Donate", "Book for" or "Subscribe for" followed by the amount, translated into the page's language. `auto` reads as `pay`.
+
+Possible values: `auto`, `pay`, `donate`, `book`, `subscribe`.
+
+</Attribute>
+<Attribute name="buyerNameCollection" type="enum">
+
+Whether the checkout asks for a detail, and whether the buyer may leave it blank.
+
+Possible values: `off`, `optional`, `required`.
+
+</Attribute>
+<Attribute name="captureMethod" type="enum">
+
+`sale` captures the payment as it is authorized. `manual` holds it as an ordinary
+authorization and `estimated` as an estimated pre-authorization; both are captured later,
+and released unless captured before the hold expires. Anything but `sale` needs
+pre-authorizations allowed on your account.
+
+Possible values: `sale`, `manual`, `estimated`.
+
+</Attribute>
+<Attribute name="saveCard" type="boolean">
+
+Whether the payment offers the save box (or, at amount `0`, saves the card) — the session's own setting, else the config's `allowSaveCard`.
+
+</Attribute>
+<Attribute name="savedCard" type="object" expandable>
+
+What the checkout shows of the card a session pays with — never the token.
+
+<Attributes>
+<Attribute name="panLast4" type="string">
+
+</Attribute>
+<Attribute name="scheme" type="string">
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="expiresAt" type="string (timestamp)">
+
+The session's current deadline, 15 minutes from creation and extended to 30 minutes from the start of a 3DS challenge. Past it the session is no longer found; `GET .../result` answers `404`.
+
+</Attribute>
+<Attribute name="createdAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="updatedAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="merchantInfo" type="object" expandable>
+
+Merchant-of-record details shown on the hosted checkout page.
+
+<Attributes>
+<Attribute name="businessName" type="string">
+
+Merchant legal/trading name.
+
+</Attribute>
+<Attribute name="streetAddress" type="string">
+
+Merchant street address.
+
+</Attribute>
+<Attribute name="city" type="string">
+
+Merchant city.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+Merchant state/province.
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+Merchant postal code.
+
+</Attribute>
+<Attribute name="country" type="string">
+
+Merchant country.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Merchant phone number.
+
+</Attribute>
+<Attribute name="taxId" type="string">
+
+Merchant tax id.
+
+</Attribute>
+<Attribute name="email" type="string">
+
+Merchant support email.
+
+</Attribute>
+<Attribute name="websiteUrl" type="string">
+
+Merchant website.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="checkoutConfig" type="object" expandable>
+
+The resolved checkout appearance and configuration (colors, logo, enabled payment methods) applied to this session. Set once from your account settings; not something you send on session create.
+
+<Attributes>
+<Attribute name="primaryColor" type="string">
+
+Checkout page accent color.
+
+</Attribute>
+<Attribute name="backgroundColor" type="string">
+
+Checkout page background color.
+
+</Attribute>
+<Attribute name="borderStyle" type="string">
+
+Checkout page border style.
+
+</Attribute>
+<Attribute name="fontFamily" type="string">
+
+Google Fonts family name, or `system` for the platform default.
+
+</Attribute>
+<Attribute name="logo" type="string">
+
+Merchant logo as a base64 data URI.
+
+</Attribute>
+<Attribute name="logoShape" type="string">
+
+How the checkout crops the logo, `circle` or `square`.
+
+</Attribute>
+<Attribute name="phoneCollection" type="enum">
+
+Whether the checkout asks for a detail, and whether the buyer may leave it blank.
+
+Possible values: `off`, `optional`, `required`.
+
+</Attribute>
+<Attribute name="allowSaveCard" type="boolean">
+
+Whether the shopper may save their card.
+
+</Attribute>
+<Attribute name="allowTaxSupport" type="boolean">
+
+Whether tax is calculated and shown.
+
+</Attribute>
+<Attribute name="allowBusinessPurchases" type="boolean">
+
+Whether the shopper may pay as a business
+
+</Attribute>
+<Attribute name="termsUrl" type="string">
+
+Your terms, set on the online location the checkout runs under or overridden on the config.
+
+</Attribute>
+<Attribute name="privacyUrl" type="string">
+
+Your privacy policy
+
+</Attribute>
+<Attribute name="refundPolicyUrl" type="string">
+
+Your refund policy
+
+</Attribute>
+<Attribute name="allowTermsAccepted" type="boolean">
+
+Whether the shopper must tick that they accept the terms before paying.
+
+</Attribute>
+<Attribute name="captureMethod" type="enum">
+
+`sale` captures the payment as it is authorized. `manual` holds it as an ordinary
+authorization and `estimated` as an estimated pre-authorization; both are captured later,
+and released unless captured before the hold expires. Anything but `sale` needs
+pre-authorizations allowed on your account.
+
+Possible values: `sale`, `manual`, `estimated`.
+
+</Attribute>
+<Attribute name="allowAddressAutocomplete" type="boolean">
+
+Whether address autocomplete is offered.
+
+</Attribute>
+<Attribute name="allowShippingDetails" type="boolean">
+
+Whether the page asks for a shipping address.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether cart item quantities may be changed.
+
+</Attribute>
+<Attribute name="enableApplePay" type="boolean">
+
+Whether Apple Pay is offered on this checkout.
+
+</Attribute>
+<Attribute name="enableGooglePay" type="boolean">
+
+Whether Google Pay is offered on this checkout.
+
+</Attribute>
+<Attribute name="enableClickToPay" type="boolean">
+
+Whether Click to Pay is offered on this checkout.
+
+</Attribute>
+<Attribute name="allowPromoCode" type="boolean">
+
+Whether a promo code field is shown.
+
+</Attribute>
+<Attribute name="allowSuggestedProducts" type="boolean">
+
+Whether cross-sell suggested products are shown.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-sessions-session"
+  title="The session object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The session result object
+
+The final outcome of a completed session — the amount and currency actually charged.
+
+<Attributes>
+<Attribute name="sessionId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+Possible values: `created`, `in_progress`, `completed`, `canceled`, `failed`.
+
+</Attribute>
+<Attribute name="amount" type="integer">
+
+Final amount charged, in minor units of `currency`.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="customer" type="object" expandable>
+
+<Attributes>
+<Attribute name="customerId" type="string" required>
+
+Your own customer identifier.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Customer email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Customer phone number.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Customer display name.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="cartItems" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="id" type="string">
+
+Your own identifier for this line item.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Item display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Item description.
+
+</Attribute>
+<Attribute name="price" type="integer">
+
+Unit price in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="quantity" type="integer">
+
+Quantity in the cart.
+
+</Attribute>
+<Attribute name="image" type="string">
+
+Item image URL.
+
+</Attribute>
+<Attribute name="minQuantity" type="integer">
+
+Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+
+</Attribute>
+<Attribute name="maxQuantity" type="integer">
+
+Highest quantity the shopper may set.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether the shopper may change this item's quantity at all.
+
+</Attribute>
+<Attribute name="prices" type="object">
+
+Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="exchangeRates" type="object">
+
+</Attribute>
+<Attribute name="appliedPromoCode" type="object" expandable>
+
+The promo code applied to this session, if any.
+
+<Attributes>
+<Attribute name="code" type="string">
+
+The promo code as entered.
+
+</Attribute>
+<Attribute name="discountType" type="string">
+
+How the discount was applied.
+
+</Attribute>
+<Attribute name="discountAmount" type="integer">
+
+Discount amount in minor units of `currency`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="createdAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="completedAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+The payment's record. It is the `transactionRef` that [`/payments/{transactionRef}/…`](/api-reference/authorizations) and the [Transactions API](/api-reference/transactions) take to reverse, capture or refund this payment. Omitted when it cannot be read.
+
+</Attribute>
+<Attribute name="buyerName" type="string">
+
+The buyer's own name, when the session asked for it (`buyerNameCollection`) and the buyer gave one. The cardholder's name is not this.
+
+</Attribute>
+<Attribute name="shippingDetails" type="object" expandable>
+
+Where the goods go and who receives them.
+
+<Attributes>
+<Attribute name="name" type="string" required>
+
+Name of the recipient.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Recipient's phone number.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="business" type="object" expandable>
+
+The business the buyer pays as.
+
+<Attributes>
+<Attribute name="companyName" type="string" required>
+
+</Attribute>
+<Attribute name="vatNumber" type="string">
+
+Optional; the checkout sends it with its country prefix, for example `BG175074752`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="consent" type="object" expandable>
+
+The buyer's acceptance of your terms, as recorded.
+
+<Attributes>
+<Attribute name="acceptedAt" type="string (timestamp)">
+
+When the buyer accepted, UTC.
+
+</Attribute>
+<Attribute name="termsUrl" type="string">
+
+The terms the buyer accepted.
+
+</Attribute>
+<Attribute name="privacyUrl" type="string">
+
+The privacy policy shown beside them, if any.
+
+</Attribute>
+<Attribute name="refundPolicyUrl" type="string">
+
+The refund policy shown beside them, if any.
+
+</Attribute>
+<Attribute name="wordingVersion" type="string">
+
+The version of the acceptance wording the checkout showed.
+
+</Attribute>
+<Attribute name="locale" type="string">
+
+The language the checkout was shown in.
+
+</Attribute>
+<Attribute name="clientIp" type="string">
+
+The address the acceptance came from.
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The buyer's browser, as its `User-Agent` header named it.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="authorization" type="object" expandable>
+
+The state of the authorization behind a paid checkout.
+
+<Attributes>
+<Attribute name="captured" type="boolean">
+
+Whether the payment is captured. `false` is a hold still open.
+
+</Attribute>
+<Attribute name="expiresAt" type="string (timestamp)">
+
+When the hold is released if it is not captured, UTC. Absent when none is recorded.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+The card a payment saved, to charge again later. Returned only to a read that presents your account's `X-Api-Key`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The token to store against your customer and pay with later.
+
+</Attribute>
+<Attribute name="panLast4" type="string">
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="scheme" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-sessions-sessionresult"
+  title="The session result object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The cart item object
+
+A line item shown on the payment page.
+
+<Attributes>
+<Attribute name="id" type="string">
+
+Your own identifier for this line item.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Item display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Item description.
+
+</Attribute>
+<Attribute name="price" type="integer">
+
+Unit price in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="quantity" type="integer">
+
+Quantity in the cart.
+
+</Attribute>
+<Attribute name="image" type="string">
+
+Item image URL.
+
+</Attribute>
+<Attribute name="minQuantity" type="integer">
+
+Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+
+</Attribute>
+<Attribute name="maxQuantity" type="integer">
+
+Highest quantity the shopper may set.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether the shopper may change this item's quantity at all.
+
+</Attribute>
+<Attribute name="prices" type="object">
+
+Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-sessions-cartitem"
+  title="The cart item object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The customer object
+
+Your own customer reference, echoed back on the session.
+
+<Attributes>
+<Attribute name="customerId" type="string" required>
+
+Your own customer identifier.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Customer email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Customer phone number.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Customer display name.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-sessions-customer"
+  title="The customer object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The address object
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-sessions-address"
+  title="The address object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Create a hosted checkout session
+
+<Endpoint method="POST" path="/checkout/session" auth={true} />
+
+<p className="api-guide-link">Guides: [Hosted checkout quickstart](/docs/payments/checkout) · [Authorize now, capture later](/docs/payments/scenarios/capture)</p>
+
+Called from your backend to start a hosted checkout. VINR returns a `Session`; redirect
+the shopper's browser to your hosted checkout page (or open it in an iframe) with the
+returned `id` and let it drive the rest of the flow — loading the cart, taking the
+payment, running 3DS if needed — directly with VINR. None of that needs your API key.
+
+`submitType`, `buyerNameCollection` and `captureMethod` override your checkout
+configuration's setting for this one session.
+
+Three of the fields change what the payment does and are checked here, answering `400`
+with the field named in `error.details`:
+
+- `captureMethod` other than `sale` holds the payment for a later capture, and is refused
+  unless the account may pre-authorize (`details.captureMethod`).
+- `saveCard: true` offers the buyer to save the card; `amount` may be `0` only with it,
+  since a zero amount only saves a card (`details.amount`).
+- `paymentToken` opens the session to pay with a card you saved earlier. A token the account
+  does not hold is refused (`details.field: paymentToken`), as is one sent with `saveCard:
+  true` — a saved card cannot be saved again.
+
+### Parameters
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="integer" required>
+
+Session total, in minor units of `currency`. `0` is allowed only with `saveCard: true`,
+to save a card without charging it. The buyer can never bring a session to zero from the
+checkout page: a promo code or cart edit that would is refused.
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+<Attribute name="customer" type="object" expandable>
+
+<Attributes>
+<Attribute name="customerId" type="string" required>
+
+Your own customer identifier.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Customer email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Customer phone number.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Customer display name.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingAddress" type="object" expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="shippingDetails" type="object" expandable>
+
+Where the goods go and who receives them.
+
+<Attributes>
+<Attribute name="name" type="string" required>
+
+Name of the recipient.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Recipient's phone number.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Order description shown on the checkout page. It is not the descriptor on the cardholder's statement.
+
+</Attribute>
+<Attribute name="cartItems" type="array of object" expandable>
+
+Line items making up `amount`.
+
+<Attributes>
+<Attribute name="id" type="string">
+
+Your own identifier for this line item.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Item display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Item description.
+
+</Attribute>
+<Attribute name="price" type="integer">
+
+Unit price in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="quantity" type="integer">
+
+Quantity in the cart.
+
+</Attribute>
+<Attribute name="image" type="string">
+
+Item image URL.
+
+</Attribute>
+<Attribute name="minQuantity" type="integer">
+
+Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+
+</Attribute>
+<Attribute name="maxQuantity" type="integer">
+
+Highest quantity the shopper may set.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether the shopper may change this item's quantity at all.
+
+</Attribute>
+<Attribute name="prices" type="object">
+
+Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="suggestedItems" type="array of object" expandable>
+
+Cross-sell items offered but not yet in the cart; accepting one moves it into `cartItems` and increases `amount`.
+
+<Attributes>
+<Attribute name="id" type="string">
+
+Your own identifier for this line item.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Item display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Item description.
+
+</Attribute>
+<Attribute name="price" type="integer">
+
+Unit price in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="quantity" type="integer">
+
+Quantity in the cart.
+
+</Attribute>
+<Attribute name="image" type="string">
+
+Item image URL.
+
+</Attribute>
+<Attribute name="minQuantity" type="integer">
+
+Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+
+</Attribute>
+<Attribute name="maxQuantity" type="integer">
+
+Highest quantity the shopper may set.
+
+</Attribute>
+<Attribute name="allowQuantityChange" type="boolean">
+
+Whether the shopper may change this item's quantity at all.
+
+</Attribute>
+<Attribute name="prices" type="object">
+
+Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="metadata" type="object" expandable>
+
+Typed configuration and state attached to a session — mostly set by VINR or by merchant configuration rather than by the shopper directly.
+
+<Attributes>
+<Attribute name="returnUrl" type="string">
+
+A "back to merchant" link shown throughout the checkout page — not the post-payment redirect, which is always `successUrl`/`cancelUrl`. Where set, it takes priority over `successUrl` for that link on the confirmation, failure and expiry screens.
+
+</Attribute>
+<Attribute name="defaultPaymentMethod" type="enum">
+
+Which payment-method tab the checkout page preselects. Without it, the page defaults to Click to Pay when your account has it enabled, otherwise to card.
+
+Possible values: `card`, `googlePay`, `applePay`, `clickToPay`.
+
+</Attribute>
+<Attribute name="promoCode" type="object" expandable>
+
+The promo code applied to this session, if any, after validation.
+
+<Attributes>
+<Attribute name="code" type="string">
+
+The promo code as entered.
+
+</Attribute>
+<Attribute name="discount" type="number">
+
+Percent off the cart total (0-100).
+
+</Attribute>
+<Attribute name="discountType" type="string">
+
+How the discount is applied. Currently always `percentage`.
+
+</Attribute>
+<Attribute name="discountAmount" type="integer">
+
+Discount amount in minor units of the session's currency.
+
+</Attribute>
+<Attribute name="valid" type="boolean">
+
+Whether the code is currently valid.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="paymentLink" type="object" expandable>
+
+Populated automatically when the session was created from one of your payment links.
+
+<Attributes>
+<Attribute name="id" type="string">
+
+The payment link's id.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+The payment link's display name.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+The payment link's description.
+
+</Attribute>
+<Attribute name="linkType" type="string">
+
+The payment link's type.
+
+</Attribute>
+<Attribute name="paymentPageImageUrl" type="string">
+
+Stored on the link and echoed back, but not currently rendered on the payment page.
+
+</Attribute>
+<Attribute name="afterPaymentImageUrl" type="string">
+
+Image shown on VINR's own confirmation screen, when afterPaymentBehavior is confirmation.
+
+</Attribute>
+<Attribute name="afterPaymentBehavior" type="enum">
+
+What the checkout page does once the payment succeeds: redirect to successUrl with sessionId (also the effect when unset), stay on VINR's confirmation screen, or stay on VINR's screen rendered as a paid invoice.
+
+Possible values: `redirect`, `confirmation`, `invoice`.
+
+</Attribute>
+<Attribute name="minimumAmount" type="integer">
+
+Lowest amount the shopper may set, when the link allows a custom amount. Enforced against the link's own record, not against anything the browser sends.
+
+</Attribute>
+<Attribute name="maximumAmount" type="integer">
+
+Highest amount the shopper may set, when the link allows a custom amount. Enforced the same way as minimumAmount.
+
+</Attribute>
+<Attribute name="presetAmounts" type="array of integer">
+
+Suggested preset amounts, when the link allows a custom amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="supportedCurrencies" type="array of string">
+
+Currencies the shopper may switch to via `PATCH .../session/{id}`, in addition to `currency`.
+
+</Attribute>
+<Attribute name="successUrl" type="string (URL)" required>
+
+Where the browser redirects after a successful payment.
+
+</Attribute>
+<Attribute name="cancelUrl" type="string (URL)">
+
+Where the browser redirects if the shopper cancels. Optional; without one the checkout page shows no way back to your site.
+
+</Attribute>
+<Attribute name="configId" type="string (UUID)">
+
+Checkout appearance/config to use for this session, if different from your account's default.
+
+</Attribute>
+<Attribute name="submitType" type="enum">
+
+The wording of the payment page's button — "Pay", "Donate", "Book for" or "Subscribe for" followed by the amount, translated into the page's language. `auto` reads as `pay`.
+
+Possible values: `auto`, `pay`, `donate`, `book`, `subscribe`.
+
+</Attribute>
+<Attribute name="buyerNameCollection" type="enum">
+
+Whether the checkout asks for a detail, and whether the buyer may leave it blank.
+
+Possible values: `off`, `optional`, `required`.
+
+</Attribute>
+<Attribute name="captureMethod" type="enum">
+
+`sale` captures the payment as it is authorized. `manual` holds it as an ordinary
+authorization and `estimated` as an estimated pre-authorization; both are captured later,
+and released unless captured before the hold expires. Anything but `sale` needs
+pre-authorizations allowed on your account.
+
+Possible values: `sale`, `manual`, `estimated`.
+
+</Attribute>
+<Attribute name="saveCard" type="boolean">
+
+Overrides the config's `allowSaveCard`: `true` offers the buyer a box to save the card, `false` never saves. With `amount: 0` the card is saved without a box.
+
+</Attribute>
+<Attribute name="paymentToken" type="object" expandable>
+
+A card you saved earlier with your account's key.
+
+<Attributes>
+<Attribute name="value" type="string" required>
+
+The `token` of a saved card. Only a token of this account is accepted.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [Session](/api-reference/sessions#the-session-object)
+
+The session was created.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request was invalid, or (on `GET .../result`) the session has not completed yet. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-createsession"
+  title="Create a hosted checkout session"
+  method="POST"
+  path="/checkout/session"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/checkout/session" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": 4999,
+    "currency": "USD",
+    "description": "Order #10293",
+    "cartItems": [
+      {
+        "id": "tshirt-001",
+        "name": "T-Shirt",
+        "price": 4999,
+        "quantity": 1
+      }
+    ],
+    "successUrl": "https://shop.example.com/checkout/success",
+    "cancelUrl": "https://shop.example.com/checkout/cancel"
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/session', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: 4999,
+    currency: 'USD',
+    description: 'Order #10293',
+    cartItems: [
+      {
+        id: 'tshirt-001',
+        name: 'T-Shirt',
+        price: 4999,
+        quantity: 1
+      }
+    ],
+    successUrl: 'https://shop.example.com/checkout/success',
+    cancelUrl: 'https://shop.example.com/checkout/cancel'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/session",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 4999,
+        "currency": "USD",
+        "description": "Order #10293",
+        "cartItems": [
+            {
+                "id": "tshirt-001",
+                "name": "T-Shirt",
+                "price": 4999,
+                "quantity": 1,
+            },
+        ],
+        "successUrl": "https://shop.example.com/checkout/success",
+        "cancelUrl": "https://shop.example.com/checkout/cancel",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/session');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 4999,
+    'currency' => 'USD',
+    'description' => 'Order #10293',
+    'cartItems' => [
+      [
+        'id' => 'tshirt-001',
+        'name' => 'T-Shirt',
+        'price' => 4999,
+        'quantity' => 1
+      ]
+    ],
+    'successUrl' => 'https://shop.example.com/checkout/success',
+    'cancelUrl' => 'https://shop.example.com/checkout/cancel'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/session"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 4999,
+      "currency": "USD",
+      "description": "Order #10293",
+      "cartItems": [
+        {
+          "id": "tshirt-001",
+          "name": "T-Shirt",
+          "price": 4999,
+          "quantity": 1
+        }
+      ],
+      "successUrl": "https://shop.example.com/checkout/success",
+      "cancelUrl": "https://shop.example.com/checkout/cancel"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/session")
+{
+    Content = new StringContent("""
+{
+      "amount": 4999,
+      "currency": "USD",
+      "description": "Order #10293",
+      "cartItems": [
+        {
+          "id": "tshirt-001",
+          "name": "T-Shirt",
+          "price": 4999,
+          "quantity": 1
+        }
+      ],
+      "successUrl": "https://shop.example.com/checkout/success",
+      "cancelUrl": "https://shop.example.com/checkout/cancel"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "paymentIntentId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "paymentLinkId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "configId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "created",
+  "amount": 1,
+  "currency": "string",
+  "customer": {
+    "customerId": "string",
+    "email": "customer@example.com",
+    "phone": "string",
+    "name": "string"
+  },
+  "billingAddress": {
+    "line1": "string",
+    "line2": "string",
+    "city": "string",
+    "state": "string",
+    "country": "string",
+    "postalCode": "string"
+  },
+  "shippingDetails": {
+    "name": "string",
+    "phone": "string",
+    "address": {
+      "line1": "string",
+      "line2": "string",
+      "city": "string",
+      "state": "string",
+      "country": "string",
+      "postalCode": "string"
+    }
+  },
+  "description": "string",
+  "cartItems": [
+    {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "price": 1,
+      "quantity": 1,
+      "image": "string",
+      "minQuantity": 1,
+      "maxQuantity": 1,
+      "allowQuantityChange": true,
+      "prices": {}
+    }
+  ],
+  "suggestedItems": [
+    {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "price": 1,
+      "quantity": 1,
+      "image": "string",
+      "minQuantity": 1,
+      "maxQuantity": 1,
+      "allowQuantityChange": true,
+      "prices": {}
+    }
+  ],
+  "metadata": {
+    "returnUrl": "string",
+    "defaultPaymentMethod": "card",
+    "promoCode": {
+      "code": "string",
+      "discount": 1,
+      "discountType": "string",
+      "discountAmount": 1,
+      "valid": true
+    },
+    "paymentLink": {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "linkType": "string",
+      "paymentPageImageUrl": "string",
+      "afterPaymentImageUrl": "string",
+      "afterPaymentBehavior": "redirect",
+      "minimumAmount": 1,
+      "maximumAmount": 1,
+      "presetAmounts": [
+        1
+      ]
+    }
+  },
+  "supportedCurrencies": [
+    "string"
+  ],
+  "amounts": {},
+  "exchangeRates": {},
+  "successUrl": "string",
+  "cancelUrl": "string",
+  "submitType": "auto",
+  "buyerNameCollection": "off",
+  "captureMethod": "sale",
+  "saveCard": true,
+  "savedCard": {
+    "panLast4": "string",
+    "scheme": "string",
+    "expiry": "string"
+  },
+  "expiresAt": "2026-09-24T10:15:30",
+  "createdAt": "2026-09-24T10:15:30",
+  "updatedAt": "2026-09-24T10:15:30",
+  "merchantInfo": {
+    "businessName": "string",
+    "streetAddress": "string",
+    "city": "string",
+    "state": "string",
+    "postCode": "string",
+    "country": "string",
+    "phone": "string",
+    "taxId": "string",
+    "email": "string",
+    "websiteUrl": "string"
+  },
+  "checkoutConfig": {
+    "primaryColor": "string",
+    "backgroundColor": "string",
+    "borderStyle": "string",
+    "fontFamily": "string",
+    "logo": "string",
+    "logoShape": "string",
+    "phoneCollection": "off",
+    "allowSaveCard": true,
+    "allowTaxSupport": true,
+    "allowBusinessPurchases": true,
+    "termsUrl": "string",
+    "privacyUrl": "string",
+    "refundPolicyUrl": "string",
+    "allowTermsAccepted": true,
+    "captureMethod": "sale",
+    "allowAddressAutocomplete": true,
+    "allowShippingDetails": true,
+    "allowQuantityChange": true,
+    "enableApplePay": true,
+    "enableGooglePay": true,
+    "enableClickToPay": true,
+    "allowPromoCode": true,
+    "allowSuggestedProducts": true
+  }
+}`}
+/>
+
+## Get the outcome of a completed session
+
+<Endpoint method="GET" path="/checkout/session/{id}/result" auth={true} />
+
+<p className="api-guide-link">Guides: [Errors](/docs/developers/errors) · [Hosted checkout quickstart](/docs/payments/checkout)</p>
+
+Call this from your server before fulfilling the order; the redirect back to your site is
+not proof of payment. VINR has no merchant webhooks today, so this call (and the browser
+polling it directly) are the only ways to learn a session's final outcome. Returns `400`
+until the session reaches `COMPLETED`.
+
+Send your `X-Api-Key` to read everything. Without it — or with the key of another account —
+the answer omits `shippingDetails`, `business`, `consent` and `token`; the rest, including
+`transactionRef`, `buyerName` and `authorization`, is there either way. A completed session
+keeps this data until it expires; after that the read answers `404`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)" required>
+
+The session id returned by `POST /checkout/session`.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [SessionResult](/api-reference/sessions#the-session-result-object)
+
+The completed session's result.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request was invalid, or (on `GET .../result`) the session has not completed yet. |
+| `404` | The session or intent does not exist. |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-getsessionresult"
+  title="Get the outcome of a completed session"
+  method="GET"
+  path="/checkout/session/{id}/result"
+  request={{
+    curl: `curl -X GET "https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "sessionId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "created",
+  "amount": 1,
+  "currency": "string",
+  "customer": {
+    "customerId": "string",
+    "email": "customer@example.com",
+    "phone": "string",
+    "name": "string"
+  },
+  "cartItems": [
+    {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "price": 1,
+      "quantity": 1,
+      "image": "string",
+      "minQuantity": 1,
+      "maxQuantity": 1,
+      "allowQuantityChange": true,
+      "prices": {}
+    }
+  ],
+  "exchangeRates": {},
+  "appliedPromoCode": {
+    "code": "string",
+    "discountType": "string",
+    "discountAmount": 1
+  },
+  "createdAt": "2026-09-24T10:15:30",
+  "completedAt": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "buyerName": "string",
+  "shippingDetails": {
+    "name": "string",
+    "phone": "string",
+    "address": {
+      "line1": "string",
+      "line2": "string",
+      "city": "string",
+      "state": "string",
+      "country": "string",
+      "postalCode": "string"
+    }
+  },
+  "business": {
+    "companyName": "string",
+    "vatNumber": "string"
+  },
+  "consent": {
+    "acceptedAt": "2026-09-24T10:15:30",
+    "termsUrl": "string",
+    "privacyUrl": "string",
+    "refundPolicyUrl": "string",
+    "wordingVersion": "string",
+    "locale": "string",
+    "clientIp": "string",
+    "userAgent": "string"
+  },
+  "authorization": {
+    "captured": true,
+    "expiresAt": "2026-09-24T10:15:30"
+  },
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  }
+}`}
+/>
+

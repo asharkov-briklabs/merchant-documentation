@@ -1,0 +1,53 @@
+---
+title: "Click to Pay"
+description: "Accept Click to Pay payments."
+status: verified
+source: "https://docs.vinr.com/docs/payments/payment-methods/click-to-pay"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Click to Pay is Mastercard's Secure Remote Commerce (SRC) wallet. A returning customer pays with a
+card saved to their network profile. The customer is identified by email or phone instead of a
+saved browser cookie.
+
+##### Hosted checkout
+
+## Enable it
+
+Ask [VINR support](https://support.vinr.com) to turn on `enableClickToPay` on your checkout
+configuration. See
+[Customize hosted checkout](/docs/payments/checkout/customize#branding-and-feature-toggles).
+Once it's on, Click to Pay appears automatically as a payment option on the hosted checkout page.
+VINR runs the whole flow for you through Mastercard's Click to Pay SDK.
+
+## The customer flow
+
+1. The customer enters an email or phone number.
+2. VINR looks up whether that identity has a Click to Pay profile.
+3. If it does, the customer verifies with a one-time passcode sent to that email or phone.
+4. Once verified, they pick a saved card and confirm the payment. They can also enter a new card,
+   which is then saved to their profile going forward.
+
+##### Elements
+
+Elements has no Click to Pay element. [`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent)
+takes no network-token payment method. It takes only `card`, `encryptedCard`, `googlePay` or
+`applePay`. Offer Click to Pay through hosted checkout instead. Or run your own SRC integration and
+submit the resulting network token through the Direct API, described next.
+
+##### Direct API
+
+You may run your own SRC/Click to Pay integration independently. That means your own Mastercard
+Click to Pay SDK lookup-and-verify flow, on your own page. If you already hold a network token for
+the customer, submit it directly through [`createAuthorization`](/api-reference/authorizations#create-an-authorization)
+as [`method.remote`](/docs/payments/direct-api/network-tokens). It accepts a network token
+from a wallet or remote-commerce program, Click to Pay included. VINR doesn't run the lookup and
+verification steps for you on this path. That's the SRC SDK's own job on your page.
+
+## Next steps
+
+<Cards>
+<Card title="Find a payment" href="/docs/payments/operations/find-a-payment">Look up a payment by its transactionRef or checkout session id.</Card>
+</Cards>

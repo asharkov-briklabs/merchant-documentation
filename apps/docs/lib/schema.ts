@@ -18,19 +18,13 @@ import { z } from "zod";
 // empty search tag and becomes unreachable by category filtering. A build-time
 // assertion in app/api/search/route.ts enforces that folders ⊆ this enum.
 export const CategoryEnum = z.enum([
-  "getting-started",
-  "guides",
-  "integration",
+  // One entry per top-level folder (= one tab of the site, Stripe-style).
+  "get-started",
   "payments",
-  "billing",
-  "engagement",
-  "compliance",
   "operations",
-  "platforms",
-  "industries-and-markets",
+  "developers",
+  "support",
   "api-reference",
-  "troubleshooting",
-  "changelog",
 ]);
 
 /**
@@ -56,6 +50,27 @@ export const frontmatterExtension = {
   // of a shared flow that forks; this flag is only for pages that are entirely
   // enterprise (whole endpoints/features an SME never touches).
   enterprise: z.boolean().optional(),
+  // Verification status against the real product. `verified` pages are backed
+  // by docs.vinr.com / the OpenAPI specs; `unverified` pages are parity content
+  // (written against Stripe/Adyen) that product has not confirmed yet. They
+  // render a "pending verification" banner and a sidebar badge. Omitted means
+  // verified (the default for anything generated from the specs).
+  // `confirmed` = product/business confirmed the capability exists (questionnaire
+  // answer), but engineering has not yet supplied the exact field names, limits
+  // and dashboard paths — the page describes the capability at the level the
+  // answer allows and carries a blue "confirmed" banner until engineering review.
+  status: z.enum(["verified", "confirmed", "unverified"]).optional(),
+  // Which API document a generated reference page comes from (label only).
+  api: z.string().optional(),
+  // Set by scripts/generate-api-reference.mjs — never hand-edit such a page.
+  generated: z.boolean().optional(),
+  // Question ids from QUESTIONS-FOR-DEVELOPERS.md that gate this page.
+  questions: z.array(z.string()).optional(),
+  // The page pattern (see CLAUDE.md): landing, quickstart, guide, concept or reference.
+  // Checked by scripts/check-page-patterns.mjs.
+  pageType: z.enum(["landing", "quickstart", "guide", "concept", "reference"]).optional(),
+  // Where a verified page was imported from (docs.vinr.com URL).
+  source: z.string().optional(),
 };
 
 export type Category = z.infer<typeof CategoryEnum>;

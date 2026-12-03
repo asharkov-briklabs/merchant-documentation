@@ -1,0 +1,137 @@
+---
+title: Express checkout with Elements
+description: Put an Apple Pay or Google Pay button on product and cart pages, collect the shipping address and shipping options inside the wallet sheet, update totals as the shopper changes them, and finish the order on your server.
+status: confirmed
+questions: ["Q-GAP-12"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+**Express checkout** lets a shopper buy from a product or cart page in one tap, without going
+through your checkout form: the wallet sheet collects the shipping address and the shipping option,
+your page updates the total as they change, and the wallet returns an encrypted token you submit to
+VINR. It builds on the [Elements](/docs/payments/elements) integration — your server creates a
+payment intent, and the wallet token goes to `POST /checkout/intent/{id}/process`.
+
+Both wallets follow the same four steps.
+
+## 1. Create a payment intent for the current cart
+
+Create the intent from your server with the cart's amount and currency. The intent's `id` is what the
+page will process against; its `publicKey` is not needed for a wallet payment, since the wallet
+encrypts the card itself.
+
+```bash
+curl https://edge.vinr.com/checkout/intent \
+  -H "X-Api-Key: $VINR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": 4999, "currency": "EUR", "description": "Cart 8f3a" }'
+```
+
+If the total changes before the shopper pays (a different shipping option), create a new intent for
+the new total and process the wallet token against that one — an intent's amount is fixed at
+creation.
+
+## 2. Show the wallet button
+
+<Tabs items={["Apple Pay", "Google Pay"]}>
+<Tab value="Apple Pay">
+
+Render the button with `ApplePaySession` on Safari and devices that expose it. Ask VINR support to
+register your page's domain under VINR's Apple Pay merchant identity first — see
+[Apple Pay](/docs/payments/payment-methods/apple-pay).
+
+```js
+const session = new ApplePaySession(3, {
+  countryCode: 'BG',
+  currencyCode: 'EUR',
+  total: { label: 'Your Store', amount: '49.99' },
+  supportedNetworks: ['visa', 'masterCard'],
+  merchantCapabilities: ['supports3DS'],
+  requiredShippingContactFields: ['postalAddress', 'email', 'phone'],
+  shippingMethods: [
+    { identifier: 'standard', label: 'Standard', detail: '3–5 days', amount: '4.99' },
+    { identifier: 'express', label: 'Express', detail: '1–2 days', amount: '9.99' },
+  ],
+});
+```
+
+</Tab>
+<Tab value="Google Pay">
+
+Render the button with the Google Pay Web API, pointing tokenization at VINR's gateway so VINR can
+decrypt the token — see [Google Pay](/docs/payments/payment-methods/google-pay).
+
+```js
+const paymentDataRequest = {
+  apiVersion: 2, apiVersionMinor: 0,
+  allowedPaymentMethods: [{
+    type: 'CARD',
+    parameters: { allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'], allowedCardNetworks: ['VISA', 'MASTERCARD'] },
+    tokenizationSpecification: { type: 'PAYMENT_GATEWAY', parameters: { gateway: 'vinrpay', gatewayMerchantId: '<your VINR account id>' } },
+  }],
+  merchantInfo: { merchantId: '<your Google Pay merchant id>', merchantName: 'Your Store' },
+  transactionInfo: { totalPriceStatus: 'FINAL', totalPrice: '49.99', currencyCode: 'EUR', countryCode: 'BG' },
+  shippingAddressRequired: true,
+  shippingOptionRequired: true,
+  shippingOptionParameters: {
+    defaultSelectedOptionId: 'standard',
+    shippingOptions: [
+      { id: 'standard', label: 'Standard (3–5 days)', description: '€4.99' },
+      { id: 'express', label: 'Express (1–2 days)', description: '€9.99' },
+    ],
+  },
+  callbackIntents: ['SHIPPING_ADDRESS', 'SHIPPING_OPTION'],
+};
+```
+
+</Tab>
+</Tabs>
+
+## 3. Update totals as the shopper changes address or option
+
+Both wallets call your page back when the shopper changes the shipping address or option. Recompute
+shipping and tax on your server, return the new total to the sheet, and remember it — the intent you
+process must carry that final amount.
+
+- **Apple Pay:** handle `onshippingcontactselected` and `onshippingmethodselected`, and call
+  `completeShippingContactSelection` / `completeShippingMethodSelection` with the new total and
+  line items.
+- **Google Pay:** handle `onPaymentDataChanged`, return the new `transactionInfo` and shipping
+  options.
+
+## 4. Submit the wallet token and finish the order
+
+When the shopper authorizes, send the token unchanged to VINR against the intent for the final
+total, from the browser — no API key:
+
+```js
+const res = await fetch(`https://edge.vinr.com/checkout/intent/${intentId}/process`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    paymentMethod: wallet === 'apple' ? { applePay: { token: applePayToken } } : { googlePay: { encryptedToken: googleToken } },
+    billingDetails: { name: contact.name, email: contact.email, address: shippingAddress },
+    browserData: collectBrowserData(),
+  }),
+});
+const result = await res.json(); // status: succeeded | declined | …, or nextAction for 3DS
+```
+
+Hand the outcome to your server with the shipping address and option the shopper chose, create the
+order there, and only then show the confirmation. See
+[Payment intents](/api-reference/payment-intents) for the result shape and the 3DS `nextAction`.
+
+## Notes
+
+- Click to Pay is not available in Elements today; offer it through hosted checkout.
+- VINR engineering is confirming the exact field names for passing the chosen shipping option and
+  address on the intent so they appear on the transaction record; until then keep them in your
+  order system.
+- Express checkout does not save the card. See [Save a card](/docs/payments/scenarios/save-a-card)
+  for stored credentials.
+
+## Related
+
+- [Elements quickstart](/docs/payments/elements)
+- [Apple Pay](/docs/payments/payment-methods/apple-pay) · [Google Pay](/docs/payments/payment-methods/google-pay)

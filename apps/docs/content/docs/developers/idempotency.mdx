@@ -1,0 +1,62 @@
+---
+title: "Idempotency"
+description: "Which requests can be retried safely, and how."
+status: verified
+source: "https://docs.vinr.com/docs/developers/idempotency"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+A network timeout doesn't tell you whether the request reached VINR. Whether you can safely
+retry it depends entirely on which call you're retrying. Hosted checkout, Elements and the
+Payments API all behave differently.
+
+## Hosted checkout — handled for you
+
+The hosted checkout page submits the payment itself, with an `Idempotency-Key` it generates.
+It genuinely deduplicates on that key. A doubled click or a page retry replays the first
+attempt's outcome instead of authorizing twice. This happens entirely inside VINR's page, so
+there's nothing for you to build. Your server only ever sees the final result, from
+[`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session).
+
+## Elements — no idempotency guard on `processPaymentIntent`
+
+[`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent) has no
+`Idempotency-Key` and no deduplication of any kind. Your page might call it twice for the same
+intent, for example after a network timeout you retried or a doubled click. VINR then processes
+both as independent attempts, which can authorize the card twice. Guard against this on your own
+page instead. Disable the pay button once `submit()` has fired. Don't call `.../process` again
+until you have a result or the customer explicitly retries.
+
+## Payments API — no deduplication today
+
+The Payments API also accepts an `Idempotency-Key` header. But sending one does not
+currently guard against a duplicate submission. An identical retry is processed as a new
+attempt, not replayed. Treat every `createAuthorization`, `captureAuthorization`,
+`refundTransaction` and similar call as **not safely retryable** on a timeout or a dropped
+connection.
+
+There is also no way to look up a transaction after the fact (no `GET
+/payments/\{transactionRef\}`). So recover deliberately rather than retrying blind:
+
+- **You received a `transactionRef`** before the failure. For example, the connection dropped
+  after the response started. Or you're unsure whether a later call, such as an increment or a
+  capture, went through. Check what state you expect. For an authorization you no longer want,
+  release it explicitly with [cancel or reverse](/docs/payments/operations/cancel-and-reverse).
+  Don't authorize again.
+- **You never received a `transactionRef`**. You can't tell whether the card was charged.
+  Contact [VINR support](https://support.vinr.com) with the `Brik-Trace-Id` from the failed
+  request, if you captured it. Don't resubmit the same card charge speculatively.
+
+## Next steps
+
+<Cards>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">What to check before you switch to your live key.</Card>
+</Cards>
+
+
+## Related
+
+- [Cancel and reverse](/docs/payments/operations/cancel-and-reverse) to release a hold you're
+  not sure you meant to create.

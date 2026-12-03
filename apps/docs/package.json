@@ -4,14 +4,15 @@
   "private": true,
   "scripts": {
     "predev": "fumadocs-mdx",
-    "dev": "next dev",
+    "dev": "next dev --webpack",
     "prebuild": "fumadocs-mdx && node scripts/generate-embeddings.mjs",
-    "build": "next build",
+    "build": "next build --webpack",
+    "generate:api-reference": "node scripts/generate-api-reference.mjs",
     "start": "next start",
     "lint": "eslint app lib",
     "pretype-check": "fumadocs-mdx",
     "type-check": "tsc --noEmit",
-    "check-links": "node scripts/check-internal-links.mjs",
+    "check-links": "node scripts/check-internal-links.mjs && node scripts/check-content-links.mjs && node scripts/check-page-patterns.mjs",
     "generate": "fumadocs-mdx",
     "generate:api": "echo 'generate:api is deprecated — API docs now use openapi.staticSource() directly. See lib/api-source.ts' && exit 1",
     "generate:embeddings": "node scripts/generate-embeddings.mjs"

@@ -1,0 +1,256 @@
+---
+title: "Network and wallet tokens"
+description: "Submit a network token you already hold, via method.remote."
+status: verified
+source: "https://docs.vinr.com/docs/payments/direct-api/network-tokens"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+`method.remote` submits a network token (a DPAN) from a wallet or remote-commerce program
+instead of a raw PAN or a VINR-issued token. Use it when you're already holding a network token
+yourself, rather than asking VINR to obtain one for you.
+
+## When to use this
+
+- **You decrypted a wallet's token yourself.** This covers Apple Pay or Google Pay under your own Apple
+  merchant identity or your own `DIRECT`-tokenization Google Pay registration, rather than VINR's.
+  See the Direct API tab on [Apple Pay](/docs/payments/payment-methods/apple-pay) and
+  [Google Pay](/docs/payments/payment-methods/google-pay).
+- **Click to Pay outside hosted checkout.** You may run your own Secure Remote Commerce
+  integration and already hold a network token for the customer. If so, submit it here instead of
+  through [hosted checkout](/docs/payments/checkout)'s built-in flow. See [Click
+  to Pay](/docs/payments/payment-methods/click-to-pay).
+
+If you'd rather not decrypt a wallet's token yourself, use hosted checkout or Elements. Both run
+Apple Pay's and Google Pay's flow for you and submit the resulting token on your behalf. See
+[Payment methods](/docs/payments/payment-methods/cards). `method.remote` is for a token
+you're providing yourself, not for driving a wallet's UI.
+
+## The `remote` payment method
+
+- **method.remote.token** `string` (required) — The network token (DPAN), in place of a PAN.
+- **method.remote.expiry** `string` (required) — Token expiry, `YYMM`. On `createAuthorization`, `token` and `expiry` must be sent together —
+  VINR rejects one without the other.
+- **method.remote.cvv2** `string` — Dynamic token verification code — Mastercard MDES DTVC or Visa DTVV — if your token source
+  supplied one.
+- **method.remote.walletId** `string` — Identifier for the wallet or token requestor program.
+- **method.remote.requestorId** `string` — Token requestor ID assigned by the network.
+- **method.remote.acceptorIdentifier** `string` — Your business website URL or reverse-domain name, as shown to the consumer during checkout.
+  Present on remote-commerce transactions whose DSRP cryptogram uses format 3.
+- **method.remote.assuranceMethod** `string` — The identity/assurance method the wallet used to verify the cardholder before provisioning
+  the token.
+- **method.remote.deviceType** `string` — The type of device the token is provisioned to.
+- **method.remote.storageTechnology** `string` — How the token is stored on the consumer's device.
+
+Pass the authentication cryptogram alongside the token on `authentication` (type `external`).
+Use `tokenCryptogram` (UCAF/TAVV) and, for Mastercard full-EMV DSRP data, `tokenEMV`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 2500, "currency": "EUR" },
+    "method": {
+      "remote": {
+        "token": "5413330089600036",
+        "expiry": "2712",
+        "walletId": "327",
+        "requestorId": "50123197928"
+      }
+    },
+    "authentication": {
+      "type": "external",
+      "eci": "05",
+      "tokenCryptogram": "AAABCZIhcQAAAABZlyFxAAAAAAA="
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 2500,
+      "currency": "EUR"
+    },
+    "method": {
+      "remote": {
+        "token": "5413330089600036",
+        "expiry": "2712",
+        "walletId": "327",
+        "requestorId": "50123197928"
+      }
+    },
+    "authentication": {
+      "type": "external",
+      "eci": "05",
+      "tokenCryptogram": "AAABCZIhcQAAAABZlyFxAAAAAAA="
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 2500,
+            "currency": "EUR",
+        },
+        "method": {
+            "remote": {
+                "token": "5413330089600036",
+                "expiry": "2712",
+                "walletId": "327",
+                "requestorId": "50123197928",
+            },
+        },
+        "authentication": {
+            "type": "external",
+            "eci": "05",
+            "tokenCryptogram": "AAABCZIhcQAAAABZlyFxAAAAAAA=",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 2500,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'remote' => [
+        'token' => '5413330089600036',
+        'expiry' => '2712',
+        'walletId' => '327',
+        'requestorId' => '50123197928'
+      ]
+    ],
+    'authentication' => [
+      'type' => 'external',
+      'eci' => '05',
+      'tokenCryptogram' => 'AAABCZIhcQAAAABZlyFxAAAAAAA='
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 2500,
+        "currency": "EUR"
+      },
+      "method": {
+        "remote": {
+          "token": "5413330089600036",
+          "expiry": "2712",
+          "walletId": "327",
+          "requestorId": "50123197928"
+        }
+      },
+      "authentication": {
+        "type": "external",
+        "eci": "05",
+        "tokenCryptogram": "AAABCZIhcQAAAABZlyFxAAAAAAA="
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 2500,
+        "currency": "EUR"
+      },
+      "method": {
+        "remote": {
+          "token": "5413330089600036",
+          "expiry": "2712",
+          "walletId": "327",
+          "requestorId": "50123197928"
+        }
+      },
+      "authentication": {
+        "type": "external",
+        "eci": "05",
+        "tokenCryptogram": "AAABCZIhcQAAAABZlyFxAAAAAAA="
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`method.remote` supports the `Customer` and `CardOnFile` interaction values only. See [Phone and
+mail orders](/docs/payments/direct-api/phone-and-mail-orders) for what each means and
+which payment methods support which value.
+
+## Next steps
+
+<Cards>
+<Card title="Read the response" href="/docs/payments/direct-api/response">Every field, AVS/CVV, fraud score, partial approval.</Card>
+<Card title="Use your own 3DS provider" href="/docs/payments/3d-secure/own-3ds">Passing through an authentication result you obtained yourself.</Card>
+<Card title="Click to Pay" href="/docs/payments/payment-methods/click-to-pay">Mastercard's network-token wallet.</Card>
+</Cards>

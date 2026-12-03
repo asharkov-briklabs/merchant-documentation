@@ -1,0 +1,75 @@
+---
+title: PCI DSS
+description: What PCI DSS asks of you with each VINR integration, which self-assessment questionnaire applies, the processor's own compliance status, and how to keep card data off your systems.
+status: confirmed
+questions: ["Q-COMP-01"]
+lastUpdated: "2026-10-23"
+priority: "P1"
+pageType: guide
+---
+
+The Payment Card Industry Data Security Standard (PCI DSS) applies to everyone who stores,
+processes or transmits cardholder data. How much of it applies to **you** depends on one thing:
+whether card numbers pass through your own pages and servers. With hosted checkout, payment links
+and Elements they never do, and most merchants qualify for the shortest self-assessment. With the
+Direct API they do, and you carry the full standard.
+
+This page is informational and not legal advice. Which questionnaire you must file, and where, is
+decided by your partner bank (the acquirer) and the card schemes; confirm it with them.
+
+## The processor's status
+
+Payments on VINR are processed by **Brik Payment Services EOOD**, which is PCI DSS compliant and is
+assessed every year. The current
+**Attestation of Compliance (AoC)** is available on request through
+[support](/docs/support) — your assessor or partner bank will ask for it.
+
+## Your scope by integration
+
+| Integration | Where the card number is entered | Your self-assessment |
+|---|---|---|
+| [Hosted checkout](/docs/payments/checkout) and [payment links](/docs/payments/payment-links) | On VINR's page at `checkout.vinr.com` | **SAQ A** |
+| [Elements](/docs/payments/elements) | In VINR's iframe (`elements.vinr.com`) inside your page | **SAQ A** |
+| [Direct API](/docs/payments/direct-api) | On your own form, posted to your server, sent to VINR | **SAQ D** |
+
+The rule is simple: if the card number is turned into a session, intent or token before it reaches
+your backend, you stay in SAQ A. The moment a card number transits your servers, you are in SAQ D
+and inherit the full set of controls. For terminals, the card is read by a PCI PTS certified device
+and never by your software; ask your partner bank which questionnaire applies to your card-present
+acceptance.
+
+<Callout type="info" title="Requires enablement">
+The Direct API — raw card data through your server — is enabled only after you provide your own
+PCI attestation (an AoC, or a completed SAQ D). Contact your VINR account manager.
+</Callout>
+
+## Keeping card data off your systems
+
+With hosted checkout and Elements the card number, expiry and CVV go from the customer's browser
+straight to VINR. What comes back to you is safe to store:
+
+- the session or intent id and the `transactionRef`;
+- a token (`token`, `panLast4`, `expiry`, `scheme`) when the payment saved a card — see
+  [Save a card](/docs/payments/scenarios/save-a-card);
+- the scheme and the last four digits, for receipts and your own records.
+
+Never store a full card number or a CVV anywhere — not in your database, logs, analytics or
+backups — and keep your `X-Api-Key` out of client-side code. If a card number does end up in your
+logs, treat it as an incident: purge it, fix the code path, and tell
+[support](/docs/support).
+
+## What stays yours, on every integration
+
+- File the SAQ your partner bank requires, every year, and re-assess whenever you change how cards
+  are collected.
+- Serve every page that hosts the checkout or the Elements iframe over HTTPS.
+- Restrict Dashboard access by [role](/docs/developers/api-keys), keep API keys in a secrets store,
+  and revoke a leaked key immediately from **Settings → API Keys**.
+- Verify every [POS callback](/docs/payments/in-person/cloud-pos/callbacks) with its `X-Brik-Signature`
+  before acting on it.
+
+## Related
+
+- [Security](/docs/developers/security)
+- [Legal and compliance documents](/docs/operations/compliance/legal)
+- [Account setup and verification](/docs/get-started/account)

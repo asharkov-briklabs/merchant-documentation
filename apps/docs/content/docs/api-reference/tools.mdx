@@ -1,0 +1,38 @@
+---
+title: Developer tools
+description: The OpenAPI documents, the Postman and Bruno collection, and the machine-readable documentation index that let you explore and automate the VINR APIs.
+priority: "P1"
+lastUpdated: "2026-10-09"
+questions: ["Q-CORE-18"]
+---
+
+## OpenAPI documents
+
+Every page in this reference is generated from VINR's OpenAPI 3.1 documents. Use them to import the
+APIs into your tooling, validate requests, or feed an assistant:
+
+| API | Document |
+|---|---|
+| Payments API | [`/openapi/payments.yaml`](/openapi/payments.yaml) |
+| Checkout API | [`/openapi/checkout.yaml`](/openapi/checkout.yaml) |
+| Transactions API | [`/openapi/transactions.yaml`](/openapi/transactions.yaml) |
+| In-person API | [`/openapi/in-person.yaml`](/openapi/in-person.yaml) |
+
+VINR does not support client code generated from these documents; the [samples](/api-reference)
+use plain HTTP in each language.
+
+## Postman and Bruno collection
+
+A collection covering all four APIs, generated from the documents above and regenerated on every
+change:
+
+- [`vinr-api.postman_collection.json`](/tools/vinr-api.postman_collection.json)
+
+Import it into **Postman** (File → Import) or **Bruno** (Import collection → Postman). Collection
+variables hold the two base URLs (`edgeUrl`, `apiUrl`) and your key (`apiKey`); every request sends
+`X-Api-Key: {{apiKey}}` and carries the example body from the reference. Switch to the sandbox by
+changing the two URLs once it opens.
+
+## Full guide
+
+The complete guide, with every case and example, is in Developer resources: [Developer tools](/docs/developers/tools).

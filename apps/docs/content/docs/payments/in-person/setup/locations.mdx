@@ -1,0 +1,549 @@
+---
+title: "Locations"
+description: "Create the locations your terminals belong to, in the VINR Dashboard or with the API."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/setup/locations"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+A location is a shop or site under your account — where its terminals stand. Every terminal belongs
+to exactly one location, and a location's country decides the country a terminal enrolled there
+inherits.
+
+## List locations
+
+##### In the VINR Dashboard
+
+**Payments → In-Store → Store Locations.** The list is filterable, sortable and searchable.
+
+Roles: `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER` — a store manager sees only their
+own location.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/{accountId}/locations",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/{accountId}/locations");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+See [`listLocations`](/api-reference/locations#list-locations-under-an-account).
+
+## Create a location
+
+##### In the VINR Dashboard
+
+Click **Create location** and fill in the form:
+
+| Field          | Required | Notes                                    |
+| -------------- | -------- | ---------------------------------------- |
+| Name           | Yes      |                                          |
+| Country        | Yes      | Every terminal enrolled here inherits it |
+| Street address | Yes      | Up to 48 characters                      |
+| Postal code    | No       | Up to 10 characters                      |
+| City           | Yes      |                                          |
+| State/region   | No       | Up to 3 characters                       |
+| Email address  | No       |                                          |
+| Phone number   | No       | Up to 13 characters                      |
+
+Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations \
+  -X POST \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Dublin — Grafton Street",
+    "address": {
+      "country": "IE",
+      "city": "Dublin",
+      "postCode": "D02 X285",
+      "streetAddress": "12 Grafton Street"
+    },
+    "contactInfo": {
+      "email": "grafton@example.com",
+      "phoneNumber": "+353871234567"
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "name": "Dublin — Grafton Street",
+    "address": {
+      "country": "IE",
+      "city": "Dublin",
+      "postCode": "D02 X285",
+      "streetAddress": "12 Grafton Street"
+    },
+    "contactInfo": {
+      "email": "grafton@example.com",
+      "phoneNumber": "+353871234567"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/{accountId}/locations",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "name": "Dublin — Grafton Street",
+        "address": {
+            "country": "IE",
+            "city": "Dublin",
+            "postCode": "D02 X285",
+            "streetAddress": "12 Grafton Street",
+        },
+        "contactInfo": {
+            "email": "grafton@example.com",
+            "phoneNumber": "+353871234567",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'name' => 'Dublin — Grafton Street',
+    'address' => [
+      'country' => 'IE',
+      'city' => 'Dublin',
+      'postCode' => 'D02 X285',
+      'streetAddress' => '12 Grafton Street'
+    ],
+    'contactInfo' => [
+      'email' => 'grafton@example.com',
+      'phoneNumber' => '+353871234567'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin",
+        "postCode": "D02 X285",
+        "streetAddress": "12 Grafton Street"
+      },
+      "contactInfo": {
+        "email": "grafton@example.com",
+        "phoneNumber": "+353871234567"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/{accountId}/locations")
+{
+    Content = new StringContent("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin",
+        "postCode": "D02 X285",
+        "streetAddress": "12 Grafton Street"
+      },
+      "contactInfo": {
+        "email": "grafton@example.com",
+        "phoneNumber": "+353871234567"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`address.country` is required — there's no account-level default for it. See
+[`createLocation`](/api-reference/locations#create-a-location).
+
+## Edit a location
+
+##### In the VINR Dashboard
+
+Open the location's page and edit its address or contact details.
+
+Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`.
+
+##### With the API
+
+`PUT` replaces the whole address and contact record — send every field, not just the one you're
+changing.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId} \
+  -X PUT \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Dublin — Grafton Street", "address": {"country": "IE", "city": "Dublin"}, "contactInfo": {}}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "name": "Dublin — Grafton Street",
+    "address": {
+      "country": "IE",
+      "city": "Dublin"
+    },
+    "contactInfo": {}
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.put(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "name": "Dublin — Grafton Street",
+        "address": {
+            "country": "IE",
+            "city": "Dublin",
+        },
+        "contactInfo": {
+    ,
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'name' => 'Dublin — Grafton Street',
+    'address' => [
+      'country' => 'IE',
+      'city' => 'Dublin'
+    ],
+    'contactInfo' => [
+  
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin"
+      },
+      "contactInfo": {}
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}")
+{
+    Content = new StringContent("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin"
+      },
+      "contactInfo": {}
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Changing `address.country` reaches every terminal at this location — VINR re-syncs their payment
+settings promptly, rather than waiting for a device's cache to expire. See
+[`updateLocation`](/api-reference/locations#update-a-location).
+
+## Delete a location
+
+##### In the VINR Dashboard
+
+Open the location's page and choose **Delete location**:
+
+<Callout type="info">
+This permanently removes \{'\{name\}'\}. It can't be undone.
+</Callout>
+
+If the location still has active terminals, you're asked where to move them first:
+
+<Callout type="info">
+This location still has N active terminal(s). Choose where to move them before deleting the
+location.
+</Callout>
+
+Pick a destination and confirm with **Move terminals and delete**.
+
+Roles: `ADMIN` only.
+
+##### With the API
+
+Refused with `409` while the location still has active terminals — pass
+`moveTerminalsToLocationId` to move them to another location under the same account in the same
+call.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl "https://api.vinr.com/accounts/{accountId}/locations/{locationId}?moveTerminalsToLocationId={destinationId}" \
+  -X DELETE \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}?moveTerminalsToLocationId={destinationId}', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.delete(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}?moveTerminalsToLocationId={destinationId}",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}?moveTerminalsToLocationId={destinationId}');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}?moveTerminalsToLocationId={destinationId}"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}?moveTerminalsToLocationId={destinationId}");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+See [`deleteLocation`](/api-reference/locations#delete-a-location).
+
+## Next steps
+
+<Cards>
+<Card title="Add and manage terminals" href="/docs/payments/in-person/setup/terminals">terminals live under a location.</Card>
+<Card title="Activate a terminal" href="/docs/payments/in-person/setup/activate">pair a device to a location.</Card>
+</Cards>

@@ -1,0 +1,22 @@
+{
+  "title": "Billing",
+  "pages": [
+    "how-billing-works",
+    "products-and-prices",
+    "pricing-models",
+    "customers-and-methods",
+    "subscriptions",
+    "invoices",
+    "usage-based-billing",
+    "quotes",
+    "coupons-and-discounts",
+    "trials-and-proration",
+    "dunning-and-recovery",
+    "credit-notes",
+    "customer-portal",
+    "tax",
+    "reporting",
+    "revenue-recognition",
+    "data"
+  ]
+}

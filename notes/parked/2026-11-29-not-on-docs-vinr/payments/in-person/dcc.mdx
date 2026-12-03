@@ -1,0 +1,58 @@
+---
+title: Dynamic currency conversion (DCC)
+description: Offer international cardholders the choice to pay in their card's currency at the terminal, with the mandatory rate disclosure, and understand how DCC transactions settle, report and refund.
+status: confirmed
+questions: ["Q-PAY-ADV-02", "Q-POS-21"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+<Callout type="info" title="Requires enablement">
+DCC is switched on per merchant. Contact your VINR account manager to enable it on your terminals.
+</Callout>
+
+**Dynamic currency conversion** lets a cardholder whose card is issued in another currency choose,
+at the terminal, to pay in that currency instead of yours. The conversion happens at the point of
+sale at a rate shown to the cardholder, and the DCC provider shares the conversion margin with you.
+
+DCC is available **on terminals only**. Online payments are always taken in the session's currency
+(hosted checkout offers [multi-currency pricing](/docs/payments/checkout/customize#multi-currency),
+which is a different thing: you price in several currencies and settle in each).
+
+## What the cardholder sees
+
+1. The card is presented and the terminal recognises that it is issued in another currency.
+2. The terminal shows **both amounts** side by side — the amount in your currency, and the amount in
+   the card's currency with the exchange rate and the **markup over the ECB reference rate** stated
+   as a percentage.
+3. The cardholder chooses. The choice is always the cardholder's; the terminal never pre-selects DCC
+   and the cashier must not steer it.
+4. The receipt repeats the rate, the markup and the statement that the cardholder chose DCC.
+
+The disclosure before the choice is a legal requirement under the EU Cross-Border Payments
+Regulation and a card-scheme rule; the terminal application performs it for you and it cannot be
+switched off.
+
+## Settlement and reporting
+
+A DCC transaction is authorized and settled in the **cardholder's currency**; you receive your
+settlement in your own currency as usual, plus your share of the conversion margin on a separate
+line. In the Transactions API the transaction carries both the original and the billing amount
+(`amounts.original`, `amounts.billing`) and the DCC indicator; in reports DCC transactions and the
+merchant share are shown separately so you can reconcile them.
+
+VINR engineering is confirming the eligible currencies and the exact report columns; the DCC provider
+is not named publicly.
+
+## Refunds
+
+A refund of a DCC transaction is made in the cardholder's currency at the rate of the original
+transaction, so the cardholder gets back exactly what they paid. Refund from the POS, the Dashboard or
+the Transactions API as usual; the conversion is handled for you. Your share of the margin on the
+refunded amount is reversed.
+
+## Related
+
+- [Supported terminals](/docs/payments/in-person/terminals)
+- [Currencies](/docs/operations/currencies)
+- [Surcharging](/docs/payments/surcharging)

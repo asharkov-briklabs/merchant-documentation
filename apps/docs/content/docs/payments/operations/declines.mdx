@@ -1,0 +1,120 @@
+---
+title: "Declines and retries"
+description: "Tell soft declines from hard declines and decide when to retry."
+status: verified
+source: "https://docs.vinr.com/docs/payments/operations/declines"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+Not every decline is the same. Some are worth trying again, with a corrected detail or a
+different card. Others never will be. Read the [response code](/docs/developers/response-codes)
+before deciding what to do next.
+
+## Soft decline (`3xxx`) — worth retrying
+
+A soft decline means the issuer (or VINR's own validation) rejected this specific attempt,
+not necessarily the card. Depending on the code, retry with:
+
+- A corrected detail — `3054` (expired card) needs a new expiry date from the customer.
+  `3013` (invalid amount) needs a corrected amount before you resubmit.
+- A different amount or a different payment method — `3051` (insufficient funds) may clear later or
+  for a lower amount. If it doesn't, ask for another card. `3059` (suspected fraud) and `3107`
+  (blocked by cardholder) need the customer to talk to their issuer first.
+- Time — `3091`/`3096` (issuer unavailable, system malfunction) are transient. A short wait
+  and a fresh attempt often clears them. `3057` means the issuer may approve later: wait 24 hours.
+
+`3100` (additional authentication required) is retried for you automatically with 3DS
+forced — see [How 3DS works](/docs/payments/3d-secure). You'll only see it as a final result if that
+forced retry also failed.
+
+### Soft and hard twins
+
+Five declines come in pairs that share their last two digits and their message:
+`3013`/`5013`, `3051`/`5051`, `3054`/`5054`, `3057`/`5057` and `3059`/`5059`. The issuer's advice
+decides which one you get. The same underlying decline is soft when a retry may work. It is hard
+when the issuer says never to try again. So a `3051` may succeed later and a `5051` never will.
+Branch on the first digit rather than on a list of codes. [Visa and Mastercard
+codes](/docs/developers/response-codes/scheme-codes) shows how each scheme answer picks its twin.
+
+### How long to wait
+
+Mastercard's merchant advice code, in `schemeResponse.mac`, gives the timing:
+
+- `02` means wait 24 hours.
+- On recurring and merchant-initiated insufficient-funds declines, `24` to `30` give a window from
+  1 hour to 10 days.
+- `03` means never retry, and VINR has already answered with the hard code.
+
+Visa declines carry a category instead. Category 1 is never retried (VINR's hard codes). The rest
+allow up to 20 attempts in 30 days. At most 3 are advised when the card is expired or a security
+check failed. A retry schedule of your own should stay inside both.
+
+## Risk decline (`4xxx`) — don't retry as-is
+
+`4001` means VINR's own risk engine declined the transaction before it reached the issuer.
+Retrying the identical request will get the identical answer. If you believe the decline
+was wrong, that's a conversation with VINR, not a retry loop.
+
+## Hard decline (`5xxx`) — never retry
+
+A hard decline is the issuer's final word: a closed account, a lost or stolen card, a
+cardholder-requested stop. Retrying does nothing but generate more declines against the
+same card. That can itself look like fraud to the issuer. Ask the customer for a different
+payment method.
+
+A cardholder-requested stop on a recurring payment arrives as `5100` (this payment), `5101` (every
+payment to you) or `5103` (every merchant). Stop the series and contact the customer; don't keep
+charging in the hope it clears.
+
+## Partial approvals
+
+A `code` of `2010` is an approval, not a decline, but for less than you asked for. Some
+prepaid or low-balance cards approve only the amount actually available. The issuer tells you
+what that was through `amount` on the response, not through the amount you originally sent.
+Compare the two before treating the order as paid in full.
+
+You decide what happens next:
+
+- Collect the shortfall another way: a second card, cash, or asking the customer to top up the card.
+- Fulfil the order for the reduced amount.
+- Reverse the partial authorization and ask for a different payment method entirely. See [Cancel and
+  reverse](/docs/payments/operations/cancel-and-reverse).
+
+VINR doesn't pick one of these for you. A `2010` only tells you the issuer couldn't give you the
+full amount. It doesn't tell you what your business should do about it. See [Read the response](/docs/payments/direct-api/response#partial-approvals)
+for exactly where the approved amount appears.
+
+## What to tell the customer
+
+Keep the message generic. "Your payment couldn't be completed, please try a different
+card" covers nearly every case. Never surface the response code, the issuer's message, or
+anything about *why* a risk or fraud-related decline happened. Those reasons are internal to
+VINR and the issuer. A customer who works out what triggered a fraud decline can often
+work around it next time.
+
+## Attempt limits on checkout sessions and intents
+
+A [hosted checkout](/docs/payments/checkout) session or an
+[Elements](/docs/payments/elements) intent allows **3 payment attempts**, enforced
+server-side, not just blocked in the browser. On [`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent),
+once the limit is reached the intent is marked failed. The next attempt is rejected with
+`406 PAYMENT_FAILED`; start a new intent for another try. Hosted checkout enforces the same
+limit on its own internal process call. It surfaces the limit to the customer on the page itself.
+Your server sees only the final outcome, from [`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session).
+
+The [Payments API](/docs/payments/direct-api) has no equivalent limit. You decide
+whether and how many times to retry a declined `createAuthorization` call yourself.
+
+## Next steps
+
+<Cards>
+<Card title="Errors" href="/docs/developers/errors">HTTP-level failures, as opposed to a processed transaction's decline.</Card>
+<Card title="Idempotency" href="/docs/developers/idempotency">Before you retry a call that may have already gone through.</Card>
+</Cards>
+
+
+## Related
+
+- [How 3DS works](/docs/payments/3d-secure) for the `6xxx` range and the automatic `3100` retry.

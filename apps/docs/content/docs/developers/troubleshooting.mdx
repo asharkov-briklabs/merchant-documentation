@@ -1,0 +1,126 @@
+---
+title: Troubleshooting
+description: The ten problems integrators hit most often with VINR, each with its symptom, cause, fix, and what to send support if it persists.
+status: verified
+questions: ["Q-TRB-01"]
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: guide
+---
+
+Each entry below follows the same shape: what you see, why it happens, how to fix it, and what to
+include if you contact [support](/docs/support). Always quote the `Brik-Trace-Id`
+of the failing request and the `transactionRef` or session id.
+
+## 1. Live key used against sandbox, or sandbox key against live
+
+**Symptom.** `401` with an empty body on every call, although the key is correct.
+**Cause.** Live and sandbox are separate deployments with separate keys. A key from one never
+authenticates on the other, and the sandbox is [not open yet](/api-reference/environments).
+**Fix.** Keep host and key together in configuration per environment. Until the sandbox opens, use
+your live key against `edge.vinr.com` / `api.vinr.com` only.
+**Send support.** The host you called, the first eight characters of the key, the time.
+
+## 2. A browser redirect was treated as proof of payment
+
+**Symptom.** Orders marked paid that never settled; `amount` in the query string differs from what
+was charged.
+**Cause.** The redirect to `successUrl` is informational. A customer can abandon the page after the
+redirect begins, or edit the query string.
+**Fix.** Call `GET /checkout/session/{id}/result` from your server and fulfil only on a `completed`
+result. See [Verify the result](/docs/payments/checkout#verify-the-result-on-your-server).
+**Send support.** The session id.
+
+## 3. The 3DS challenge is not completed or is blocked
+
+**Symptom.** Payments stuck in `in_progress` / `PENDING`; `ABANDONED` transactions; customers report
+a blank frame.
+**Cause.** The challenge iframe is blocked by your Content Security Policy, opened in a context that
+cannot render it (a raw WebView), or your page never called `confirm` / `continue` after the
+challenge.
+**Fix.** Allow the challenge origin in `frame-src`, use an in-app browser on mobile, and complete the
+flow with [`POST /checkout/intent/{id}/confirm`](/api-reference/payment-intents) or
+[`POST /payments/{transactionRef}/continue`](/api-reference/3d-secure). Hosted checkout handles this
+for you.
+**Send support.** The `threeDSServerTransID` and the browser/OS.
+
+## 4. Amount sent in major units instead of minor units
+
+**Symptom.** A €19.99 order charges €0.19, or `3013 Invalid amount`.
+**Cause.** Every amount is an integer in the currency's smallest unit (`1999`), except the Viva
+dialect of the In-person API, which uses major units (`19.99`).
+**Fix.** Multiply by 100 for two-decimal currencies before you send; never send decimals.
+**Send support.** The request body.
+
+## 5. Callback signature verification fails
+
+**Symptom.** Every POS callback is rejected by your endpoint.
+**Cause.** The HMAC was computed over a re-serialized body instead of the raw bytes, over the wrong
+string (`t + "." + body`), or with the wrong secret.
+**Fix.** Read the raw request body before any JSON parsing, build `${t}.${rawBody}`, HMAC-SHA256 with
+your callback secret, compare in constant time. See [POS callbacks](/api-reference/pos-callbacks).
+**Send support.** The `X-Brik-Signature` header and the time of delivery; never the secret.
+
+## 6. Duplicate charge after a retry
+
+**Symptom.** Two authorizations for one order after a timeout.
+**Cause.** The Payments API does not deduplicate retries today, and Elements `process` has no
+idempotency guard.
+**Fix.** Never retry a Payments API write blindly; recover as described in
+[Idempotency](/api-reference/idempotency). Disable the pay button once `submit()` fires. On the
+In-person API, reuse the same `requestId`, which is safe.
+**Send support.** Both `transactionRef` values; support can reverse the duplicate if it is not
+captured.
+
+## 7. Terminal busy, offline, or another request in flight
+
+**Symptom.** `409 TERMINAL_BUSY`, `409 TERMINAL_NOT_ACTIVATED`, or a request that ends `EXPIRED`.
+**Cause.** One request per terminal at a time; the terminal has no active device bound; or the
+terminal was offline for the three-minute delivery window.
+**Fix.** Wait for the open request to settle before sending another; check activation and
+connectivity; treat `EXPIRED` as "no card operation happened" and `UNKNOWN` as "a card may have been
+charged". See [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses) and
+[Network and connectivity](/docs/payments/in-person/network).
+**Send support.** Terminal id or serial, `requestId`, the response body.
+
+## 8. Refund above the remaining amount, or in another currency
+
+**Symptom.** `400 Refund of … would exceed the available refundable balance` or
+`amount.currency must match the original transaction currency`.
+**Cause.** Refunds are capped at the approved amount minus refunds already issued, and must use the
+transaction's own currency.
+**Fix.** Read `relatedTransactions` on `GET /transactions/{txRef}` to see what has already been
+refunded; refund in the original currency. See [Refunds](/docs/payments/operations/refunds).
+**Send support.** The `txRef` and the amounts you attempted.
+
+## 9. Currency or payment method not enabled on the account
+
+**Symptom.** `7015 Unsupported scheme`, `3003 Invalid merchant`, a wallet button that never appears,
+or `IP` from a terminal.
+**Cause.** The scheme, wallet or currency is not enabled on your account or checkout
+configuration, or the terminal's account accepts a different currency.
+**Fix.** Check the enabled payment methods and currencies with your account manager; wallets are
+toggled on your checkout configuration. See [Payment methods](/docs/payments/payment-methods)
+and [Currencies](/docs/operations/currencies).
+**Send support.** The method or currency you expected and the account id.
+
+## 10. Hosted checkout or the 3DS frame is blocked by your CSP
+
+**Symptom.** An empty iframe where the checkout or challenge should be; console errors mentioning
+`frame-src` or `frame-ancestors`.
+**Cause.** Your page's Content Security Policy does not allow the VINR origins.
+**Fix.** Add `https://checkout.vinr.com` and `https://elements.vinr.com` (and the sandbox hosts when
+you use them) to `frame-src`, and allow the ACS challenge origin returned on the challenge. See
+[Security](/docs/developers/security).
+**Send support.** The console error and your CSP header.
+
+## Still stuck?
+
+[Contact support](/docs/support) with the trace id, the transaction reference or
+session id, the exact time, and the request and response bodies with card data removed.
+
+## Related
+
+- [Errors](/docs/developers/errors)
+- [Response codes](/docs/developers/response-codes)
+- [Support](/docs/support)

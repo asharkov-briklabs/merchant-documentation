@@ -1,0 +1,452 @@
+---
+title: "Pre-authorize and capture"
+description: "Pre-authorize an amount at the terminal and capture it later."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/preauth"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Use `PREAUTH` instead of `SALE` when you don't know the final amount when the card is presented.
+Examples are a bar tab, a hotel incidental hold or a fuel pump. Capture the real amount once you
+know it. Each step is its own `POST /pos-transactions` call, chained together by the terminal's own
+`orderCode`.
+
+## Hold the pre-authorization
+
+Same shape as a sale, with `operation: PREAUTH`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "tab-8842-preauth-1",
+    "operation": "PREAUTH",
+    "amountMinor": 5000,
+    "currency": "EUR"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "tab-8842-preauth-1",
+    "operation": "PREAUTH",
+    "amountMinor": 5000,
+    "currency": "EUR"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "tab-8842-preauth-1",
+        "operation": "PREAUTH",
+        "amountMinor": 5000,
+        "currency": "EUR",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'tab-8842-preauth-1',
+    'operation' => 'PREAUTH',
+    'amountMinor' => 5000,
+    'currency' => 'EUR'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "tab-8842-preauth-1",
+      "operation": "PREAUTH",
+      "amountMinor": 5000,
+      "currency": "EUR"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "tab-8842-preauth-1",
+      "operation": "PREAUTH",
+      "amountMinor": 5000,
+      "currency": "EUR"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Store `result.orderCode` from the reply — every later operation against this hold references it as
+`parentOrderCode`. The pre-authorization holds the funds until you capture or release it.
+
+## Raise it, if the tab grows
+
+`INCREMENT_PREAUTH` requires both `amountMinor` (the amount to add, not the new total) and
+`parentOrderCode`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "tab-8842-increment-1",
+    "operation": "INCREMENT_PREAUTH",
+    "amountMinor": 1500,
+    "currency": "EUR",
+    "parentOrderCode": "1069120310000201"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "tab-8842-increment-1",
+    "operation": "INCREMENT_PREAUTH",
+    "amountMinor": 1500,
+    "currency": "EUR",
+    "parentOrderCode": "1069120310000201"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "tab-8842-increment-1",
+        "operation": "INCREMENT_PREAUTH",
+        "amountMinor": 1500,
+        "currency": "EUR",
+        "parentOrderCode": "1069120310000201",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'tab-8842-increment-1',
+    'operation' => 'INCREMENT_PREAUTH',
+    'amountMinor' => 1500,
+    'currency' => 'EUR',
+    'parentOrderCode' => '1069120310000201'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "tab-8842-increment-1",
+      "operation": "INCREMENT_PREAUTH",
+      "amountMinor": 1500,
+      "currency": "EUR",
+      "parentOrderCode": "1069120310000201"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "tab-8842-increment-1",
+      "operation": "INCREMENT_PREAUTH",
+      "amountMinor": 1500,
+      "currency": "EUR",
+      "parentOrderCode": "1069120310000201"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+## Capture
+
+When the final amount is known, `CAPTURE` with that amount and the same `parentOrderCode`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "tab-8842-capture-1",
+    "operation": "CAPTURE",
+    "amountMinor": 6500,
+    "currency": "EUR",
+    "parentOrderCode": "1069120310000201"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "tab-8842-capture-1",
+    "operation": "CAPTURE",
+    "amountMinor": 6500,
+    "currency": "EUR",
+    "parentOrderCode": "1069120310000201"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "tab-8842-capture-1",
+        "operation": "CAPTURE",
+        "amountMinor": 6500,
+        "currency": "EUR",
+        "parentOrderCode": "1069120310000201",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'tab-8842-capture-1',
+    'operation' => 'CAPTURE',
+    'amountMinor' => 6500,
+    'currency' => 'EUR',
+    'parentOrderCode' => '1069120310000201'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "tab-8842-capture-1",
+      "operation": "CAPTURE",
+      "amountMinor": 6500,
+      "currency": "EUR",
+      "parentOrderCode": "1069120310000201"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "tab-8842-capture-1",
+      "operation": "CAPTURE",
+      "amountMinor": 6500,
+      "currency": "EUR",
+      "parentOrderCode": "1069120310000201"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`amountMinor` on a capture is the amount you're actually taking. It doesn't have to equal the
+original preauth or the sum of every increment. Read the reply the same way as a sale: `status`
+carries the delivery lifecycle, `result.responseCode` carries the card outcome. See
+[Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses).
+
+<Callout type="info">
+Every call here is the same shape as the sale in
+[Take a payment from your POS](/docs/payments/in-person/cloud-pos). Swap `operation`, `amountMinor` and
+`parentOrderCode` into the same request body your server already builds.
+</Callout>
+
+An EV charging session runs this same preauth → increment → capture chain. It's correlated by
+`chargingSessionId` rather than left to `parentOrderCode` alone. See
+[EV charging sessions](/docs/payments/in-person/cloud-pos/ev-charging).
+
+## Next steps
+
+<Cards>
+<Card title="Refunds and reversals" href="/docs/payments/in-person/cloud-pos/refunds">Give back a captured amount, or void an authorization that hasn't cleared yet.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Idempotency and retries" href="/docs/payments/in-person/cloud-pos/idempotency">Retrying any of these calls safely after a network failure.</Card>
+</Cards>
+

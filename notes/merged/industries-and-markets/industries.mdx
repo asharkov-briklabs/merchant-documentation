@@ -1,0 +1,96 @@
+---
+title: Features per industry
+description: Which VINR capabilities matter most for your vertical — EV charging and fuel, unattended self-service, hospitality, restaurants, retail, subscriptions and platforms — with links to each feature's own page.
+status: confirmed
+questions: ["Q-IND-04"]
+lastUpdated: "2026-10-09"
+---
+
+Every feature named below links to its own page, and every page describes something VINR offers
+today. Use this guide to pick the capabilities your business needs, then follow the links.
+
+## EV charging and fuel
+
+Unattended charge points and fuel pumps run a pre-authorization when the session starts and capture
+the final amount when it ends, often after several increments.
+
+| Capability | Why it matters |
+|---|---|
+| [EV charging sessions](/docs/in-person/cloud-pos/ev-charging) | `PREAUTH` → `INCREMENT_PREAUTH` → `CAPTURE` correlated by one charging session id |
+| [Pre-authorize and capture](/docs/in-person/cloud-pos/preauth) | Hold an estimated amount, capture the real one |
+| [Terminal software — unattended mode](/docs/in-person/terminal-software) | Kiosk operation with no cashier |
+| [Network and connectivity](/docs/in-person/network) | SIM failover for charge points away from Wi-Fi |
+| [Terminal settings](/docs/in-person/setup/settings) | `EV_CHARGING` acceptance profile, allowed MCCs |
+
+## Unattended self-service
+
+Vending, parking, ticketing and lockers share the EV charging pattern without the incremental step.
+
+| Capability | Why it matters |
+|---|---|
+| [Cloud POS API](/docs/in-person/cloud-pos) | Your machine drives the terminal over HTTPS |
+| [Terminal software — unattended mode](/docs/in-person/terminal-software) | Cardholder-only screens, CAT levels |
+| [Offline payments](/docs/payments/in-person/offline-payments) | Keep selling through short outages, within limits |
+| [End of day and terminal totals](/docs/in-person/end-of-day) | Reconcile each machine's day |
+
+## Hospitality
+
+Hotels and rentals hold an amount at check-in, adjust it during the stay, and sometimes charge after
+the guest has left.
+
+| Capability | Why it matters |
+|---|---|
+| [Authorize now, capture later](/docs/payment-scenarios/capture) | Hold at check-in, capture at check-out |
+| [Adjust an authorization](/docs/payment-scenarios/adjust-authorization) | Increment for extras, resize to the final bill, extend the hold |
+| [Additional charges](/api-reference/additional-charges) | No-show penalties and delayed charges by reference |
+| [Save a card](/docs/payment-scenarios/save-a-card) | Keep the guest's card on file for incidentals |
+| [Tips](/docs/in-person/cloud-pos/tips) | On-terminal tipping for restaurants and spas |
+| [Dynamic currency conversion](/docs/payments/in-person/dcc) | Let international guests pay in their card's currency |
+
+## Restaurants
+
+Fast terminal throughput, tips, and bills split across people and instruments.
+
+| Capability | Why it matters |
+|---|---|
+| [Tips](/docs/in-person/cloud-pos/tips) | Preset and custom tips prompted on the terminal |
+| [Split tender](/docs/in-person/split-tender) | A meal voucher plus a card, or two cards, for one bill |
+| [Meal vouchers](/docs/payments/payment-methods/add-payment-methods/meal-vouchers) | Accept employee meal vouchers at the terminal |
+| [Pay by link in store](/docs/payments/omnichannel/pay-by-link) | A QR code at the table or on the receipt |
+| [VINR Tap to Pay](/docs/payments/in-person/tap-to-pay) | Take payment at the table on an Android phone |
+
+## Retail
+
+Online and in-store sales in one account, with wallets and local methods online and fast contactless
+in store.
+
+| Capability | Why it matters |
+|---|---|
+| [Hosted checkout](/docs/online-payments/hosted-checkout) | Cards, Google Pay, Apple Pay and Click to Pay with no card data on your side |
+| [Local payment methods](/docs/payments/payment-methods/add-payment-methods/local-methods) | iDEAL, Bancontact, EPS, Przelewy24, BLIK, TWINT |
+| [Supported terminals](/docs/in-person/terminals) | Countertop and portable Nexgo models |
+| [Online and in-store together](/docs/payments/omnichannel) | One Dashboard and one set of reports for both channels |
+| [Refunds](/docs/after-the-payment/refunds) | Full and partial refunds from the API, the Dashboard or the POS |
+| [Loyalty](/docs/engagement) | Points, tiers and rewards across channels |
+
+## Subscriptions and SaaS
+
+| Capability | Why it matters |
+|---|---|
+| [Recurring payments](/docs/payment-scenarios/recurring) | Charge a saved card on a schedule you run |
+| [Merchant-initiated charges](/docs/payment-scenarios/merchant-initiated) | Charge when the customer is not present |
+| [Billing](/docs/billing) | Plans, subscriptions, invoices and dunning run by VINR |
+| [3-D Secure](/docs/online-payments/3ds) | Authenticate the first payment; later charges carry the mandate |
+
+## Platforms and marketplaces
+
+| Capability | Why it matters |
+|---|---|
+| [Platforms](/docs/platforms) | Onboard sub-merchants, split payments, platform controls |
+| [Transactions API — scope](/api-reference/transactions) | A Platform-level key sees every account beneath it |
+| [Reports](/docs/operations/reporting) | Consolidated and per-seller reporting |
+
+<Callout type="info">
+Don't see your industry? Most capabilities apply broadly. Contact [VINR support](https://support.vinr.com)
+for guidance.
+</Callout>

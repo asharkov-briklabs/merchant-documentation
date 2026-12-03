@@ -1,0 +1,59 @@
+---
+title: "Choose your integration"
+description: "Compare hosted checkout, Elements and the Payments API, and pick the one that fits your checkout."
+status: verified
+source: "https://docs.vinr.com/docs/get-started/choose-integration"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+All three integrations call the same VINR platform, and the same API key works on all of them.
+Start with the one that gets you live fastest. You can move later without switching providers.
+
+## At a glance
+
+|                                                      | [Hosted checkout](/docs/payments/checkout)                                                          | [Elements](/docs/payments/elements)                                                                        | [Direct API](/docs/payments/direct-api)                                                                                                     |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who hosts the card form                              | VINR, on `checkout.vinr.com`                                                                                      | You, with card fields from an `elements.vinr.com` iframe                                                          | You, entirely                                                                                                                                      |
+| Card data touches your server                        | Never                                                                                                             | Never (encrypted in the browser before it leaves the iframe)                                                      | Yes, in the clear                                                                                                                                  |
+| Typical PCI scope                                    | SAQ A                                                                                                             | SAQ A                                                                                                             | SAQ D                                                                                                                                              |
+| UI control                                           | Low — a VINR-branded page, with [customization](/docs/payments/checkout/customize)                  | High — your own page, VINR's fields                                                                               | Full — no VINR UI at all                                                                                                                           |
+| Google Pay, Apple Pay                                | Yes — built in, no button code to write                                                                           | Yes — your own buttons, VINR decrypts the token                                                                   | Yes — your client handles the wallet UI and decrypts the token itself                                                                              |
+| Click to Pay                                         | Yes — built in                                                                                                    | Not offered                                                                                                       | Yes — if you run your own Click to Pay integration and hold a network token                                                                        |
+| Cards                                                | Yes                                                                                                               | Yes                                                                                                               | Yes                                                                                                                                                |
+| 3DS challenge                                        | Shown and resumed by the hosted page automatically                                                                | Your page shows the challenge VINR returns, then reads the intent until it is final; calling confirm is optional  | Your server presents the challenge to the browser and calls [`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge) |
+| Server calls required                                | 2: create the session, then read the result                                                                       | 1: create the intent — the browser drives the rest                                                                | Every step: authorize, capture, and anything after                                                                                                 |
+| Refunds ([details](/docs/payments/operations/refunds)) | the VINR Dashboard or the Transactions API                                                                                 | the VINR Dashboard or the Transactions API                                                                                 | the VINR Dashboard, the Transactions API, or the Payments API                                                                                               |
+| Captures via API                                     | Sale by default; [hold the payment](/docs/payments/scenarios/capture#hold-a-checkout-payment) and capture it later | Sale by default; [hold the payment](/docs/payments/scenarios/capture#hold-a-checkout-payment) and capture it later | Yes — [authorize now, capture later](/docs/payments/scenarios/capture)                                                                              |
+
+"Typical PCI scope" is guidance, not a determination. Confirm your actual scope with your QSA.
+Hosted checkout and Elements keep card data off your infrastructure entirely. That's why they
+usually qualify for the lighter SAQ A. The Direct API routes card data through your servers, which
+usually puts you in SAQ D. See [Security](/docs/developers/security) for what each model does and
+doesn't expose to you.
+
+## Choose
+
+- **You want the fastest path to live, or you want wallets and Click to Pay today**: use
+  [hosted checkout](/docs/payments/checkout). It's also the only option today that
+  keeps your PCI footprint minimal without you building any payment UI.
+- **You want your own checkout UI without ever seeing a card number**: use
+  [Elements](/docs/payments/elements). You build the page. VINR's iframe owns the card
+  fields and the encryption.
+- **You already collect card data under your own PCI DSS SAQ D program**: use the
+  [Payments API](/docs/payments/direct-api) directly.
+- **You're charging a saved card with no customer present**: use the Payments API directly, or see
+  [Saved cards](/docs/payments/scenarios/save-a-card) for the merchant-initiated case.
+- **You're not sure yet**: start with hosted checkout. A later move to Elements or the Payments API
+  doesn't require re-registering your account or changing your API key.
+- **The customer is physically present**: none of these three fit. See
+  [In-person payments](/docs/payments/in-person) instead.
+
+## Next steps
+
+<Cards>
+<Card title="API keys and environments" href="/docs/developers/api-keys">Create a key and keep sandbox and live apart.</Card>
+<Card title="Quickstart" href="/docs/payments/checkout">Take your first hosted-checkout payment end to end.</Card>
+</Cards>
+

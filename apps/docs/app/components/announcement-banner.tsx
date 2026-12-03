@@ -11,7 +11,7 @@ const BANNER_ID = "stablecoin-payouts-2026-05";
 // Cookie (not localStorage) so the server can read the dismissed state and
 // render the correct markup on first paint — no post-hydration flip / CLS.
 export const BANNER_COOKIE = `vinr-banner-${BANNER_ID}`;
-const BANNER_HREF = "/docs/changelog";
+const BANNER_HREF = "/docs/developers/changelog";
 
 interface AnnouncementBannerProps {
   t: T;

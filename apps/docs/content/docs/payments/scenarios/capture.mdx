@@ -1,0 +1,801 @@
+---
+title: "Authorize now, capture later"
+description: "Authorize a payment first and capture all or part of it when you fulfil the order."
+status: verified
+source: "https://docs.vinr.com/docs/payments/scenarios/capture"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+**Available with the [Direct API](/docs/payments/direct-api), and for a hosted checkout or
+Elements payment you choose to [hold](#hold-a-checkout-payment).**
+
+Authorize a card for an order before you know exactly when — or how much of it — you'll
+actually take. Use this when you ship later, fulfil in stages, or want to confirm stock
+before the money moves. The authorization reserves the funds on the cardholder's account;
+nothing settles until you capture.
+
+<Callout type="info">
+You need a `transactionRef` from an authorization created with `processing.capture: false`.
+</Callout>
+
+### Authorize without capturing
+
+Call [`createAuthorization`](/api-reference/authorizations#create-an-authorization) with
+`processing.capture` set to `false`. Save the `transactionRef` from the response — it's the
+only handle you have for the capture call.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 4550, "currency": "EUR" },
+    "processing": { "capture": false },
+    "method": {
+      "card": { "pan": "4761739001011133", "expiry": "2712", "cvv2": "737" }
+    },
+    "purchaseDetails": { "description": "Order #4521" }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 4550,
+      "currency": "EUR"
+    },
+    "processing": {
+      "capture": false
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    },
+    "purchaseDetails": {
+      "description": "Order #4521"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 4550,
+            "currency": "EUR",
+        },
+        "processing": {
+            "capture": False,
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "purchaseDetails": {
+            "description": "Order #4521",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 4550,
+      'currency' => 'EUR'
+    ],
+    'processing' => [
+      'capture' => false
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'purchaseDetails' => [
+      'description' => 'Order #4521'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 4550,
+        "currency": "EUR"
+      },
+      "processing": {
+        "capture": false
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #4521"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 4550,
+        "currency": "EUR"
+      },
+      "processing": {
+        "capture": false
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #4521"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 4550, "currency": "EUR" }
+}
+```
+
+A `code` of `2000` means the funds are reserved and open for capture. If the card needs
+3-D Secure, you'll get a challenge instead — see [How 3DS works](/docs/payments/3d-secure).
+
+Capture the authorization before it expires. To keep a hold open longer, call
+[reauthorize](/docs/payments/scenarios/adjust-authorization#reauthorize--extend-the-validity-window).
+For goods that ship well after checkout, an [extended
+authorization](/docs/payments/scenarios/adjust-authorization#extended-authorization)
+(`processing.extended: true`) gives a 30-day clearing window.
+
+### Capture the full amount
+
+Capture when you're ready to take the money: you've shipped the order, confirmed stock, or
+finished the service. Call
+[`captureAuthorization`](/api-reference/authorizations#capture-an-authorization) with the same
+`transactionRef` and no body:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .POST(HttpRequest.BodyPublishers.ofString(""))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2001",
+  "message": "Capture Approved",
+  "amount": { "value": 4550, "currency": "EUR" }
+}
+```
+
+A capture can only target the original authorization's `transactionRef` — not a
+`transactionRef` returned by a later increment or reauthorization call.
+
+<SequenceDiagram
+  title="Authorize now, capture later"
+  actors={["Your server", "VINR", "Card issuer"]}
+  steps={[
+    { from: 0, to: 1, label: "POST /payments/authorization (processing.capture: false)" },
+    { from: 1, to: 2, label: "Authorize" },
+    { from: 2, to: 1, label: "Approved; funds held on the card", dashed: true },
+    { from: 1, to: 0, label: "transactionRef", dashed: true },
+    { at: 0, note: "Ship or fulfil the order" },
+    { from: 0, to: 1, label: "POST /payments/{transactionRef}/capture" },
+    { from: 1, to: 0, label: "Captured; the payment goes to settlement", dashed: true },
+  ]}
+/>
+
+## Partial capture
+
+Send an `amount` lower than the authorized amount to capture less than you reserved. For
+example, part of an order is out of stock. VINR automatically reverses the unused
+difference back to the cardholder in the same call. The authorization is then closed, and you
+can't capture against it again afterwards.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": { "value": 3000, "currency": "EUR" } }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 3000,
+      "currency": "EUR"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 3000,
+            "currency": "EUR",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 3000,
+      'currency' => 'EUR'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 3000,
+        "currency": "EUR"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 3000,
+        "currency": "EUR"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+If you need to capture the remaining amount in a later call instead of releasing it, use
+multiple partial captures — see below.
+
+### Multiple partial captures (multi-clearing)
+
+For orders you fulfil across several shipments, capture in stages against the same
+authorization. This keeps it open after the first partial capture. Add `options` with a
+`sequenceNumber`/`totalCount` pair to your **first** capture call. This switches the
+authorization into multi-clearing mode. Every capture after it must keep sending
+`options` too.
+
+```json
+{
+  "amount": { "value": 2000, "currency": "EUR" },
+  "options": { "sequenceNumber": 1, "totalCount": 2 }
+}
+```
+
+Rules VINR enforces:
+
+- `sequenceNumber` starts at `1` and must increase by exactly `1` on each following capture
+  for the same authorization.
+- Only one capture in the sequence can be in flight at a time. A second call before the
+  previous one has cleared is rejected.
+- You can't capture more in total than the amount authorized; each call is checked against
+  what's still available.
+
+There's no separate "final capture" flag. The authorization is marked fully captured the
+moment a capture in the sequence exhausts the available amount. That holds whether or not it
+happens on the shipment you originally planned as the last one. `totalCount` is the plan you
+declared up front; the amount captured is what actually closes it.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 2550, "currency": "EUR" },
+    "options": { "sequenceNumber": 2, "totalCount": 2 }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 2550,
+      "currency": "EUR"
+    },
+    "options": {
+      "sequenceNumber": 2,
+      "totalCount": 2
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 2550,
+            "currency": "EUR",
+        },
+        "options": {
+            "sequenceNumber": 2,
+            "totalCount": 2,
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 2550,
+      'currency' => 'EUR'
+    ],
+    'options' => [
+      'sequenceNumber' => 2,
+      'totalCount' => 2
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 2550,
+        "currency": "EUR"
+      },
+      "options": {
+        "sequenceNumber": 2,
+        "totalCount": 2
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 2550,
+        "currency": "EUR"
+      },
+      "options": {
+        "sequenceNumber": 2,
+        "totalCount": 2
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The response's `availableAmount` tells you how much is still open to capture; it's absent
+once the authorization is fully captured.
+
+Some captures can't be performed: the wrong state, an amount larger than what's available, or a
+sequence call still in progress. Such a capture comes back as HTTP 200 with a `7xxx` code and a
+human-readable `additionalDetails`. It isn't a 3xxx/4xxx/5xxx decline. See [Response
+codes](/docs/developers/response-codes).
+
+## Hold a checkout payment
+
+Hosted checkout and Elements capture a payment as it is authorized. To hold it instead, set
+`captureMethod` when you create the
+[session](/api-reference/sessions#create-a-hosted-checkout-session) or the
+[intent](/api-reference/payment-intents#create-a-payment-intent), or have it set on your checkout
+configuration:
+
+| `captureMethod` | What happens                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `sale`          | Captured as it is authorized. The default.                                                               |
+| `manual`        | Authorized and held; you capture it later.                                                               |
+| `estimated`     | Held as an estimated pre-authorization — for when the final amount isn't known yet — and captured later. |
+
+A hold needs pre-authorizations enabled for your account. That's the `txPreAuth`
+[terminal setting](/docs/payments/in-person/setup/settings), on the online location your checkout runs under
+or else on your account. Without it, creating the session or intent is refused with `400` naming
+`captureMethod`.
+
+Once the customer has paid, the session result and the intent read return the payment's
+`transactionRef` and `authorization`:
+
+```json
+{
+  "transactionRef": "0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f",
+  "authorization": { "captured": false, "expiresAt": "2026-11-12T10:15:00" }
+}
+```
+
+`captured: false` is a hold still open, and `expiresAt` (UTC) is when VINR releases it if you haven't
+captured it. Don't leave it to expiry: capture or reverse it as soon as you know the outcome.
+
+Capture it with either of two calls, using that `transactionRef`:
+
+- The Payments API, exactly as in the steps above —
+  [`captureAuthorization`](/api-reference/authorizations#capture-an-authorization), on `edge.vinr.com`.
+- The Transactions API —
+  [`captureTransaction`](/api-reference/transaction-operations#capture-a-held-authorization), on `api.vinr.com`. The
+  optional `amount` is a plain decimal in the payment's currency, not the `{ value, currency }`
+  object of the Payments API:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/capture \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": 12.50 }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/capture', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": 12.5
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/capture",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 12.5,
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/capture');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 12.5
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/capture"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 12.5
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/capture")
+{
+    Content = new StringContent("""
+{
+      "amount": 12.5
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Without `amount` it captures everything still authorized; a smaller amount captures that much and
+releases the rest. Your key needs the role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`, as
+for a [reversal](/docs/payments/operations/refunds#reverse-before-clearing-starts).
+
+To release the hold instead, [reverse it](/docs/payments/operations/cancel-and-reverse#reverse-a-checkout-elements-or-in-person-payment).
+
+## Next steps
+
+- [Adjust an authorization](/docs/payments/scenarios/adjust-authorization) before you capture
+  it — useful for hotels, car rental and other estimated-amount flows.
+- [Cancel and reverse](/docs/payments/operations/cancel-and-reverse) an authorization you decide
+  not to capture.
+- [Refunds](/docs/payments/operations/refunds) once a capture has gone through.

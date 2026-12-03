@@ -1,0 +1,76 @@
+---
+title: Rate limits
+description: How VINR limits request rates per account, what a throttled response looks like, how to back off, and how to raise limits for a peak event.
+priority: "P1"
+lastUpdated: "2026-10-09"
+status: confirmed
+questions: ["Q-CORE-13"]
+pageType: concept
+---
+
+VINR applies request-rate limits **per account, per API**. Live and sandbox have separate limits.
+A normal integration never meets them. The limits exist to protect the platform and your own account
+from runaway loops and abuse.
+
+## The throttled response
+
+VINR rejects a request over the limit with HTTP **`429 Too Many Requests`**. The `Retry-After`
+header gives the number of seconds to wait. VINR did not process the request, so you can safely repeat
+it after the wait. The usual [idempotency](/api-reference/idempotency) rules for the call still apply.
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 2
+Brik-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736
+```
+
+## Back off exponentially
+
+Retry a `429` with exponential back-off and jitter. Start from the `Retry-After` value, and cap
+the number of attempts. Spread bulk work, such as nightly reconciliation and exports, over time
+instead of issuing it in a burst. Page through list endpoints with a sensible `size`.
+
+<ApiExample
+  id="rate-limits-backoff"
+  title="Retry with back-off"
+  request={{
+    node: `async function withBackoff(fn, attempts = 5) {
+  for (let i = 0; i < attempts; i++) {
+    const res = await fn();
+    if (res.status !== 429) return res;
+    const retryAfter = Number(res.headers.get('Retry-After') ?? 1);
+    const jitter = Math.random() * 0.5;
+    await new Promise((r) => setTimeout(r, (retryAfter * 2 ** i + jitter) * 1000));
+  }
+  throw new Error('rate limited after retries');
+}`,
+    python: `import random, time
+
+def with_backoff(call, attempts=5):
+    for i in range(attempts):
+        res = call()
+        if res.status_code != 429:
+            return res
+        retry_after = float(res.headers.get("Retry-After", 1))
+        time.sleep(retry_after * (2 ** i) + random.random() * 0.5)
+    raise RuntimeError("rate limited after retries")`,
+  }}
+/>
+
+## In-person: one request per terminal
+
+Separately from the account rate limit, a terminal accepts **one in-flight request at a time**. If you
+send a second `POST /pos-transactions` while one is open, the terminal refuses it with `409 TERMINAL_BUSY`.
+It doesn't queue it. Wait for the open request to reach a final status before sending the next one. See
+[POS transactions](/api-reference/pos-transactions).
+
+## Peak events
+
+Do you expect a burst, such as a sale, a ticket drop or a product launch? Contact your VINR account
+manager ahead of time. They can raise the limits on your account for the event.
+
+## Related
+
+- [Errors](/docs/developers/errors)
+- [Idempotency](/docs/developers/idempotency)
+- [Rate limits in the API reference](/api-reference/rate-limits)

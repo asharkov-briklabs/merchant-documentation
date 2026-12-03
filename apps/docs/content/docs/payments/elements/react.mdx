@@ -1,0 +1,145 @@
+---
+title: "React"
+description: "Use Elements from a React application."
+status: verified
+source: "https://docs.vinr.com/docs/payments/elements/react"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+`@vinr/elements` ships React bindings alongside the plain SDK: a provider and three hooks. They
+cover the same mount → submit → receive sequence described in
+[Elements](/docs/payments/elements). You don't manage the SDK instance or iframe lifecycle by
+hand.
+
+## Wrap your app in `VinrProvider`
+
+```tsx
+import { VinrProvider } from '@vinr/elements';
+
+export default function App() {
+  return (
+    <VinrProvider>
+      <CheckoutPage />
+    </VinrProvider>
+  );
+}
+```
+
+One `VinrProvider` per app is enough. It just makes the `VinrSDK` class available to the hooks
+below.
+
+## The three hooks
+
+### `useVinrSDK`
+
+Lazily constructs a `VinrSDK` once `merchantId` and `publicKey` are both present, and tears it down
+on unmount:
+
+```tsx
+const { sdk, status, error } = useVinrSDK({
+  merchantId: intent?.accountId,
+  publicKey: intent?.publicKey,
+  secureFormsUrl: 'https://elements.vinr.com',
+  appearance: { theme: 'default' },
+  enabled: !!intent, // don't construct until the intent exists
+});
+```
+
+`status` is `'idle' | 'loading' | 'ready' | 'error'`. Pass `enabled: false` (or leave a required
+field `undefined`) while you're still waiting on your intent-creation call.
+
+### `useVinrElement`
+
+Mounts one drop-in form into a container ref and keeps it mounted for the component's lifetime:
+
+```tsx
+const containerRef = useRef<HTMLDivElement>(null);
+const { element, error } = useVinrElement(sdk, 'full-payment', {
+  container: containerRef,
+  amount: intent?.amount,
+  currency: intent?.currency,
+  showBillingAddress: true,
+});
+
+return <div ref={containerRef} />;
+```
+
+The second argument is one of `'standard-payment' | 'two-step' | 'full-payment'`,
+matching the drop-in forms in
+[Drop-in vs individual fields](/docs/payments/elements/drop-in-vs-fields). For individual
+fields, call `sdk.create*Element()` yourself from `useVinrSDK`'s `sdk` inside a `useEffect`. There
+isn't a dedicated hook for those yet.
+
+### `useTokenReceived`
+
+Subscribes a handler to the SDK's `token_received` event, safely across re-renders:
+
+```tsx
+useTokenReceived(sdk, async (data) => {
+  const encryptedCard = data.payload?.card;
+  if (!encryptedCard) return;
+  await sendToYourServer(intent.id, encryptedCard);
+});
+```
+
+Unlike wiring `sdk.on('token_received', ...)` yourself in a `useEffect`, `useTokenReceived` always
+calls your latest handler. Whatever state or props it closes over is current at the moment the
+event fires. It is not stale from when the subscription was first created.
+
+## A complete component
+
+```tsx
+import { useEffect, useRef, useState } from 'react';
+import { useVinrSDK, useVinrElement, useTokenReceived } from '@vinr/elements';
+
+export function PaymentForm({ cart }: { cart: CartItem[] }) {
+  const [intent, setIntent] = useState<PaymentIntent | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    createPaymentIntent(cart).then(setIntent); // your own server call
+  }, [cart]);
+
+  const { sdk, status } = useVinrSDK({
+    merchantId: intent?.accountId,
+    publicKey: intent?.publicKey,
+    secureFormsUrl: 'https://elements.vinr.com',
+    enabled: !!intent,
+  });
+
+  useVinrElement(sdk, 'full-payment', {
+    container: containerRef,
+    amount: intent?.amount,
+    currency: intent?.currency,
+  });
+
+  useTokenReceived(sdk, async (data) => {
+    const encryptedCard = data.payload?.card;
+    if (!encryptedCard || !intent) return;
+    const result = await processPaymentIntent(intent.id, encryptedCard); // your own server call
+    if (result.nextAction) {
+      // run the 3DS challenge — see /docs/payments/3d-secure/handle-a-challenge
+    } else {
+      showResult(result.status);
+    }
+  });
+
+  return (
+    <div>
+      <div ref={containerRef} />
+      <button disabled={status !== 'ready'} onClick={() => sdk?.submit(intent!.amount, intent!.currency)}>
+        Pay
+      </button>
+    </div>
+  );
+}
+```
+
+## Next steps
+
+<Cards>
+<Card title="Handle a challenge" href="/docs/payments/3d-secure/handle-a-challenge">Run the 3DS challenge nextAction hands you.</Card>
+<Card title="Elements JS SDK reference" href="/docs/developers/sdks/elements">Every hook's full type signature.</Card>
+</Cards>

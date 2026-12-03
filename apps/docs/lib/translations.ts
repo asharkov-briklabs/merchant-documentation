@@ -9,13 +9,13 @@ const translations = {
   navMenu: "Menu",
 
   // Hero (page.tsx)
-  heroEyebrow: "Multi-rail payment infrastructure",
+  heroEyebrow: "Card and wallet payments, online and in person",
   heroTitleLine1: "Build payments",
   heroTitleLine2: "that work",
   heroTitleAccent: "everywhere.",
   heroSubtitle:
-    "Cards, bank transfers, stablecoins, and local methods — all through one API. Accept payments, manage operations, and go live.",
-  getStartedCta: "Get started →",
+    "Cards, Google Pay, Apple Pay and Click to Pay — through a hosted checkout, embedded Elements, the Payments API or a terminal. One API key, two hosts, and you're live.",
+  getStartedCta: "I'm a developer →",
   payments: "Payments",
   browseByProduct: "Browse by product",
 
@@ -27,7 +27,7 @@ const translations = {
   webhooks: "Webhooks",
   aiAssistant: "AI Assistant",
   troubleshooting: "Troubleshooting",
-  footerTagline: "Multi-rail payment infrastructure for modern businesses.",
+  footerTagline: "Card and wallet payments, online and in person, for merchants in Bulgaria, Romania and Greece.",
   footerCopy: "© 2026 VINR. All rights reserved.",
   complianceBadge1: "PCI DSS L1",
   complianceBadge2: "SOC 2 Type II",

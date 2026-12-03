@@ -1,45 +1,49 @@
 ---
 title: Operations
-description: Settlement, reconciliation, monitoring, and daily operational processes.
-lastUpdated: "2026-05-31"
+description: Running your account day to day — settlement and payouts, reserves, reports, reconciliation, disputes and the Dashboard — and who settles what.
+pageType: landing
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
 ---
 
-## Settlement
+Operations is everything that happens to money after a payment is approved. One fact shapes all of
+it: **VINR does not hold your funds**. Your partner bank — the acquirer — settles captured
+transactions to your bank account on the schedule in your contract; VINR gives you the view, the
+reports and the controls. See [How acquiring works](/docs/get-started/how-acquiring-works).
 
-VINR settles funds to your bank account on a regular schedule:
+<Cards>
+<Card title="The VINR Dashboard" href="/docs/operations/dashboard">A tour of the Dashboard: signing in, each section of the menu, Create, Settings and the sandbox switch.</Card>
+</Cards>
 
-| Plan | Settlement Frequency | Delay |
-|---|---|---|
-| Standard | Daily | T+2 business days |
-| Fast | Daily | T+1 business days |
-| Instant | On-demand | Same day (fee applies) |
+## Money
 
-Settlement reports are available in the dashboard and via API.
+<Cards>
+<Card title="Settlement and payouts" href="/docs/operations/balances">The Balances screen, how a payout is calculated, and when it arrives.</Card>
+<Card title="Payouts" href="/docs/operations/payouts">Schedule and cut-offs per country, bank accounts per currency, what a payout contains, what can delay one.</Card>
+<Card title="Reserves and holds" href="/docs/operations/reserves-and-holds">Rolling reserves, fixed deposits and delayed payouts — why they are applied and how funds are released.</Card>
+<Card title="Currencies" href="/docs/operations/currencies">Settlement currencies, defaults per country, presentment versus settlement, minor units.</Card>
+</Cards>
 
-## Reconciliation
+## Records
 
-Match VINR transactions with your internal records:
+<Cards>
+<Card title="Reports" href="/docs/operations/reports">Transactions, settlement reconciliation, fees, chargebacks and refunds — CSV, XLSX, scheduled email, or the Transactions API.</Card>
+<Card title="Find a payment" href="/docs/payments/operations/find-a-payment">Search the Dashboard or the Transactions API and read the full record.</Card>
+</Cards>
 
-1. **Download settlement report** (CSV/JSON via dashboard or API)
-2. **Match by reference** — Use `metadata.orderId` or payment ID
-3. **Verify amounts** — Account for fees and currency conversion
-4. **Flag discrepancies** — Report within 30 days
+## Risk and disputes
 
-## Monitoring & Alerts
+<Cards>
+<Card title="Disputes and chargebacks" href="/docs/operations/disputes">The lifecycle on your transactions, how you are told, deadlines by scheme, evidence per reason, prevention.</Card>
+<Card title="Fraud and risk" href="/docs/operations/risk/fraud">The risk engine, risk declines, fraud scores, holds and the review queue.</Card>
+<Card title="AML and sanctions" href="/docs/operations/compliance/aml">What you may be asked for during a review, and what happens to payouts.</Card>
+</Cards>
 
-Configure alerts in **Dashboard → Settings → Notifications**:
+## Account
 
-- Payment failure rate exceeds threshold
-- Settlement delay detected
-- Webhook delivery failures
-- Dispute opened
-- Account balance below threshold
-
-## Dashboard
-
-The VINR Merchant Dashboard provides:
-
-- **Real-time transaction feed** — Live payment status
-- **Analytics** — Conversion rates, payment method breakdown, geographic distribution
-- **Financial reports** — Settlement summaries, fee breakdowns, tax reports
-- **Team management** — Role-based access for your team
+<Cards>
+<Card title="Compliance" href="/docs/operations/compliance">PCI DSS, fiscal receipts, privacy, AML and legal documents.</Card>
+<Card title="API keys and environments" href="/docs/developers/api-keys">Keys, roles and where each is used.</Card>
+<Card title="Support" href="/docs/support">Channels, what to include, and how incidents are announced.</Card>
+</Cards>

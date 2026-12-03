@@ -1,0 +1,66 @@
+---
+title: Migrate to VINR
+description: Move an existing integration to VINR — map your current flows to hosted checkout, Elements, the Payments API or Cloud POS, bring saved cards across in a managed migration, and switch over safely.
+status: confirmed
+questions: ["Q-PLUG-08", "Q-GAP-18", "Q-POS-13"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+Migrating a live payment integration has three parts: mapping your current flows to VINR's
+surfaces, bringing saved cards across so returning customers and subscriptions keep working, and
+switching traffic without a gap. VINR runs the card-data part with you as a managed project.
+
+## 1. Map your flows
+
+| What you have today | Use on VINR |
+|---|---|
+| A provider-hosted payment page | [Hosted checkout](/docs/payments/checkout) — one server call to create a session, one to read the result |
+| Card fields embedded in your page (drop-in or components) | [Elements](/docs/payments/elements) |
+| Server-to-server card processing | [Payments API](/docs/payments/direct-api) |
+| Reusable payment links | [Payment links](/docs/payments/payment-links) |
+| Terminals driven by your POS | [Cloud POS](/docs/payments/in-person/cloud-pos); Viva ECR integrations can keep their wire protocol — see [Coming from Viva](/docs/payments/in-person/cloud-pos/viva) |
+| Webhooks for payment events | Not available on VINR yet — verify results with the server-side result calls; see [Idempotency](/api-reference/idempotency) |
+| A customer object with saved cards | Your own customer id plus a VINR token per saved card — see [Customers](/docs/payments/customers) |
+
+The [Choose your integration](/docs/get-started/choose-integration) page compares the three online
+surfaces.
+
+## 2. Bring saved cards across
+
+VINR accepts **PCI-compliant imports of stored card data** from your previous provider, on request,
+as a managed migration:
+
+1. You ask your account manager for a migration and sign the data-transfer terms.
+2. Your previous provider sends the encrypted card data **directly** to VINR's processor over the
+   providers' PCI-compliant transfer channel. You never handle card numbers.
+3. VINR returns a mapping file: your old token or customer reference → the new VINR
+   [token](/api-reference/tokens), with last four digits and expiry so you can match it to your
+   customer records.
+4. You update your stored references. Saved cards and recurring contracts then work through
+   `method.token` on the Payments API as if they had been created on VINR.
+
+VINR engineering is confirming the accepted import format, the token mapping file layout and the
+turnaround time; ask your account manager early — migrations are scheduled.
+
+## 3. Switch over
+
+- Build and test the new integration against your VINR account while the old one keeps running;
+  the sandbox is not open yet, so test with low-value live payments you then refund.
+- Switch online traffic in one step at a quiet hour: new sessions go to VINR, while in-flight
+  payments on the old provider complete there.
+- Keep the old provider's dashboard access for refunds and disputes on payments taken before the
+  switch; a refund must go back through the provider that took the payment.
+- For terminals, enrol and activate VINR terminals in each [location](/docs/payments/in-person/setup/locations)
+  ahead of the swap and move the POS over location by location.
+
+## Leaving VINR
+
+The reverse is available on request: card data stored at VINR can be exported to another PCI
+DSS-compliant provider through the same managed, provider-to-provider process. Cards stored at VINR
+are used for VINR processing only; there is no vault-as-a-service or token-forwarding product.
+
+## Related
+
+- [Go-live checklist](/docs/get-started/go-live/checklist)
+- [Coming from Viva](/docs/payments/in-person/cloud-pos/viva)

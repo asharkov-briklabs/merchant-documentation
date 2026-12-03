@@ -1,0 +1,62 @@
+---
+title: Online payments
+description: Accept cards, Google Pay, Apple Pay and Click to Pay on the web with one of three integrations — hosted checkout, Elements or the Payments API — plus 3-D Secure, payment methods, express checkout and mobile apps.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: concept
+---
+
+Every online integration with VINR has the same shape:
+
+1. **Your server starts the payment.**
+2. The **customer's browser** carries it to an outcome. For the Payments API, your server does.
+3. **Your server verifies that outcome** before anything is shipped.
+
+The three integrations differ in who hosts the card form. That decides how much of the payment
+page you build and how much PCI scope you carry.
+
+## The three integrations
+
+| | Hosted checkout | Elements | Payments API |
+|---|---|---|---|
+| Card form hosted by | VINR, on `checkout.vinr.com` | You, with VINR's fields in an iframe | You, entirely |
+| Card data on your server | Never | Never — encrypted in the browser | Yes, in the clear (SAQ D) |
+| Server calls | 2 — create the session, read the result | 1 — create the intent | Every step |
+| Wallets | Built in | Your own buttons, VINR decrypts | Your own buttons and decryption |
+| 3DS challenge | Handled on the page | Your page shows it, calls `confirm` | Your server shows it, calls `continue` |
+| Capture later, save card | Yes — `captureMethod`, `saveCard` | Yes — `captureMethod`, `saveCard` | Yes |
+
+Not sure? Start with hosted checkout; moving to Elements or the Payments API later changes nothing
+about your account or keys. The full comparison is on [Choose your integration](/docs/get-started/choose-integration).
+
+<Cards>
+<Card title="Hosted checkout" href="/docs/payments/checkout">Create a session, redirect the customer, verify the result. Customize branding, cart, promo codes, multi-currency, shipping — and payment links.</Card>
+<Card title="Elements" href="/docs/payments/elements">Embed VINR card fields in your own page: drop-in forms or individual fields, appearance, React bindings.</Card>
+<Card title="Payments API" href="/docs/payments/direct-api">Send card, token or network-token data from your server; cardholder and order data, MOTO, network tokens, reading the response.</Card>
+</Cards>
+
+## What applies to all three
+
+<Cards>
+<Card title="3-D Secure" href="/docs/payments/3d-secure">When a payment is authenticated, frictionless versus challenge, handling a challenge, using your own 3DS provider, SCA exemptions.</Card>
+<Card title="Payment methods" href="/docs/payments/payment-methods">Cards, Google Pay, Apple Pay and Click to Pay — how each works on each integration.</Card>
+<Card title="Payments in mobile apps" href="/docs/payments/mobile-apps">Open hosted checkout in an in-app browser, return with a deep link, verify on your server.</Card>
+</Cards>
+
+## Before you build
+
+- You need a live [API key](/docs/developers/api-keys); sessions, intents and Payments API calls
+  are made only from your server.
+- Amounts are integers in minor units and currencies are ISO 4217 codes.
+- The sandbox is not open yet; the [test cards](/api-reference/environments) exist and are documented
+  for when it is.
+- Hosted checkout and Elements capture a payment at once unless you set `captureMethod` to
+  `manual` or `estimated` to hold it. Holds need pre-authorizations enabled for your account
+  (`txPreAuth`). For capture-later, saved cards and recurring charges, see
+  [Payment scenarios](/docs/payments/scenarios).
+
+## After the payment
+
+Find, reverse and refund any online payment through the [Transactions API](/docs/payments/operations)
+or the VINR Dashboard, and read every result with [Handle results](/docs/developers/errors).

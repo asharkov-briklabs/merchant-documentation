@@ -1,0 +1,52 @@
+---
+title: Set up terminals
+description: The setup every in-person integration needs before a terminal takes a payment — locations, terminal records, activation, settings composed from account to location to device, and terminal users.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: landing
+---
+
+A terminal only takes payments once it belongs to a **location** under your account, has been
+**activated** (paired with a physical device), and has **settings** composed for it. All of this is
+done in the VINR Dashboard or with the [In-person API](/api-reference/locations) using the same
+API key as your online payments, with the Operations or Admin role.
+
+## The order of setup
+
+1. **Create a location** for each shop or site. Its country is what every terminal there inherits,
+   and the first location also seeds your account-level terminal settings.
+2. **Add a terminal record** at the location — or enrol by serial number in one step if you already
+   hold the device.
+3. **Activate the device**: mint a six-digit code, valid for 15 minutes, and enter it on the
+   terminal. From then on the device is bound to the record.
+4. **Review the settings** the terminal composes: account defaults, narrowed per location, narrowed
+   per device (cloud POS on or off, acceptance profile, allowed merchant category codes).
+5. **Add terminal users** — supervisors and cashiers with a user id and 4-digit PIN — if staff sign
+   in on the device.
+
+<Cards>
+<Card title="Locations" href="/docs/payments/in-person/setup/locations">Create and manage the locations your terminals belong to, in the Dashboard or with the API.</Card>
+<Card title="Add and manage terminals" href="/docs/payments/in-person/setup/terminals">Terminal records, manual enrolment by serial, renaming, moving between locations, removal.</Card>
+<Card title="Activate a terminal" href="/docs/payments/in-person/setup/activate">Pair a terminal with your account using a one-time code.</Card>
+<Card title="Terminal settings" href="/docs/payments/in-person/setup/settings">Language, currency, receipts, timeouts, tips, cashback, contactless limits, enabled transaction types and schemes — at account level and overridden per location.</Card>
+<Card title="Terminal users" href="/docs/payments/in-person/setup/terminal-users">Supervisors and cashiers, their PINs, and what each role may do on the device.</Card>
+</Cards>
+
+## Rules worth knowing before you start
+
+- **One currency per terminal**, set on the account or overridden per location.
+- **Settings compose most-specific-wins**: device, then location, then account. A location override
+  set to `null` falls back to the account default.
+- **Cloud POS is off by default** on a terminal; turn it on per device before `POST /pos-transactions`
+  will run against it.
+- **Deleting a location** with active terminals requires moving them first; the API does it in the
+  same call with `moveTerminalsToLocationId`.
+- Roles matter: Store manager is a person signed in to the Dashboard for one location, not an API
+  key — use an Operations key for automation.
+
+## Related
+
+- [Supported terminals](/docs/payments/in-person/terminals)
+- [Terminal software and updates](/docs/payments/in-person/terminal-software) · [Network and connectivity](/docs/payments/in-person/network)
+- [Take a payment from your POS](/docs/payments/in-person/cloud-pos)

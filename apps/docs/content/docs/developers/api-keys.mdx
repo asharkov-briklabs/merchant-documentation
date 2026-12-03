@@ -1,0 +1,119 @@
+---
+title: "API keys and environments"
+description: "Authenticate server calls with your API key, and keep sandbox and live apart."
+status: verified
+source: "https://docs.vinr.com/docs/developers/api-keys"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+## The API key
+
+Every server call to VINR carries your API key in an `X-Api-Key` header. This covers the Payments
+and Checkout APIs, and the in-person and Transactions APIs:
+
+```
+X-Api-Key: api_5f2b9c7a1e4d8036aa19c7e2b4f1d0a3
+```
+
+A key is the string `api_` followed by 32 lowercase hex characters. It identifies exactly one
+merchant account. There's no separate publishable key and no per-request signing, so the header
+alone is your credential. **One key works on both hosts**. Use `edge.vinr.com` for online payments
+(the Payments and Checkout APIs). Use `api.vinr.com` for in-person payments, the Transactions API
+and location/terminal setup.
+
+<Callout type="warn">
+Your API key must never reach a browser, a mobile app, or any client you don't control. Make every
+call that needs it from your own server. That means creating a session, an intent, or a Payments
+API authorization. Everything downstream of that is authenticated by the session or intent id
+instead, and needs no key at all. This covers the hosted checkout page, an Elements form, and the
+browser driving a session to completion.
+</Callout>
+
+## Create a key in the VINR Dashboard
+
+Open **Settings → API Keys → Add API Key**, give it a name and a role, and save.
+
+<Callout type="warn">
+The key is shown once: "This is the only time the key will be shown. Copy it now and store it
+somewhere safe." The Dashboard itself never displays it again. If you lose it, create a new one.
+</Callout>
+
+Only a Dashboard user with the **Admin** or **Developer** role can open this page and manage keys.
+Every other role sees a read-only "Your role does not manage API keys for this business" message.
+
+## Choose a role
+
+A key's role limits what it can call, independently of which host it's used on:
+
+| Role           | Covers                                                                                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Developer**  | Online payments (creating checkout sessions, intents and Payments API authorizations) plus read access to payments, customers and terminals. |
+| **Operations** | Everything Developer covers, plus cloud POS payments, refunds, customers, payment links, and location and terminal setup.                    |
+| **Admin**      | Everything this account allows, including managing API keys themselves.                                                                      |
+
+Finance, Risk and Analyst roles also exist, for narrower tools. Finance covers report exports and
+refunds. Risk covers risk rules. Analyst covers read-only reporting. Pick the narrowest role that
+covers what your integration actually calls. Use Developer for a checkout-only integration. Use
+Operations if it also takes in-person payments or issues refunds through the API.
+
+A Developer key can call `POST /checkout/session` and `POST /payments/authorization`. The
+[Transactions](/api-reference/transactions) and in-person API reference pages name the role each
+operation needs.
+
+## Several shops or accounts
+
+Each API key belongs to exactly one account. Model each shop or site as a
+[location](/api-reference/locations) under its account, not as a separate account. A saved-card token
+belongs to the account that saved it.
+
+On the Transactions API, a key with the `MANAGE` surface can be minted above account level: at
+Merchant, Organization, Partner, Platform or Acquirer level. Such a key sees the transactions of every
+account beneath that level. Pass `accountId` on
+[List transactions](/api-reference/transactions#list-transactions) to narrow it to one account. An
+account outside your key's reach returns `404`.
+
+## Delete a key
+
+From **Settings → API Keys**, delete the row for the key you're retiring: "This action cannot be
+undone. The API key will be permanently revoked." To rotate a key, create its replacement first.
+Switch your configuration over to it, then delete the old one. There's no separate rotation
+endpoint, just a new key and a revoked old one.
+
+## Environments
+
+| Environment | Payments + Checkout API         | In-person + Transactions API   | Hosted checkout                     | Elements iframe                     |
+| ----------- | ------------------------------- | ------------------------------ | ----------------------------------- | ----------------------------------- |
+| Live        | `https://edge.vinr.com`         | `https://api.vinr.com`         | `https://checkout.vinr.com`         | `https://elements.vinr.com`         |
+| Sandbox     | `https://edge.sandbox.vinr.com` | `https://api.sandbox.vinr.com` | `https://checkout.sandbox.vinr.com` | `https://elements.sandbox.vinr.com` |
+
+<Callout type="warn">
+VINR's sandbox environment is not available yet. Live and sandbox will be separate deployments,
+each with its own API key. A key from one will not authenticate against the other. So switching
+environments is a config change, not a code change. See [Testing](/docs/developers/testing) for
+what to try once it opens.
+</Callout>
+
+## Storing keys
+
+- Keep your key in your server's secret store or environment configuration. Treat it the same way
+  you'd keep any other credential. Never put it in source control, a client bundle, or a log line.
+- Use a different key per environment: live, sandbox, and any staging setup of your own. Then a
+  leak in one never exposes another.
+- Create one key per system that calls VINR rather than sharing one everywhere. Scope its role to
+  what that system actually does. This limits what a leaked key can reach. You can also revoke it
+  on its own without touching anything else.
+
+## Next steps
+
+<Cards>
+<Card title="Testing" href="/docs/developers/testing">The scenarios to run through before you switch to your live key.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">what else to check before you flip the switch.</Card>
+</Cards>

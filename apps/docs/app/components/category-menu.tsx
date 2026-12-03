@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_GROUPS } from "@/lib/nav-taxonomy";
+import { NAV_GROUPS, tabForPath } from "@/lib/nav-taxonomy";
 import type { getTranslations } from "@/lib/translations";
 
 type T = ReturnType<typeof getTranslations>;
@@ -17,6 +17,7 @@ export function CategoryMenu({ t }: CategoryMenuProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
+  const activeTab = tabForPath(pathname ?? "");
 
   // Close on route change.
   useEffect(() => {
@@ -64,6 +65,7 @@ export function CategoryMenu({ t }: CategoryMenuProps) {
           }
 
           const isOpen = open === i;
+          const isActive = activeTab?.path === group.path;
           return (
             <div
               key={group.path}
@@ -76,11 +78,14 @@ export function CategoryMenu({ t }: CategoryMenuProps) {
                 aria-expanded={isOpen}
                 aria-haspopup="true"
                 onClick={() => setOpen(isOpen ? null : i)}
+                aria-current={isActive ? "page" : undefined}
                 className={[
-                  "flex h-8 items-center gap-1 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-[120ms]",
+                  "relative flex h-8 items-center gap-1 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-[120ms]",
                   isOpen
                     ? "bg-white/[0.08] text-vinr-50"
-                    : "text-vinr-50/[0.72] hover:bg-white/[0.08] hover:text-vinr-50",
+                    : isActive
+                      ? "text-vinr-50 after:absolute after:inset-x-2.5 after:-bottom-[7px] after:h-[2px] after:rounded-full after:bg-vinr-500"
+                      : "text-vinr-50/[0.72] hover:bg-white/[0.08] hover:text-vinr-50",
                 ].join(" ")}
               >
                 {group.label}

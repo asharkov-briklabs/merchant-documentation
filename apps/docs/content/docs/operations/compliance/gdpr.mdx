@@ -1,0 +1,86 @@
+---
+title: Privacy and data
+description: How VINR handles personal and payment data — the data processing agreement, sub-processors, where data is stored, retention by data type, and how to handle your customers' access and erasure requests.
+status: confirmed
+questions: ["Q-COMP-04", "Q-CORE-19"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: guide
+---
+
+When you take payments through VINR, personal data about your customers passes through three parties:
+
+- VINR.
+- The processor (Brik Payment Services EOOD).
+- Your partner bank, the acquirer.
+
+This page explains who is responsible for what under the GDPR and what you can expect. VINR's
+counsel supplies the legal wording of the documents referenced here. This page summarises them.
+
+## Roles
+
+Transaction data covers card details, amounts and authorization results. For this data, VINR and the
+processor act in two roles:
+
+- As **processors** on your instructions.
+- As **independent controllers** where law requires them to keep records (anti-money-laundering,
+  scheme rules).
+
+You're the **controller** for your customers' data. The partner bank is a controller for its own regulatory obligations.
+
+## Data processing agreement
+
+A data processing agreement (DPA) is part of your merchant contract. You can download it from the
+Dashboard. It sets out:
+
+- The processing VINR performs.
+- The security measures.
+- The sub-processors.
+- The assistance VINR gives you with data-subject requests.
+
+## Sub-processors
+
+VINR maintains a current list of sub-processors (hosting, the processor and card-scheme
+services). The list gives the country of processing for each. VINR notifies you of additions in
+advance, through the process described in the DPA. You have the right to object. VINR publishes the
+list alongside the DPA.
+
+## Where data is stored
+
+Payment and merchant data is stored and processed in the European Union.
+
+## Retention by data type
+
+| Data | Retention |
+|---|---|
+| Card data (PAN, expiry) | Held by the processor only, under PCI DSS, for as long as needed to process, refund and defend disputes; never stored by VINR in the clear |
+| Saved-card tokens | Until you delete the token or the card expires |
+| Transaction records | The period required by anti-money-laundering and accounting law (typically five to ten years) |
+| KYB and identity documents | The period required by anti-money-laundering law after the relationship ends |
+| API request and callback logs | 30 days |
+| Dashboard audit logs | 12 months |
+
+Exact periods are stated in the DPA and the data residency statement.
+
+## Your customers' requests
+
+VINR stores your customer id, name and email on transactions. So a request from one of your
+customers may involve VINR:
+
+- **Access:** export the customer's transactions from the Dashboard or the
+  [Transactions API](/api-reference/transactions), filtered by `customer`.
+- **Erasure:** delete the customer's saved-card [token](/api-reference/tokens). Then ask VINR
+  support to pseudonymise the customer fields on transaction records. VINR retains the transaction
+  records themselves under the legal obligations above, and they can't be deleted. The DPA explains
+  how this is reconciled with erasure requests.
+- **Objection to marketing:** VINR sends no marketing to your customers.
+
+## Security
+
+With hosted checkout or Elements, card data never reaches your systems. The processor is PCI DSS
+certified. See [Security](/docs/developers/security) and [PCI DSS](/docs/operations/compliance/pci-dss).
+
+## Related
+
+- [Legal and compliance documents](/docs/operations/compliance/legal)
+- [Customers](/docs/payments/customers)

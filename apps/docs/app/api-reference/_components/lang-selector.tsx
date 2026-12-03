@@ -40,7 +40,7 @@ export function LangSelector() {
         onClick={() => setOpen((v) => !v)}
         className="flex h-8 items-center gap-1.5 rounded-md border border-white/[0.14] px-3 text-[13px] font-medium text-vinr-50 transition-colors hover:bg-white/[0.08]"
       >
-        <span className="text-vinr-50/55">SDK</span>
+        <span className="text-vinr-50/55">Language</span>
         {current.label}
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={open ? "rotate-180 transition-transform" : "transition-transform"}>
           <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />

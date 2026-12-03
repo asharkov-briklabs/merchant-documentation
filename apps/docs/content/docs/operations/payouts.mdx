@@ -1,274 +1,61 @@
 ---
 title: Payouts
-description: Move settled balance to your bank account.
+description: How and when your partner bank pays out your settled funds — schedule, cut-offs, bank accounts per currency, what each payout contains, and what can delay one.
+status: confirmed
+questions: ["Q-GAP-06", "Q-OPS-04"]
+lastUpdated: "2026-10-23"
 priority: "P1"
-lastUpdated: "2026-05-30"
+pageType: guide
 ---
 
-A payout (`po_...`) moves your settled VINR balance to your connected bank account. Charges, refunds, disputes, and fees all flow through your balance first; payouts are how that balance reaches you. This page explains the schedule, how status and timing work, what happens when a payout fails, and how to reconcile what landed.
+A **payout** is a bank transfer from your partner bank to your bank account. It contains the
+captured transactions that settled that day, net of refunds, chargebacks, fees and reserve
+movements. VINR does not hold your funds; the partner bank pays you directly.
 
-## Balance, then payout
+## Schedule and terms
 
-Money does not move directly from a charge to your bank. Each captured payment lands in your VINR balance only after it **settles** (typically the funding delay for the method and currency). Refunds, dispute reversals, and platform fees are deducted from the same balance. A payout sweeps the **available** portion of that balance — never the pending portion.
+Payouts run on business days after a daily cut-off. These terms depend on your programme and on
+your contract with your partner bank:
 
-```typescript
-import { Vinr } from '@vinr/sdk';
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
+- the number of days between capture and payout
+- the cut-off time
+- the minimum payout amount
+- how many payout bank accounts you can hold (one per legal entity, or one per location)
+- any faster option
 
-const balance = await vinr.balance.retrieve();
-// { available: [{ amount: 184250, currency: 'EUR' }],
-//   pending:   [{ amount:  39000, currency: 'EUR' }] }
-```
+They are not the same for every merchant. Your own payout settings and statements are in the VINR
+Dashboard under **Transactions → Payouts**. For the terms themselves, ask your account manager.
 
-<Callout type="info">
-Amounts are integers in minor units — `184250` is EUR 1,842.50. Each currency has its own balance and its own payouts; VINR never converts between currencies inside a balance.
-</Callout>
+No payouts are made on weekends or bank holidays of the partner bank's country. Transactions
+captured over a weekend settle with the next business day's payout.
 
-## Payout schedule
+## Bank accounts
 
-Most accounts use an **automatic** schedule: VINR sweeps the available balance for each currency on a fixed cadence and creates a payout for you. Configure it once in the Dashboard or via the API.
+Each settlement currency pays to its own bank account. You enter it during onboarding. An Admin
+manages it from **Balances → Payouts** in the Dashboard, which also sets the payout schedule. A change to bank details is verified before
+the next payout uses it; expect a short delay. See [Currencies](/docs/operations/currencies)
+for the settlement currencies available.
 
-<TypeTable type={{
-  interval: { type: "'daily' | 'weekly' | 'monthly' | 'manual'", description: "How often automatic payouts run.", default: "daily" },
-  delayDays: { type: "number", description: "Days a settled charge waits in the balance before it is eligible.", default: "4" },
-  weeklyAnchor: { type: "'monday' … 'sunday'", description: "Day of week to pay out when interval is weekly." },
-  monthlyAnchor: { type: "number (1–31)", description: "Day of month to pay out when interval is monthly. 31 falls back to the last day." }
-}} />
+## What a payout contains
 
-```typescript
-await vinr.payouts.updateSchedule({
-  interval: 'weekly',
-  weeklyAnchor: 'friday',
-  delayDays: 4,
-});
-```
+Open a payout under **Transactions → Payouts** in the Dashboard to see its transactions, refunds, chargebacks, fees and reserve
+lines. You can also list them with `GET /transactions?payoutId=…`. The rows do not sum to the payout
+amount by themselves. Fees, refunds and reserve movements on the same payout are their own lines on
+the [Settlement and payout reconciliation report](/docs/operations/reports).
 
-## Manual vs. automatic payouts
+## What can delay a payout
 
-| | Automatic | Manual |
-|---|---|---|
-| Trigger | VINR, on the schedule above | You, via API or Dashboard |
-| Best for | Steady cash flow, low operational effort | Treasury control, batching, holding reserve |
-| What it sweeps | Full available balance per currency | An amount you specify (up to available) |
+- A **reserve** or **delayed payout** applied by the partner bank or VINR risk — see
+  [Reserves and holds](/docs/operations/reserves-and-holds).
+- An open **compliance review** — see [AML and sanctions](/docs/operations/compliance/aml).
+- A **bank-account change** under verification.
+- A bank holiday in the partner bank's country.
 
-Set `interval: 'manual'` to stop the automatic sweep, then create payouts on your own terms. A manual payout never exceeds the available balance, and you may pay out less to retain a working reserve.
+If a payout you expected has not arrived two business days after its date, contact
+[support](/docs/support) with the payout reference.
 
-```typescript
-const payout = await vinr.payouts.create({
-  amount: 100000,        // EUR 1,000.00
-  currency: 'EUR',
-  description: 'Weekly treasury sweep',
-});
-// payout.id === "po_...", payout.status === "pending"
-```
+## Related
 
-## Payout status & timing
-
-A payout moves through a small state machine. Subscribe to the [webhook](/docs/integration/webhooks) events to drive reconciliation rather than polling.
-
-| Status | Meaning | Typical event |
-|---|---|---|
-| `pending` | Created; queued for the next bank transfer window. | `payout.created` |
-| `in_transit` | Submitted to the banking network. | `payout.in_transit` |
-| `paid` | Funds confirmed at your bank. | `payout.paid` |
-| `failed` | The bank rejected the transfer; balance is restored. | `payout.failed` |
-| `canceled` | Withdrawn before it left VINR (manual payouts only). | `payout.canceled` |
-
-Bank settlement usually takes one to three business days after `in_transit`, depending on the destination country and rail. Weekends and bank holidays in the destination country do not count.
-
-```typescript
-const verified = vinr.webhooks.verify(payload, signature); // x-vinr-signature
-
-if (verified.type === 'payout.paid') {
-  const po = verified.data;          // "po_..."
-  await ledger.markSettled(po.id, po.amount, po.arrivalDate);
-}
-```
-
-## Failed payouts
-
-When a bank rejects a transfer (closed account, wrong IBAN, mandate issue), VINR marks the payout `failed`, returns the funds to your available balance, and emits `payout.failed` with a `failureCode` and `failureMessage`.
-
-<Steps>
-
-### Read the failure reason
-
-Inspect `failureCode` (e.g. `account_closed`, `invalid_account_number`, `bank_declined`) to decide whether it is a data fix or a contact-your-bank issue.
-
-### Fix the destination
-
-Update or re-verify the bank account under **Settings → Payout accounts**. VINR pauses automatic payouts for a currency after repeated failures until the account is re-verified.
-
-### Retry
-
-Funds are already back in your balance. Create a new manual payout, or wait for the next scheduled run once the account is healthy.
-
-</Steps>
-
-<Callout type="warn">
-Three consecutive failed payouts on the same account trigger an automatic hold and a `payout.failed` notification to account owners. Resolve the underlying bank issue before retrying to avoid extended holds.
-</Callout>
-
-## Payout reports & reconciliation
-
-Every payout links to the individual balance transactions it covers — charges, refunds, dispute adjustments, and fees — so you can reconcile a single bank deposit line against gross activity. List a payout's contents, or export a CSV from the Dashboard for your accounting system.
-
-```typescript
-const items = await vinr.balanceTransactions.list({
-  payout: 'po_3xK9...',   // everything that made up this deposit
-  limit: 100,
-});
-
-for (const txn of items.data) {
-  console.log(txn.type, txn.amount, txn.fee, txn.net, txn.source);
-  // e.g. "payment" 2000 59 1941 "pay_..."
-  //      "refund" -2000 0 -2000 "re_..."
-}
-```
-
-The sum of every transaction's `net` in a payout equals the payout `amount`. See [Reporting & reconciliation](/docs/operations/reporting) for monthly statements and the financial report API.
-
-## Bank payouts
-
-To receive payouts, you must have at least one verified bank account on file. Bank accounts are verified at onboarding, but you can add or update accounts any time in **Dashboard → Settings → Payout accounts**.
-
-### Supported rails and currencies
-
-| Rail | Regions | Typical timing |
-|---|---|---|
-| SEPA Credit Transfer | EU / EEA | 1 business day |
-| Faster Payments | UK | Same business day |
-| ACH | US | 1–3 business days |
-| SWIFT | Cross-border | 1–5 business days |
-
-Each currency in your balance pays out independently. You cannot receive a EUR balance into a USD account — the destination account must match the currency of the payout.
-
-### Verify a bank account
-
-New bank accounts are verified via a micro-deposit confirmation or, where the banking rail supports it, an instant account verification flow. Until verified, automatic payouts are queued but not released.
-
-```typescript
-const account = await vinr.payoutAccounts.create({
-  currency: 'EUR',
-  bankAccount: {
-    country: 'DE',
-    iban: 'DE89370400440532013000',
-    accountHolderName: 'Example GmbH',
-  },
-});
-// account.status === 'pending_verification'
-// VINR sends two micro-deposits; confirm the amounts to verify.
-
-await vinr.payoutAccounts.verify(account.id, {
-  amounts: [12, 34],   // micro-deposit amounts in cents
-});
-// account.status === 'verified'
-```
-
-<Callout type="info">
-Counterparty name matching is enabled by default. VINR rejects payouts where the `accountHolderName` does not fuzzy-match the registered account holder at the destination bank. This prevents misdirected payouts under PSD2 VOP (Verification of Payee) rules.
-</Callout>
-
-## Card payouts
-
-In addition to bank transfers, VINR supports payouts directly to debit cards — useful for gig-economy platforms, insurance claim disbursements, and instant refunds to a customer's card.
-
-Card payouts settle within 30 minutes for participating issuers using Visa Direct or Mastercard Send, or within 1–2 business days for standard processing.
-
-```typescript
-const payout = await vinr.payouts.create({
-  amount: 7500,          // EUR 75.00
-  currency: 'EUR',
-  destination: {
-    type: 'card',
-    card: { number: '4111111111111111', expMonth: 12, expYear: 2028 },
-  },
-  description: 'Earnings disbursement — week ending 2026-05-30',
-});
-```
-
-<Callout type="warn">
-Card payouts are supported for Visa and Mastercard debit cards only. Credit cards are not eligible for push payouts. The `payoutEligibility` field on a saved card indicates whether it can receive funds.
-</Callout>
-
-### Check card payout eligibility
-
-```typescript
-const method = await vinr.paymentMethods.retrieve('pm_...');
-console.log(method.card.payoutEligibility);
-// 'eligible' | 'not_eligible' | 'unknown'
-```
-
-Eligibility is determined by the issuer and BIN. Cards with unknown eligibility can be attempted — VINR surfaces a `payout.failed` with `failureCode: 'card_not_eligible'` if the issuer declines.
-
-## Internal transfers
-
-Internal transfers move funds between balance accounts within your VINR organization — for example, from a platform balance to a sub-merchant balance, or between your EUR and operations reserve accounts.
-
-```typescript
-const transfer = await vinr.transfers.create({
-  amount: 50000,           // EUR 500.00
-  currency: 'EUR',
-  source: 'ma_platform',
-  destination: 'ma_submrchnt_abc',
-  description: 'Weekly earnings sweep to sub-merchant',
-});
-// transfer.status === 'pending' | 'completed' | 'failed'
-```
-
-Internal transfers are instant between accounts on the same rail and do not leave the VINR network — no banking delay, no transfer fee. They appear as ledger entries in both the source and destination balance transaction reports.
-
-### Scheduled internal transfers
-
-Set a recurring transfer on a cron-like schedule rather than calling the API from your own job:
-
-```typescript
-await vinr.transfers.schedules.create({
-  source: 'ma_platform',
-  destination: 'ma_submrchnt_abc',
-  amount: 50000,
-  currency: 'EUR',
-  frequency: 'weekly',
-  weeklyAnchor: 'friday',
-  description: 'Automated weekly sub-merchant earnings',
-});
-```
-
-### Return a transfer
-
-If a transfer was made in error, initiate a return within 30 days:
-
-```typescript
-await vinr.transfers.return('tfr_...', {
-  reason: 'incorrect_destination',
-});
-```
-
-Returns debit the destination account and credit the source. If the destination account has insufficient funds, the return is queued until funds are available.
-
-## Transaction rules
-
-Transaction rules gate whether a payout or transfer can proceed, independent of balance availability. Use them to enforce limits, require approvals, or block transfers to unapproved destinations.
-
-```typescript
-await vinr.payoutRules.create({
-  name: 'Require approval above EUR 10,000',
-  condition: { field: 'amount', operator: 'gt', value: 1000000 },
-  action: 'require_approval',
-  approvers: ['mbr_finance_lead'],
-});
-```
-
-Payouts matching a `require_approval` rule are held in `pending_approval` status until an approver acts in the dashboard or via the API:
-
-```typescript
-await vinr.payouts.approve('po_...');   // or .reject('po_...')
-```
-
-## Next steps
-
-<Cards>
-  <Card title="Settlements" href="/docs/operations/settlement" description="How charges settle into your balance before payout." />
-  <Card title="Reporting & reconciliation" href="/docs/operations/reporting" description="Statements and exports to close your books." />
-  <Card title="Webhooks" href="/docs/integration/webhooks" description="React to payout.paid and payout.failed events." />
-</Cards>
+- [Settlement and payouts view](/docs/operations/balances)
+- [Reports](/docs/operations/reports)
+- [How acquiring works](/docs/get-started/how-acquiring-works)

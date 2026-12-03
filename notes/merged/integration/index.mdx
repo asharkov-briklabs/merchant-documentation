@@ -1,0 +1,35 @@
+---
+title: Integration (extended)
+description: Where the integration guides live now, what this extended section still contains, and the one thing it used to promise that VINR does not offer yet — merchant webhooks.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+The verified integration guides moved to the sections that match how you build:
+
+<Cards>
+<Card title="Choose your integration" href="/docs/get-started/choose-integration">Hosted checkout, Elements or the Payments API, compared field by field.</Card>
+<Card title="Hosted checkout quickstart" href="/docs/online-payments/hosted-checkout">Two server calls and a redirect.</Card>
+<Card title="Elements quickstart" href="/docs/online-payments/elements">Card fields in your page, encrypted in VINR's iframe.</Card>
+<Card title="Direct API quickstart" href="/docs/online-payments/direct-api">Server-to-server processing with the Payments API.</Card>
+<Card title="Environments and testing" href="/api-reference/environments">Hosts, keys per environment, test cards, the state of the sandbox.</Card>
+<Card title="Developer tools" href="/api-reference/tools">OpenAPI documents, the Postman and Bruno collection, llms.txt.</Card>
+</Cards>
+
+## Webhooks
+
+VINR does **not** send merchant webhooks today. Hosted checkout results are read with
+[`GET /checkout/session/{id}/result`](/api-reference/sessions), Elements results come back on the
+process and confirm calls, and Payments API outcomes are in the response itself. The only
+server-to-server notification is the signed [POS callback](/api-reference/pos-callbacks) for
+in-person transactions. The [Webhooks](/docs/integration/webhooks) page in this section describes
+a capability that is still being decided and is marked Pending.
+
+## Still in this section
+
+<Cards>
+<Card title="Integration models" href="/docs/integration/integration-models">Sessions versus advanced flow, drop-in versus components — pending review.</Card>
+<Card title="Advanced flow" href="/docs/integration/advanced-flow">Composing the lower-level calls yourself — pending review.</Card>
+<Card title="Testing your integration" href="/docs/integration/testing">Pending review; the verified test cards are on the Environments page.</Card>
+</Cards>

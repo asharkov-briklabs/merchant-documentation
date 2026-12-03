@@ -1,0 +1,88 @@
+---
+title: Environments
+description: Live and sandbox hosts for every VINR API and client surface, the state of the sandbox, and the test cards that drive each scenario.
+priority: "P0"
+lastUpdated: "2026-10-08"
+pageType: concept
+---
+
+VINR runs **live** and **sandbox** as separate deployments, each with its own API keys. A key from one
+never authenticates against the other, so switching environments is a configuration change, not a
+code change.
+
+| Surface | Live | Sandbox |
+|---|---|---|
+| Payments API, Checkout API | `https://edge.vinr.com` | `https://edge.sandbox.vinr.com` |
+| Transactions API, In-person API | `https://api.vinr.com` | `https://api.sandbox.vinr.com` |
+| Hosted checkout page | `https://checkout.vinr.com` | `https://checkout.sandbox.vinr.com` |
+| Elements iframe | `https://elements.vinr.com` | `https://elements.sandbox.vinr.com` |
+
+<Callout type="warn" title="The sandbox is not open yet">
+VINR's sandbox environment is not available yet. The hosts above are reserved and the test cards below
+already drive the scenarios against the simulators that will back it. Until it opens, in-person
+integrations test against the live host with a terminal set aside for testing — never a terminal that
+also takes real customer payments. Ask [support](https://support.vinr.com) to arrange test terminals, and contact your account manager for early access to the sandbox when it opens.
+</Callout>
+
+## Keys per environment
+
+Create a separate key for each environment in **Settings → API Keys**, with the narrowest role your
+integration calls — see [Authentication](/api-reference/authentication). Keep the hosts and the key
+together in configuration so a deployment can never mix a live key with a sandbox host.
+
+<ApiExample
+  id="environments-config"
+  title="Environment configuration"
+  request={{
+    node: `const VINR = process.env.VINR_ENV === 'live'
+  ? { edge: 'https://edge.vinr.com', api: 'https://api.vinr.com', checkout: 'https://checkout.vinr.com', elements: 'https://elements.vinr.com' }
+  : { edge: 'https://edge.sandbox.vinr.com', api: 'https://api.sandbox.vinr.com', checkout: 'https://checkout.sandbox.vinr.com', elements: 'https://elements.sandbox.vinr.com' };
+
+const headers = { 'X-Api-Key': process.env.VINR_API_KEY, 'Content-Type': 'application/json' };`,
+    python: `import os
+
+LIVE = os.environ.get("VINR_ENV") == "live"
+VINR = {
+    "edge": "https://edge.vinr.com" if LIVE else "https://edge.sandbox.vinr.com",
+    "api": "https://api.vinr.com" if LIVE else "https://api.sandbox.vinr.com",
+}
+HEADERS = {"X-Api-Key": os.environ["VINR_API_KEY"]}`,
+  }}
+/>
+
+## Test cards
+
+These are the test cards for the sandbox — the same values VINR's own end-to-end tests use. They work
+on session, intent and Payments API authorization creation alike.
+
+| Value | Result |
+|---|---|
+| PAN `4341792000000044` (Visa), expiry `12/28`, CVV `678` | Approves, for any amount not listed below |
+| PAN `5413330089600036` (Mastercard), expiry `02/28`, CVV `123` | Approves, for any amount not listed below |
+| Amount `1005` (10.05 in the currency) | Declines — do not honor |
+| Amount `650`, `5555` or `5999` | Forces a 3DS challenge instead of a frictionless result |
+
+Amounts are in the currency's minor units, matching what you send as `amount`. The test environment
+has many more amount- and field-triggered scenarios than the sandbox is likely to expose directly —
+response delays, specific scheme decline codes, AVS and CVV2 match flags. If you need a specific
+network response code, ask [support](https://support.vinr.com) for the current mapping rather than
+relying on undocumented amounts.
+
+## What to test before going live
+
+| Scenario | Why it matters |
+|---|---|
+| A straightforward approval | Confirms your session/intent creation, success handling and server-side result verification agree on what was charged. |
+| A decline | Confirms your UI lets the customer see the failure and try again, without treating it as a system error. |
+| A frictionless 3DS authentication | Confirms you don't assume every payment needs a challenge screen. |
+| A 3DS challenge | Confirms your page (hosted checkout does this for you; Elements and the Payments API do not) can show the challenge and resume the payment. |
+| Cancelling on hosted checkout | Confirms the browser lands on your `cancelUrl` and the order stays unfulfilled and re-attemptable. |
+| A retried payment attempt | Sessions and intents allow 3 attempts; confirm your UI respects the limit and doesn't retry silently past it. |
+
+See the [go-live checklist](/docs/get-started/go-live/checklist) for the full list, including the in-person items.
+
+## Related
+
+- [API keys](/docs/developers/api-keys)
+- [Testing](/docs/developers/testing)
+- [Environments in the API reference](/api-reference/environments)

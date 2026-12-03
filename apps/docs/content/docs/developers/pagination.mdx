@@ -1,0 +1,173 @@
+---
+title: Pagination
+description: How list endpoints on the Transactions and In-person APIs page, sort and filter their results.
+priority: "P1"
+lastUpdated: "2026-10-08"
+pageType: concept
+---
+
+List endpoints — [transactions](/api-reference/transactions#list-transactions),
+[POS transactions](/api-reference/pos-transactions#list-pos-transaction-requests),
+[locations](/api-reference/locations#list-locations-under-an-account) and
+[terminals](/api-reference/terminals#list-every-terminal-under-an-account) — share one
+**offset-based** paging model. There is no cursor and no `starting_after`; you ask for a page by its
+offset and size.
+
+The Payments and Checkout APIs have no list endpoints.
+
+## Query parameters
+
+| Parameter | Type | Default | |
+|---|---|---|---|
+| `offset` | integer ≥ 0 | `0` | Number of rows to skip. |
+| `size` | integer ≥ 1 | `20` | Rows per page. |
+| `sortby` | string | — | A sortable column key, optionally prefixed with `-` for descending (`-date`). Each endpoint documents which keys are sortable; on transactions only `date` and `status` are. |
+| `query` | string | — | Free-text search or, on transactions, a filter mini-language — see below. |
+
+<ApiExample
+  id="pagination-example"
+  title="Page through transactions"
+  method="GET"
+  path="/transactions"
+  request={{
+    curl: `curl "https://api.vinr.com/transactions?offset=40&size=20&sortby=-date" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `let offset = 0;
+const size = 100;
+do {
+  const url = new URL('https://api.vinr.com/transactions');
+  url.searchParams.set('offset', String(offset));
+  url.searchParams.set('size', String(size));
+  url.searchParams.set('sortby', '-date');
+  const page = await fetch(url, { headers: { 'X-Api-Key': process.env.VINR_API_KEY } }).then((r) => r.json());
+  for (const row of page.results) handle(row);
+  offset += size;
+  if (!page.hasNext) break;
+} while (true);`,
+    python: `import os, requests
+
+offset, size = 0, 100
+while True:
+    page = requests.get(
+        "https://api.vinr.com/transactions",
+        headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+        params={"offset": offset, "size": size, "sortby": "-date"},
+    ).json()
+    for row in page["results"]:
+        handle(row)
+    if not page["hasNext"]:
+        break
+    offset += size`,
+  }}
+  response={`{
+  "results": [ { "transactionRef": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122", "status": "SETTLED", "amount": 1999, "currency": "EUR" } ],
+  "totalCount": 1284,
+  "totalElements": 1284,
+  "page": 2,
+  "pageSize": 20,
+  "totalPages": 65,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 40,
+  "facets": [],
+  "columns": [],
+  "permissions": { "view": true }
+}`}
+/>
+
+## The page object
+
+Every list returns the same envelope around `results`:
+
+<Attributes>
+<Attribute name="results" type="array">
+
+The rows on this page. Each row carries a `permissions` object on `GET` responses.
+
+</Attribute>
+<Attribute name="totalCount" type="integer">
+
+Total rows matching the request across all pages. `totalElements` carries the same value.
+
+</Attribute>
+<Attribute name="page" type="integer">
+
+Zero-based page index derived from `offset` and `pageSize`.
+
+</Attribute>
+<Attribute name="pageSize" type="integer">
+
+The `size` that was applied.
+
+</Attribute>
+<Attribute name="totalPages" type="integer">
+
+Number of pages at this `pageSize`.
+
+</Attribute>
+<Attribute name="hasNext" type="boolean">
+
+Whether another page follows. Use this, not `totalCount` arithmetic, to decide when to stop.
+
+</Attribute>
+<Attribute name="hasPrevious" type="boolean">
+
+Whether a page precedes this one.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+The `offset` that was applied.
+
+</Attribute>
+<Attribute name="facets" type="array">
+
+Facet metadata VINR's own dashboard uses to render filter dropdowns. Safe to ignore in an API integration.
+
+</Attribute>
+<Attribute name="columns" type="array">
+
+Column metadata for the dashboard. Safe to ignore.
+
+</Attribute>
+<Attribute name="permissions" type="object">
+
+Which actions your credential's role permits on this resource, keyed by action name.
+
+</Attribute>
+</Attributes>
+
+## Filtering transactions
+
+`GET /transactions` has no per-field query parameters. Instead `query` carries a small filter
+language of its own:
+
+```
+query=//attr=value1;value2/attr2>value/min<attr3<max/$s=searchTerm
+```
+
+- `//` opens the filter string; each filter is separated by `/`.
+- `attr=value1;value2` — equals one of several values.
+- `attr>value`, `attr<value`, `attr>=value`, `attr<=value` — comparison (numeric and date attributes).
+- `min<attr<max` — an inclusive range.
+- `$s=term` — free-text search against the scheme transaction identifier, the RRN and the terminal id.
+
+Recognized attributes include `status`, `review_status`, `reconciliation_status`, `method`,
+`channel` (`rest` or `terminal` — the fastest way to ask for online-only or in-person-only rows),
+`scheme`, `account`, `customer`, `currency`, `amount` and `date` (which accepts `YYYY-MM-DD`,
+comparisons, ranges, or relative tokens such as `today`, `last_7d`, `this_month`). An unrecognized
+attribute is silently ignored rather than rejected. The full table is on
+[List transactions](/api-reference/transactions#list-transactions).
+
+```bash
+# Settled card-present transactions in the last 7 days, newest first
+curl -G "https://api.vinr.com/transactions" \
+  -H "X-Api-Key: $VINR_API_KEY" \
+  --data-urlencode "query=//status=settled/channel=terminal/date=last_7d" \
+  --data-urlencode "sortby=-date"
+```
+
+## Related
+
+- [Transactions](/api-reference/transactions) — the list and single-record reads.
+- [Find a payment](/docs/payments/operations/find-a-payment) — the guide.

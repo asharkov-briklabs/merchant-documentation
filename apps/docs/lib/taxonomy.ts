@@ -22,19 +22,12 @@ export interface CategoryMeta {
 }
 
 export const CATEGORIES: CategoryMeta[] = [
-  { slug: "getting-started", label: "Getting started", description: "Set up and make your first call", icon: "Rocket" },
-  { slug: "guides", label: "Guides", description: "End-to-end recipes by product", icon: "BookOpen" },
-  { slug: "payments", label: "Payments", description: "Accept and process payments", icon: "CreditCard" },
-  { slug: "billing", label: "Billing", description: "Subscriptions, invoicing, usage", icon: "ReceiptText" },
-  { slug: "engagement", label: "Engagement", description: "Loyalty, rewards, campaigns", icon: "Gift" },
-  { slug: "integration", label: "Integration", description: "Checkout, Elements, webhooks", icon: "Blocks" },
-  { slug: "operations", label: "Operations", description: "Settlement, payouts, reporting", icon: "Activity" },
-  { slug: "platforms", label: "Platforms", description: "Marketplaces, sub-merchant onboarding, split payments", icon: "Layers" },
-  { slug: "industries-and-markets", label: "Industries and markets", description: "Industry guides and geographic market compliance", icon: "LayoutGrid" },
-  { slug: "compliance", label: "Compliance", description: "PCI, KYC/AML, PSD2, GDPR", icon: "ShieldCheck" },
+  { slug: "get-started", label: "Get started", description: "Account, how VINR works, quickstarts, go live", icon: "Rocket" },
+  { slug: "payments", label: "Payments", description: "Checkout, payment links, Elements, Direct API, in-person, 3-D Secure, refunds", icon: "CreditCard" },
+  { slug: "operations", label: "Operations", description: "Settlement, payouts, reports, disputes, risk, compliance", icon: "Activity" },
+  { slug: "developers", label: "Developer resources", description: "API keys, testing, errors, versioning, changelog, tools", icon: "Wrench" },
+  { slug: "support", label: "Support", description: "How to reach VINR and what to include", icon: "LifeBuoy" },
   { slug: "api-reference", label: "API reference", description: "Endpoints, objects, errors", icon: "Code" },
-  { slug: "troubleshooting", label: "Troubleshooting", description: "Errors, declines, debugging", icon: "LifeBuoy" },
-  { slug: "changelog", label: "Changelog", description: "API and product changes", icon: "History" },
 ];
 
 // Compile-time guard: every CategoryEnum member must appear exactly once above.

@@ -1,0 +1,280 @@
+---
+title: "Find a payment"
+description: "Search for a payment and see its details."
+status: verified
+source: "https://docs.vinr.com/docs/payments/operations/find-a-payment"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Every payment VINR processes — however it was taken — leaves one record, addressed by a
+`transactionRef`. Look one up in the VINR Dashboard when you're checking on an order by eye. Call
+the Transactions API from your own system to reconcile or to build a support tool. The API also gives
+you the `transactionRef` you need to [refund](/docs/payments/operations/refunds) or
+[reverse](/docs/payments/operations/refunds#reverse-before-clearing-starts) a payment.
+
+<Callout type="warn">
+Hosted checkout and Elements payments don't carry a `sessionId`/`intentId` on the record this
+page describes. You can't go from a payment here back to its checkout. Go the other way: the
+[session result](/api-reference/sessions#get-the-outcome-of-a-completed-session) and the
+[intent read](/api-reference/payment-intents#get-a-payment-intent) return the payment's `transactionRef`
+once it has succeeded. Keep it with your order. For a payment whose result you no longer have,
+match it by **amount, currency and time**. An in-person payment is easier to spot: it always
+carries a `terminalId`.
+</Callout>
+
+##### In the VINR Dashboard
+
+Open the **Transactions** sidebar item — it opens on the **Payments** tab
+(`/transactions/payments`), alongside **Sales** and **Payouts**.
+
+Filter the list with:
+
+- **Date range**
+- **Amount**
+- **Currency**
+- **Status**
+- **Method** — `Authorization`, `Capture`, `Refund`, `Reversal`, and the other row kinds
+  `POST /transactions/{txRef}/refund` and `.../reverse` create.
+- **Review Status**
+- **Channel** — `REST` covers a direct Payments API call, a hosted checkout payment and an
+  Elements payment alike. VINR can't tell those three apart from the stored record. `TERMINAL` is
+  the in-person channel.
+
+There's no free-text search box on this list. Narrow it with the filters above. To match on a
+scheme reference, RRN or terminal id, use the API's `$s=` search (below).
+
+Click a row to open the payment. Its `transactionRef` is what every other operation in this
+section — refund, reverse — takes.
+
+##### With the API
+
+Call [`listTransactions`](/api-reference/transactions#list-transactions):
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl "https://api.vinr.com/transactions?query=//status=approved;settled/date>2026-09-01" \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/transactions?query=//status=approved;settled/date>2026-09-01', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/transactions?query=//status=approved;settled/date>2026-09-01",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/transactions?query=//status=approved;settled/date>2026-09-01');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions?query=//status=approved;settled/date>2026-09-01"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/transactions?query=//status=approved;settled/date>2026-09-01");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+There's no per-field query parameter — everything goes through a small filter language in a
+single `query` parameter:
+
+```
+query=//attr=value1;value2/attr2>value/min<attr3<max/$s=searchTerm
+```
+
+- `//` opens the filter string; each filter is separated by `/`.
+- `attr=value1;value2` — matches any of several values.
+- `attr>value`, `attr<value`, `attr>=value`, `attr<=value` — comparison, for numeric and date
+  attributes.
+- `min<attr<max` — a range, inclusive.
+- `$s=term` — free-text search, matched against the scheme transaction identifier, the RRN and
+  the terminal id.
+
+The attributes worth knowing to find a payment:
+
+- `status` and `method`.
+- `channel` (`rest` or `terminal`). It is the fastest way to ask for online-only or in-person-only rows.
+- `currency`.
+- `amount`, which supports comparisons and ranges.
+- `date`: an exact date, a comparison, a range, or a relative token like `today`, `last_7d`, `last_30d`.
+- `customer`/`customer_id`.
+- `account`: one or more Account ids, for a key whose scope spans more than one Account.
+
+```json
+{
+  "results": [
+    {
+      "transactionRef": "0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f",
+      "date": "2026-09-24T10:15:00",
+      "amount": 850,
+      "currency": "EUR",
+      "status": "SETTLED",
+      "terminal": null,
+      "method": "authorization",
+      "channel": "rest",
+      "accountId": "1a2b3c4d-…"
+    }
+  ],
+  "totalElements": 1
+}
+```
+
+`terminal` (on this list response) is `null` for anything that wasn't taken at a physical
+terminal. It is the reliable signal for an in-person payment. Paginate with `offset`/`size`. Sort
+with `sortby=date` or `sortby=status`, and prefix `-` for descending. Only these two columns sort.
+
+Once you have the `transactionRef`, call
+[`getTransaction`](/api-reference/transactions#get-a-transaction) for the full record:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+### Reading the full record
+
+`GET /transactions/{txRef}` returns several fields as their **raw stored integer code**. The list
+response uses display strings instead. These fields include the lifecycle `status.state`,
+`status.reviewStatus`, `status.reconciliationStatus`, `channel`, `capture` and `transactionType`.
+Each is documented on the [reference page](/api-reference/transactions#get-a-transaction) with its
+own code table. Decode by the table rather than guessing a label from the number.
+
+## Next steps
+
+<Cards>
+<Card title="Cancel and reverse" href="/docs/payments/operations/cancel-and-reverse">Release a hold once you've looked up its `transactionRef`.</Card>
+<Card title="Refunds" href="/docs/payments/operations/refunds">Issue a refund once you have the `transactionRef`.</Card>
+<Card title="Response codes" href="/docs/developers/response-codes">What a transaction's `status` means.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Authorize now, capture later" href="/docs/payments/scenarios/capture">Capture an authorization once you've looked it up.</Card>
+</Cards>
+

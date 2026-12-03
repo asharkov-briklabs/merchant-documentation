@@ -1,0 +1,112 @@
+---
+title: "Google Pay™"
+description: "Accept Google Pay payments."
+status: verified
+source: "https://docs.vinr.com/docs/payments/payment-methods/google-pay"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Google Pay™ lets a customer pay with a card saved to their Google Account, without typing card
+details. It settles on the card rail, with the same authorization, capture, and refund path as a
+typed-in card. It is restricted to **Visa and Mastercard**. You accept it on the web:
+
+- on hosted checkout
+- in Elements, through Google's Web API
+- on the Direct API, with `DIRECT` tokenization
+
+##### Hosted checkout
+
+## Enable it
+
+Ask [VINR support](https://support.vinr.com) to turn on `enableGooglePay` on your checkout
+configuration — see
+[Customize hosted checkout](/docs/payments/checkout/customize#branding-and-feature-toggles).
+Once it's on, the button appears automatically on the hosted checkout page for eligible
+customers. You don't call any Google Pay API yourself.
+
+## How it works
+
+1. The customer taps the Google Pay button on the hosted checkout page.
+2. The Google Pay sheet opens with their saved card.
+3. They confirm with a biometric, PIN, or their Google Account.
+4. Google returns an encrypted, one-time payment token to the checkout page, which sends it to
+   VINR as `paymentMethod.googlePay.encryptedToken`.
+5. VINR decrypts the token server-side and authorizes it like any other card payment.
+
+VINR identifies your account to Google as gateway `vinrpay`, with your VINR account id as the
+`gatewayMerchantId`. You don't configure this yourself. It's part of how the hosted checkout page
+requests the token on your behalf.
+
+##### Elements
+
+You render the Google Pay button yourself with
+[Google's own Web API](https://developers.google.com/pay/api/web/guides/tutorial) —
+Elements has no wallet element to mount. Point your `PaymentDataRequest` at VINR's gateway
+registration so VINR can decrypt the resulting token on your behalf:
+
+```json
+{
+  "allowedPaymentMethods": [{
+    "type": "CARD",
+    "parameters": {
+      "allowedAuthMethods": ["PAN_ONLY", "CRYPTOGRAM_3DS"],
+      "allowedCardNetworks": ["VISA", "MASTERCARD"]
+    },
+    "tokenizationSpecification": {
+      "type": "PAYMENT_GATEWAY",
+      "parameters": { "gateway": "vinrpay", "gatewayMerchantId": "<your VINR account id>" }
+    }
+  }],
+  "merchantInfo": { "merchantId": "<your Google Pay merchant id>", "merchantName": "Your Store" }
+}
+```
+
+`gatewayMerchantId` must be your VINR account id exactly. VINR checks the decrypted token's
+`gatewayMerchantId` against the payment intent's own account and rejects a mismatch.
+`merchantInfo.merchantId` is a different id, independent of VINR. Google issued it to you when you
+registered as a Google Pay merchant in the Google Pay & Wallet Console.
+
+Once the customer confirms, send the encrypted token unchanged
+(`paymentMethodData.tokenizationData.token`) to
+[`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent) as
+`paymentMethod.googlePay.encryptedToken`.
+
+##### Direct API
+
+Submit Google Pay through [`createAuthorization`](/api-reference/authorizations#create-an-authorization)
+like any other card or network token. But here **you** decrypt the Google Pay payload first, with
+your own keys rather than VINR's:
+
+1. Register your own gateway/merchant id with Google. Configure your button's
+   `tokenizationSpecification` for `DIRECT` tokenization against your own EC key pair. Don't use
+   VINR's `vinrpay` gateway id: it only decrypts on VINR's behalf, for hosted checkout and
+   Elements.
+2. Decrypt the token yourself. `PAN_ONLY` returns the actual card number; `CRYPTOGRAM_3DS`
+   returns a network token (DPAN) with a cryptogram and ECI.
+3. Send `PAN_ONLY` as an ordinary [`method.card`](/docs/payments/direct-api/card-and-order-data).
+   A `CRYPTOGRAM_3DS` credential is already authenticated on the device. Send it as
+   `method.remote.token` (the DPAN), with
+   `authentication.type: external`, `authentication.eci` and `authentication.tokenCryptogram` —
+   see [Network and wallet tokens](/docs/payments/direct-api/network-tokens).
+
+## Google Pay terms and resources
+
+Accepting Google Pay means you accept the
+[Google Pay API Terms of Service](https://payments.developers.google.com/terms/sellertos) and
+comply with the
+[Google Pay API Acceptable Use Policy](https://payments.developers.google.com/terms/aup). If you
+show the Google Pay mark anywhere yourself, follow the
+[Web Brand Guidelines](https://developers.google.com/pay/api/web/guides/brand-guidelines).
+
+<Callout type="info">
+Google Pay and the Google Pay logo are trademarks of Google LLC.
+</Callout>
+
+## Next steps
+
+<Cards>
+<Card title="Apple Pay" href="/docs/payments/payment-methods/apple-pay">The other wallet, same three integration paths.</Card>
+<Card title="Click to Pay" href="/docs/payments/payment-methods/click-to-pay">Mastercard's network-token wallet.</Card>
+</Cards>

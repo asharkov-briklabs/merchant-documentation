@@ -1,0 +1,49 @@
+---
+title: "Choose your in-person integration"
+description: "Compare the Cloud POS API and the local (LAN) integration and pick one."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/choose-integration"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+If you don't have a point-of-sale system, use the terminal [standalone](/docs/payments/in-person). There's
+nothing to choose. If you do, pick between the two ways below.
+
+|                     | Standalone                                              | Cloud POS API (recommended)                                                                        | Local (LAN)                                                                                 |
+| ------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Where your POS runs | No POS — your cashier drives the terminal directly      | Anywhere with internet access                                                                      | On the same network as the terminal                                                         |
+| Network needs       | None, beyond the terminal's own connection to VINR      | None — an ordinary HTTPS call                                                                      | A direct TCP connection to the terminal's IP and port, on a network only your POS can reach |
+| How you get results | Read from the terminal's screen and its printed receipt | Hold the reply open, poll, or get a [callback](/docs/payments/in-person/cloud-pos/callbacks)                | A single response on the same connection                                                    |
+| Refunds             | On the terminal, gated by a supervisor PIN              | `operation: REFUND` on [`createPosTransaction`](/api-reference/pos-transactions#run-a-card-operation-on-a-terminal-canonical-dialect) | The same reversal command your POS already sends                                            |
+| Security            | Terminal-side supervisor PIN gates refunds              | `X-Api-Key` over HTTPS, same as your online payments                                               | No authentication on the connection at all — see below                                      |
+
+**Cloud POS API** is the right default for almost every integration. It works like this:
+
+1. Your POS calls
+   [`createPosTransaction`](/api-reference/pos-transactions#run-a-card-operation-on-a-terminal-canonical-dialect).
+2. VINR reaches the terminal.
+3. You get the outcome back over the same HTTPS connection you already use for online payments.
+
+It works whether your POS sits in your shop, in the cloud, or anywhere else. See
+[Take a payment from your POS](/docs/payments/in-person/cloud-pos).
+
+**Local (LAN)** connects your POS to the terminal directly, without a round trip through VINR. It
+only makes sense when your POS genuinely runs on the same network as the terminal.
+
+<Callout type="info">
+The terminal's local listener accepts any connection on the port it listens on. It needs no API key
+and no TLS, and it accepts refunds. Only use it on a trusted, isolated network segment that nothing but
+your POS can reach. Read [Local (LAN) integration](/docs/payments/in-person/local) in full before you build
+against it. For most integrations, the Cloud POS API is the safer and simpler choice.
+</Callout>
+
+## Next steps
+
+<Cards>
+<Card title="Take a payment from your POS" href="/docs/payments/in-person/cloud-pos">The Cloud POS API, request to result.</Card>
+<Card title="Local (LAN) integration" href="/docs/payments/in-person/local">Framing, operations, and the trusted-network requirement.</Card>
+<Card title="Set up locations and terminals" href="/docs/payments/in-person/setup/locations">Either way, you need a location and an activated terminal first.</Card>
+</Cards>
+

@@ -1,0 +1,12 @@
+{
+  "title": "Payment scenarios",
+  "pages": [
+    "capture",
+    "adjust-authorization",
+    "save-a-card",
+    "recurring",
+    "merchant-initiated",
+    "verify-a-card",
+    "verify-a-card-with-elements"
+  ]
+}

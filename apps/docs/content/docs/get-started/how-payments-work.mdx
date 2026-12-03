@@ -1,0 +1,89 @@
+---
+title: "How VINR payments work"
+description: "The three parties, the two server APIs, the two client pieces, and how a payment moves end to end."
+status: verified
+source: "https://docs.vinr.com/docs/get-started"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+Every VINR integration is the same shape. Your server starts a payment. Your customer's browser
+(or your own server, for the Direct API) carries it through to an outcome. Then your server checks
+that outcome before it does anything the customer is paying for.
+
+## The three parties
+
+- **Your server** starts the payment and has the final word on it. It creates the session, intent
+  or authorization, and it is the only place with the API key.
+- **Your customer's browser** collects the payment method and, if the issuer asks for it, completes
+  a 3DS challenge. It never sees your API key. With hosted checkout or Elements, it never sees
+  your server either. It talks to VINR directly.
+- **VINR** (`edge.vinr.com`) holds the payment, talks to the card networks, and is the one source of
+  truth for what was actually charged.
+
+## Two server APIs
+
+- **Checkout API** (`/checkout/*`) creates something the browser drives to completion: a hosted
+  checkout **session**, or an Elements **intent**. Your server creates it with your API key. Every
+  call after that is made by the browser and takes no API key. The session or intent id in the
+  path identifies what it's acting on. So keep that id between your server and the customer's
+  browser, and don't log it or expose it elsewhere.
+- **Payments API** (`/payments/*`) processes a payment entirely from your server. You send the
+  card or token data yourself and get the outcome back in the same response. See
+  [Direct API](/docs/payments/direct-api).
+
+Only your server ever holds your [API key](/docs/developers/api-keys). Create sessions, intents and
+Payments API authorizations from your server — never from the browser.
+
+## Two client pieces
+
+- **The hosted checkout page** (`checkout.vinr.com`) is a payment page VINR hosts for you. Redirect
+  the browser to it with a session id. It collects the payment method, drives 3DS if needed, and
+  redirects back to your site when it's done. See
+  [Hosted checkout](/docs/payments/checkout).
+- **`@vinr/elements`** embeds card fields in your own page instead. The fields render inside an
+  iframe served from `elements.vinr.com`, so card data never touches your page's JavaScript. See
+  [Elements](/docs/payments/elements).
+
+Not sure which of the three fits your checkout? [Choose your integration](/docs/get-started/choose-integration)
+compares them field by field. Taking a payment with the customer physically present instead? See
+[How in-person payments work](/docs/payments/in-person).
+
+## A hosted-checkout payment, step by step
+
+The fastest way to see the shape above in practice:
+
+**Your server creates a session.** `POST /checkout/session` with the amount, currency and where to
+send the customer afterwards. VINR returns a session `id`. ([`createSession`](/api-reference/sessions#create-a-hosted-checkout-session))
+
+**Your server redirects the browser** to your hosted checkout page with that id, e.g.
+`https://checkout.vinr.com/checkout/{id}`.
+
+**The customer pays.** The hosted checkout page loads the session, collects a payment method, and
+submits it directly to VINR. If the issuer requires 3DS, the page shows the challenge inline and
+resumes automatically. Your server is not involved in this step.
+
+**VINR redirects the browser back** to the `successUrl` (or `cancelUrl`) you gave it at session
+creation, with the session id in the query string.
+
+**Your server verifies the result.** `GET /checkout/session/{id}/result` before you fulfil the
+order. The redirect alone is not proof of payment. ([`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session))
+See the full walkthrough in the [Quickstart](/docs/payments/checkout).
+
+Elements follows the same shape with one difference. Your page drives the intent itself instead of
+redirecting, so there's no `successUrl` step. You get the outcome from the `token_received` /
+confirm flow directly in your page's JavaScript.
+
+The Payments API skips the redirect and the hosted UI entirely. Your server sends the payment
+method and gets the outcome back in the same call. You just have to show a 3DS challenge to the
+customer yourself if the issuer asks for one.
+
+## Next steps
+
+<Cards>
+<Card title="Choose your integration" href="/docs/get-started/choose-integration">Compare hosted checkout, Elements and the Payments API field by field.</Card>
+<Card title="Quickstart" href="/docs/payments/checkout">Take your first hosted-checkout payment end to end.</Card>
+<Card title="API keys and environments" href="/docs/developers/api-keys">Create a key and keep sandbox and live apart.</Card>
+</Cards>
+

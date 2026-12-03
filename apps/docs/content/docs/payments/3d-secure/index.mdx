@@ -1,0 +1,85 @@
+---
+title: "How 3DS works"
+description: "When a payment is authenticated with 3-D Secure, and how frictionless and challenge flows differ."
+status: verified
+source: "https://docs.vinr.com/docs/payments/3d-secure"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+3-D Secure (3DS) is how a card scheme confirms that the cardholder is who they say they are.
+It runs before the issuer approves a payment. VINR runs 3DS for you on every authorization and
+subscription call by default. You don't call a separate endpoint to start it. The response
+tells you whether authentication happened invisibly or needs the cardholder to do something.
+
+## Frictionless vs challenge
+
+When you call
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization) or
+[`createSubscription`](/api-reference/subscriptions#create-a-subscription-initial-charge), one of three things
+happens:
+
+- **Frictionless** — the issuer authenticates the cardholder using risk signals alone (the
+  browser data you sent, transaction history, the amount). No customer interaction is
+  needed; you get a normal `AuthorizationResponse` back, same as a payment with no 3DS at
+  all.
+- **Challenge** — the issuer needs the cardholder to actively confirm the payment (an OTP,
+  their bank app, a biometric prompt). The call returns HTTP 200 with `code` `6000` and a
+  `challenge` object instead of the usual response. Run the challenge in the cardholder's
+  browser, then resume with
+  [`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge) —
+  see [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge) for exactly how, per integration.
+- **Soft decline, retried with forced 3DS** — a first attempt may skip 3DS, and the scheme
+  may then return `3100` (additional authentication required). VINR then retries the same
+  authorization once, with 3DS forced, inside the same API call. You only see the final
+  outcome — approved, a `6000` challenge, or a decline — never the intermediate `3100`.
+
+Saving a card always asks for a challenge, with no exemption claimed. See [Save a
+card](/docs/payments/scenarios/save-a-card).
+
+Send `browserData` on every card-not-present authorization you can — screen size, color
+depth, time zone, user agent. VINR falls back to conservative defaults for any field you
+omit, which lowers your odds of a frictionless outcome.
+
+## SCA exemptions
+
+An SCA exemption lets the issuer skip the challenge for transactions the scheme considers
+low-risk. VINR requests exemptions for you automatically wherever the scheme allows it:
+
+- a low-value transaction under the regulatory threshold
+- a transaction-risk-analysis (TRA) outcome from the risk engine
+- a subsequent merchant-initiated or recurring charge
+- similar industry-practice cases
+
+You don't need to ask for these. There's nothing to set on the initial authorization call
+for them. VINR never requests `scp` or `trusted` itself: they apply only when you claim them
+yourself. See [SCA exemptions](/docs/payments/3d-secure/exemptions) for what each one means.
+
+## Internal vs external authentication
+
+`authentication.type` on a request tells VINR who ran the 3DS check:
+
+- **`internal`** — VINR ran it. You'll only send this on
+  [`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge),
+  referencing the `threeDSServerTransID` from the challenge VINR itself issued.
+- **`external`** — you ran it. Use this if you operate your own 3DS integration. Also use it
+  to pass through an authentication result from elsewhere, such as a wallet's own cryptogram,
+  instead of letting VINR trigger a challenge. See [Use your own 3DS
+  provider](/docs/payments/3d-secure/own-3ds) for the full field reference and the Visa Delegated
+  Authentication case.
+
+## Next steps
+
+<Cards>
+<Card title="Handle a challenge" href="/docs/payments/3d-secure/handle-a-challenge">The exact flow for hosted checkout, Elements and the Payments API.</Card>
+<Card title="Use your own 3DS provider" href="/docs/payments/3d-secure/own-3ds">Pass through an authentication you ran yourself.</Card>
+<Card title="SCA exemptions" href="/docs/payments/3d-secure/exemptions">What each exemption means and the full `browserData` field list.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Response codes" href="/docs/developers/response-codes">the `6xxx` range covers 3DS outcomes.</Card>
+</Cards>

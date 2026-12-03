@@ -1,0 +1,44 @@
+---
+title: Split tender
+description: Pay one in-store sale with more than one instrument — two cards, for example — and how the parts link to one sale in reports, refunds and cancellations.
+status: confirmed
+questions: ["Q-PAY-ADV-05"]
+lastUpdated: "2026-11-29"
+priority: "P2"
+---
+
+**Split tender** lets a cashier settle one sale with several payments on the terminal: two cards from two people, or one card for a fixed part and another for the rest. It is an
+in-person capability only; online payments are always settled with a single instrument.
+
+## How a split sale runs
+
+1. The cashier enters the sale amount (or the POS sends it over [Cloud POS](/docs/payments/in-person/cloud-pos)).
+2. The first instrument is presented. If it covers less than the total — a card the customer wants to use for a
+   fixed amount — the terminal approves
+   that part and shows the **remaining amount**.
+3. The next instrument is presented for the remainder. The terminal repeats until the sale is fully
+   paid or the cashier cancels.
+4. One receipt lists every part and its outcome.
+
+VINR engineering is confirming the exact cashier flow, the maximum number of parts, and whether the
+split is driven from the POS over Cloud POS or only on the terminal. This page will carry the exact
+operations once confirmed.
+
+## How parts appear in your records
+
+Each part is its own transaction with its own `transactionRef`, scheme and approval code; the
+Transactions API and the Dashboard group them under one sale reference so reports show both the
+individual authorizations and the sale total. Every part settles through your partner bank like any other card payment.
+
+## Refunds and cancellations
+
+- **Refund** the sale per part: refund each part to the card that paid it. A refund larger than one part's amount must be split across parts.
+- **Cancel a partly paid sale** before it completes: the cashier aborts, and the terminal reverses the
+  parts already approved so no money moves. A partly paid sale that was abandoned without a reversal
+  shows the approved parts as ordinary transactions; reverse them from the POS or the Dashboard.
+
+## Related
+
+- [Take a payment from your POS](/docs/payments/in-person/cloud-pos)
+- [Refunds and reversals](/docs/payments/in-person/cloud-pos/refunds)
+- [Payment methods](/docs/payments/payment-methods)

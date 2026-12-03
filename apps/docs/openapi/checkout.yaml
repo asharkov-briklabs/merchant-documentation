@@ -1,0 +1,1556 @@
+openapi: 3.1.0
+info:
+  title: Vinr Checkout API
+  version: "1.0.0"
+  description: |
+    The API behind Vinr's hosted checkout (sessions) and Elements embedded forms (intents):
+    create a session or intent from your server, then let the browser or your embedded form
+    drive the rest of the flow directly against this API.
+
+    **Two credential models on one API.** `POST /checkout/session` and `POST /checkout/intent`
+    are made from your own backend and carry your `X-Api-Key`. Every other `/checkout/*` call in
+    this document is made by the browser itself — from the hosted checkout page or from an
+    Elements form — and carries no API key at all: the session id or payment-intent id in the
+    path identifies what the call acts on. Keep that id between your server and the customer's
+    browser — don't log it or expose it elsewhere — and never put your API key in a browser-facing
+    checkout page.
+
+    The two result reads, `GET /checkout/session/{id}/result` and `GET /checkout/intent/{id}`, work
+    without a key too, but take your `X-Api-Key` optionally: presented from your server, they also
+    return what the browser never gets — the buyer's recorded shipping, business and consent
+    details and the token of a card the payment saved. A key of another account counts as no key.
+
+    This document only covers the calls a merchant makes. The hosted checkout page itself makes
+    several further calls directly (loading and updating the session, submitting and confirming
+    the payment) — those are Vinr's own browser-to-server traffic, not part of your integration,
+    and are not documented here. Apple Pay merchant validation is the one exception: hosted
+    checkout calls it itself, but if you build your own Apple Pay button for Elements, your page
+    calls it directly too — see `validateApplePayMerchant` below.
+
+    Real HTTP status codes are used throughout (unlike the Payments API, which returns 200 for
+    every processed transaction). Every error response has the shape
+    `{ "error": { "code", "message", "details" } }`.
+  contact:
+    name: Vinr support
+    url: https://support.vinr.com
+servers:
+  - url: https://edge.vinr.com
+    description: Live
+  - url: https://edge.sandbox.vinr.com
+    description: Sandbox — not available yet, coming soon
+
+tags:
+  - name: Sessions
+    description: Hosted-checkout sessions — create one from your server, then read its result once the browser-driven payment completes.
+  - name: Intents
+    description: Elements payment intents — the server-created intent an embedded form processes and confirms directly.
+
+paths:
+  /checkout/session:
+    post:
+      operationId: createSession
+      tags: [Sessions]
+      summary: Create a hosted checkout session
+      description: |
+        Called from your backend to start a hosted checkout. Vinr returns a `Session`; redirect
+        the shopper's browser to your hosted checkout page (or open it in an iframe) with the
+        returned `id` and let it drive the rest of the flow — loading the cart, taking the
+        payment, running 3DS if needed — directly with Vinr. None of that needs your API key.
+
+        `submitType`, `buyerNameCollection` and `captureMethod` override your checkout
+        configuration's setting for this one session.
+
+        Three of the fields change what the payment does and are checked here, answering `400`
+        with the field named in `error.details`:
+
+        - `captureMethod` other than `sale` holds the payment for a later capture, and is refused
+          unless the account may pre-authorize (`details.captureMethod`).
+        - `saveCard: true` offers the buyer to save the card; `amount` may be `0` only with it,
+          since a zero amount only saves a card (`details.amount`).
+        - `paymentToken` opens the session to pay with a card you saved earlier. A token the account
+          does not hold is refused (`details.field: paymentToken`), as is one sent with `saveCard:
+          true` — a saved card cannot be saved again.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+            examples:
+              basicSession:
+                value:
+                  amount: 4999
+                  currency: "USD"
+                  description: "Order #10293"
+                  cartItems:
+                    - { id: "tshirt-001", name: "T-Shirt", price: 4999, quantity: 1 }
+                  successUrl: "https://shop.example.com/checkout/success"
+                  cancelUrl: "https://shop.example.com/checkout/cancel"
+              holdForCapture:
+                summary: Hold the payment, capture it when you ship
+                value:
+                  amount: 4999
+                  currency: "EUR"
+                  captureMethod: "manual"
+                  successUrl: "https://shop.example.com/checkout/success"
+              saveCardOnly:
+                summary: Save a card without charging it
+                value:
+                  amount: 0
+                  currency: "EUR"
+                  saveCard: true
+                  successUrl: "https://shop.example.com/account/card-saved"
+      responses:
+        "200":
+          description: The session was created.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+  /checkout/session/{id}/result:
+    get:
+      operationId: getSessionResult
+      tags: [Sessions]
+      summary: Get the outcome of a completed session
+      description: |
+        Call this from your server before fulfilling the order; the redirect back to your site is
+        not proof of payment. Vinr has no merchant webhooks today, so this call (and the browser
+        polling it directly) are the only ways to learn a session's final outcome. Returns `400`
+        until the session reaches `COMPLETED`.
+
+        Send your `X-Api-Key` to read everything. Without it — or with the key of another account —
+        the answer omits `shippingDetails`, `business`, `consent` and `token`; the rest, including
+        `transactionRef`, `buyerName` and `authorization`, is there either way. A completed session
+        keeps this data until it expires; after that the read answers `404`.
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        "200":
+          description: The completed session's result.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResult'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+  /checkout/intent:
+    post:
+      operationId: createPaymentIntent
+      tags: [Intents]
+      summary: Create a payment intent
+      description: |
+        Called from your backend to start an Elements (embedded-form) payment. Vinr returns a
+        `PaymentIntent` including a fresh RSA `publicKey`; pass the intent's `id` and `publicKey`
+        to `new VinrSDK({ merchantId, publicKey, ... })` in the browser. Card data is encrypted
+        inside the Elements iframe with this key and never touches your server in the clear.
+
+        A direct intent takes no buyer details: the Elements form collects none. An intent created
+        with `shippingDetails` or `paymentToken` is refused with `400` naming the field in
+        `error.details.field`. `captureMethod` and `saveCard` are checked as on
+        [`createSession`](/api-reference/checkout-api/createSession).
+
+        An `amount` of `0` verifies the card without charging it, and always asks for 3-D Secure.
+        Send `cardholder` to have the issuer check the name; see
+        [Verify a card with Elements](/docs/payment-scenarios/verify-a-card-with-elements).
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentIntentRequest'
+            examples:
+              basicIntent:
+                value:
+                  amount: 4999
+                  currency: "USD"
+                  description: "Order #10293"
+      responses:
+        "200":
+          description: The payment intent was created.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+  /checkout/intent/{id}:
+    get:
+      operationId: getPaymentIntent
+      tags: [Intents]
+      summary: Get a payment intent
+      description: |
+        Returns the intent's `status` and, once a payment has been attempted, its `lastAttempt`.
+        Read it until `status` is final to learn the result of a 3DS challenge: Vinr completes the
+        payment itself once the bank's result is in, so no confirm call is needed. `status` is
+        authoritative; a missing `lastAttempt` means no attempt, or one that could not be read.
+
+        Once the intent has `succeeded` it also returns `transactionRef` and `authorization`. Send
+        your `X-Api-Key` from your server to read `token` as well — the card the payment saved,
+        when it saved one; without the key, or with the key of another account, `token` is
+        omitted. The same key reads `nameVerification`, once the attempt is final and reached the
+        issuer, a decline included.
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IntentId'
+      responses:
+        "200":
+          description: The payment intent.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+  /checkout/intent/{id}/process:
+    post:
+      operationId: processPaymentIntent
+      tags: [Intents]
+      summary: Submit a payment method for this intent
+      description: |
+        Called by Elements once the shopper has entered a payment method inside the embedded
+        form. The card payload arrives already encrypted against the intent's `publicKey`
+        (`paymentMethod.encryptedCard`); Vinr decrypts it server-side before authorizing.
+
+        `billingDetails` must carry the cardholder's `name`, an `email` and an `address` with
+        `line1`, `city` and a known ISO 3166-1 country — `400` otherwise, naming what is missing.
+        A direct intent takes no buyer details, so a `shippingDetails`, `business` or `consent` in
+        the body is refused with `400` and the field in `error.details.field`, checked in that
+        order and before anything else is read.
+
+        This call has no idempotency guard of any kind — no `Idempotency-Key`, no dedup by
+        intent state. A retried request (a network timeout, a doubled click) is processed as a
+        second, independent attempt against the same intent; guard against a double charge on
+        your own page instead, e.g. by disabling the pay button once `submit()` has fired.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IntentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcessPaymentRequest'
+            examples:
+              encryptedCard:
+                value:
+                  paymentMethod:
+                    encryptedCard:
+                      payload: "R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA=="
+                  billingDetails:
+                    name: "John Smith"
+                    email: "john.smith@test.com"
+                    address:
+                      line1: "12 Harbour Street"
+                      city: "Dublin"
+                      country: "IE"
+                      postalCode: "D01 F5P2"
+      responses:
+        "200":
+          description: The payment attempt was processed (approved, declined, or awaiting a 3DS challenge).
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessPaymentResult'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "406":
+          $ref: '#/components/responses/PaymentFailed'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+  /checkout/intent/{id}/confirm:
+    post:
+      operationId: confirmPaymentIntent
+      tags: [Intents]
+      summary: Confirm an intent payment after a 3DS challenge
+      description: |
+        Called by Elements once the shopper has completed the 3DS challenge `POST .../process`
+        asked for, supplying the same `threeDSServerTransID`.
+
+        The call is optional: Vinr continues a challenge itself a few seconds after the bank's
+        result is in. It is idempotent: once the payment finished it answers the stored outcome,
+        and if Vinr is completing it at that moment it waits briefly and answers the result,
+        returning `in_progress` only if that wait runs out. Before the bank's result has arrived it
+        answers `in_progress` at once.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IntentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmPaymentRequest'
+            examples:
+              confirm:
+                value:
+                  threeDSServerTransID: "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+      responses:
+        "200":
+          description: The confirmation was processed.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmPaymentResult'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+  /checkout/apple-pay/validate-merchant:
+    post:
+      operationId: validateApplePayMerchant
+      tags: [Intents]
+      summary: Validate an Apple Pay merchant session
+      description: |
+        Called by your own page when you build the Apple Pay button yourself for Elements.
+        Proxies the request to Apple using Vinr's own Apple Pay merchant identity and certificate,
+        and returns the merchant session Apple Pay JS needs for
+        `session.completeMerchantValidation()`.
+
+        `domain` must be the domain your page is served from, and Vinr must have that domain
+        registered under its Apple Pay merchant identity first — see
+        [Apple Pay](/docs/online-payments/payment-methods/apple-pay). Hosted checkout calls this
+        endpoint itself; you never call it for that integration.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplePayValidateMerchantRequest'
+            examples:
+              validate:
+                value:
+                  domain: "shop.example.com"
+                  displayName: "Your Store"
+      responses:
+        "200":
+          description: Apple's merchant session, ready to pass to `session.completeMerchantValidation()`.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplePayMerchantSession'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "500":
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        Your secret API key, format `api_` followed by 32 lowercase hex characters. Server-side
+        only. Required for `POST /checkout/session` and `POST /checkout/intent` — the two calls
+        that only your backend makes — and optional on `GET /checkout/session/{id}/result` and
+        `GET /checkout/intent/{id}`, where it unlocks the buyer's recorded details and a saved
+        card's token. Every other operation in this document is called by the browser and takes no
+        API key: the session id or intent id in the URL identifies what the call acts on, so keep
+        that id between your server and the customer's browser and don't log it or expose it
+        elsewhere.
+
+  headers:
+    BrikTraceId:
+      description: Correlation id for this request; include it when contacting [Vinr support](https://support.vinr.com).
+      schema:
+        type: string
+
+  parameters:
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: The session id returned by `POST /checkout/session`.
+      schema:
+        type: string
+        format: uuid
+    IntentId:
+      name: id
+      in: path
+      required: true
+      description: The payment intent id returned by `POST /checkout/intent`.
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: The request was invalid, or (on `GET .../result`) the session has not completed yet.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CheckoutError'
+          example:
+            error: { code: "BAD_REQUEST", message: "Invalid request", details: {} }
+    Unauthorized:
+      description: The `X-Api-Key` header was missing or was not recognized.
+    NotFound:
+      description: The session or intent does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CheckoutError'
+          example:
+            error: { code: "NOT_FOUND", message: "Resource not found", details: { sessionId: "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f" } }
+    PaymentFailed:
+      description: The payment attempt failed (declined or rejected).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CheckoutError'
+          example:
+            error: { code: "PAYMENT_FAILED", message: "Payment failed", details: {} }
+    InternalError:
+      description: An unexpected server error occurred.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CheckoutError'
+          example:
+            error: { code: "INTERNAL_ERROR", message: "An internal error occurred", details: {} }
+
+  schemas:
+    CheckoutError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum:
+                - BAD_REQUEST
+                - PAYMENT_CLOSED
+                - INVALID_PROMO_CODE
+                - NOT_FOUND
+                - PAYMENT_FAILED
+                - INTERNAL_ERROR
+                - TOKEN_DECRYPTION_FAILED
+                - ENCRYPTION_ERROR
+                - APPLE_PAY_DECRYPTION_ERROR
+                - CONFIGURATION_ERROR
+                - CERTIFICATE_ERROR
+              description: |
+                Machine-readable error code; determines the HTTP status this response carries.
+                `PAYMENT_CLOSED` (`400`) means the session or intent ended or expired before the
+                payment attempt could start; no attempt is counted. `INVALID_PROMO_CODE` (`400`)
+                is a promo code the session refuses, including one that would bring the total to
+                zero.
+            message:
+              type: string
+              description: Human-readable error message.
+            details:
+              type: object
+              description: Extra context for the error; shape depends on `code`, and is often an empty object.
+
+    Customer:
+      type: object
+      required: [customerId]
+      properties:
+        customerId:
+          type: string
+          maxLength: 255
+          description: Your own customer identifier.
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: Customer email address.
+        phone:
+          type: string
+          maxLength: 15
+          description: Customer phone number.
+        name:
+          type: string
+          maxLength: 255
+          description: Customer display name.
+
+    Address:
+      type: object
+      required: [line1, city, country]
+      properties:
+        line1:
+          type: string
+          maxLength: 255
+          description: Address line 1.
+        line2:
+          type: string
+          maxLength: 255
+          description: Address line 2.
+        city:
+          type: string
+          maxLength: 100
+          description: City.
+        state:
+          type: string
+          maxLength: 100
+          description: State or province.
+        country:
+          type: string
+          maxLength: 2
+          description: ISO 3166-1 alpha-2 country code.
+        postalCode:
+          type: string
+          maxLength: 10
+          description: Postal or ZIP code.
+
+    BillingDetails:
+      type: object
+      required: [name, email, address]
+      description: The cardholder. The address is required in practice — an attempt without one is refused with `400` before it is counted — and its `country` must be a known ISO 3166-1 code. Which countries also need a postcode or a state is the checkout page's rule, not checked here.
+      properties:
+        name:
+          type: string
+          maxLength: 64
+          description: Cardholder/billing name.
+        email:
+          type: string
+          format: email
+          description: Billing email address.
+        phone:
+          type: string
+          maxLength: 20
+          description: Billing phone number. Sent to the issuer in 3-D Secure as the cardholder's mobile number, as a country code followed by the number (`+359888123456`).
+        address:
+          $ref: '#/components/schemas/Address'
+
+    ContactInfo:
+      type: object
+      properties:
+        phoneNumber:
+          type: string
+          description: Shopper contact phone number.
+        email:
+          type: string
+          format: email
+          description: Shopper contact email address.
+
+    BrowserData:
+      type: object
+      description: Cardholder browser fingerprint, used for 3DS risk-based authentication during `POST .../process`.
+      properties:
+        acceptLanguage:
+          type: string
+          description: The browser's `Accept-Language` header value.
+        colorDepth:
+          type: integer
+          description: Browser color depth in bits.
+        javaEnabled:
+          type: boolean
+          description: Whether Java is enabled in the browser.
+        javaScriptEnabled:
+          type: boolean
+          description: Whether JavaScript is enabled in the browser.
+        language:
+          type: string
+          description: Browser's configured language.
+        screenHeight:
+          type: integer
+          description: Browser screen height in pixels.
+        screenWidth:
+          type: integer
+          description: Browser screen width in pixels.
+        timeZone:
+          type: integer
+          description: Browser timezone offset from UTC in minutes.
+        userAgent:
+          type: string
+          description: The browser's `User-Agent` string.
+        challengeWindowSize:
+          type: string
+          pattern: '^0[1-5]$'
+          description: EMV 3DS challenge window size code the challenge is asked to render at, `01` (250×400) through `05` (full screen). `03` when omitted; any other value is a `400`.
+
+    CartItem:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Your own identifier for this line item.
+        name:
+          type: string
+          description: Item display name.
+        description:
+          type: string
+          description: Item description.
+        price:
+          type: integer
+          description: Unit price in minor units of the session's currency.
+        quantity:
+          type: integer
+          description: Quantity in the cart.
+        image:
+          type: string
+          description: Item image URL.
+        minQuantity:
+          type: integer
+          description: Lowest quantity the shopper may set; omitted means the implicit floor of 1.
+        maxQuantity:
+          type: integer
+          description: Highest quantity the shopper may set.
+        allowQuantityChange:
+          type: boolean
+          description: Whether the shopper may change this item's quantity at all.
+        prices:
+          type: object
+          additionalProperties:
+            type: integer
+          description: Unit price per supported currency (ISO 4217 code to minor-unit price), for a multi-currency session.
+
+    SessionMetadata:
+      type: object
+      description: Typed configuration and state attached to a session — mostly set by Vinr or by merchant configuration rather than by the shopper directly.
+      properties:
+        returnUrl:
+          type: string
+          description: A "back to merchant" link shown throughout the checkout page — not the post-payment redirect, which is always `successUrl`/`cancelUrl`. Where set, it takes priority over `successUrl` for that link on the confirmation, failure and expiry screens.
+        defaultPaymentMethod:
+          type: string
+          enum: [card, googlePay, applePay, clickToPay]
+          description: Which payment-method tab the checkout page preselects. Without it, the page defaults to Click to Pay when your account has it enabled, otherwise to card.
+        promoCode:
+          type: object
+          description: The promo code applied to this session, if any, after validation.
+          properties:
+            code: { type: string, description: The promo code as entered. }
+            discount: { type: number, description: "Percent off the cart total (0-100)." }
+            discountType: { type: string, description: "How the discount is applied. Currently always `percentage`." }
+            discountAmount: { type: integer, description: Discount amount in minor units of the session's currency. }
+            valid: { type: boolean, description: Whether the code is currently valid. }
+        paymentLink:
+          type: object
+          description: Populated automatically when the session was created from one of your payment links.
+          properties:
+            id: { type: string, description: The payment link's id. }
+            name: { type: string, description: The payment link's display name. }
+            description: { type: string, description: The payment link's description. }
+            linkType: { type: string, description: The payment link's type. }
+            paymentPageImageUrl: { type: string, description: "Stored on the link and echoed back, but not currently rendered on the payment page." }
+            afterPaymentImageUrl: { type: string, description: "Image shown on Vinr's own confirmation screen, when afterPaymentBehavior is confirmation." }
+            afterPaymentBehavior: { type: string, enum: [redirect, confirmation, invoice], description: "What the checkout page does once the payment succeeds: redirect to successUrl with sessionId (also the effect when unset), stay on Vinr's confirmation screen, or stay on Vinr's screen rendered as a paid invoice." }
+            minimumAmount: { type: integer, description: "Lowest amount the shopper may set, when the link allows a custom amount. Enforced against the link's own record, not against anything the browser sends." }
+            maximumAmount: { type: integer, description: "Highest amount the shopper may set, when the link allows a custom amount. Enforced the same way as minimumAmount." }
+            presetAmounts: { type: array, items: { type: integer }, description: "Suggested preset amounts, when the link allows a custom amount." }
+
+    SubmitType:
+      type: string
+      enum: [auto, pay, donate, book, subscribe]
+      description: The wording of the payment page's button — "Pay", "Donate", "Book for" or "Subscribe for" followed by the amount, translated into the page's language. `auto` reads as `pay`.
+
+    FieldRequirement:
+      type: string
+      enum: [off, optional, required]
+      description: Whether the checkout asks for a detail, and whether the buyer may leave it blank.
+
+    CaptureMethod:
+      type: string
+      enum: [sale, manual, estimated]
+      description: |
+        `sale` captures the payment as it is authorized. `manual` holds it as an ordinary
+        authorization and `estimated` as an estimated pre-authorization; both are captured later,
+        and released unless captured before the hold expires. Anything but `sale` needs
+        pre-authorizations allowed on your account.
+
+    PaymentToken:
+      type: object
+      required: [value]
+      description: A card you saved earlier with your account's key.
+      properties:
+        value:
+          type: string
+          maxLength: 512
+          description: The `token` of a saved card. Only a token of this account is accepted.
+
+    SavedCard:
+      type: object
+      description: What the checkout shows of the card a session pays with — never the token.
+      properties:
+        panLast4:
+          type: string
+        scheme:
+          type: string
+        expiry:
+          type: string
+          description: Card expiry in `YYMM` format.
+
+    ShippingDetails:
+      type: object
+      required: [name, address]
+      description: Where the goods go and who receives them.
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Name of the recipient.
+        phone:
+          type: string
+          maxLength: 20
+          description: Recipient's phone number.
+        address:
+          $ref: '#/components/schemas/Address'
+
+    Business:
+      type: object
+      required: [companyName]
+      description: The business the buyer pays as.
+      properties:
+        companyName:
+          type: string
+          maxLength: 255
+        vatNumber:
+          type: string
+          maxLength: 32
+          description: Optional; the checkout sends it with its country prefix, for example `BG175074752`.
+
+    TermsConsent:
+      type: object
+      description: The buyer's acceptance of your terms, as recorded.
+      properties:
+        acceptedAt:
+          type: string
+          format: date-time
+          description: When the buyer accepted, UTC.
+        termsUrl:
+          type: string
+          description: The terms the buyer accepted.
+        privacyUrl:
+          type: string
+          description: The privacy policy shown beside them, if any.
+        refundPolicyUrl:
+          type: string
+          description: The refund policy shown beside them, if any.
+        wordingVersion:
+          type: string
+          description: The version of the acceptance wording the checkout showed.
+        locale:
+          type: string
+          description: The language the checkout was shown in.
+        clientIp:
+          type: string
+          description: The address the acceptance came from.
+        userAgent:
+          type: string
+          description: The buyer's browser, as its `User-Agent` header named it.
+
+    Authorization:
+      type: object
+      description: The state of the authorization behind a paid checkout.
+      properties:
+        captured:
+          type: boolean
+          description: Whether the payment is captured. `false` is a hold still open.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the hold is released if it is not captured, UTC. Absent when none is recorded.
+
+    SavedCardToken:
+      type: object
+      description: The card a payment saved, to charge again later. Returned only to a read that presents your account's `X-Api-Key`.
+      properties:
+        token:
+          type: string
+          description: The token to store against your customer and pay with later.
+        panLast4:
+          type: string
+        expiry:
+          type: string
+          description: Card expiry in `YYMM` format.
+        scheme:
+          type: string
+
+    CreateSessionRequest:
+      type: object
+      required: [amount, currency, successUrl]
+      properties:
+        amount:
+          type: integer
+          minimum: 0
+          description: |
+            Session total, in minor units of `currency`. `0` is allowed only with `saveCard: true`,
+            to save a card without charging it. The buyer can never bring a session to zero from the
+            checkout page: a promo code or cart edit that would is refused.
+        currency:
+          type: string
+          description: ISO 4217 3-letter currency code.
+        customer:
+          $ref: '#/components/schemas/Customer'
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+        shippingDetails:
+          $ref: '#/components/schemas/ShippingDetails'
+        description:
+          type: string
+          description: Order description shown on the checkout page. It is not the descriptor on the cardholder's statement.
+        cartItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+          description: Line items making up `amount`.
+        suggestedItems:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/CartItem'
+          description: Cross-sell items offered but not yet in the cart; accepting one moves it into `cartItems` and increases `amount`.
+        metadata:
+          $ref: '#/components/schemas/SessionMetadata'
+        supportedCurrencies:
+          type: array
+          items:
+            type: string
+          description: Currencies the shopper may switch to via `PATCH .../session/{id}`, in addition to `currency`.
+        successUrl:
+          type: string
+          format: uri
+          description: Where the browser redirects after a successful payment.
+        cancelUrl:
+          type: string
+          format: uri
+          description: Where the browser redirects if the shopper cancels. Optional; without one the checkout page shows no way back to your site.
+        configId:
+          type: string
+          format: uuid
+          description: Checkout appearance/config to use for this session, if different from your account's default.
+        submitType:
+          $ref: '#/components/schemas/SubmitType'
+        buyerNameCollection:
+          $ref: '#/components/schemas/FieldRequirement'
+        captureMethod:
+          $ref: '#/components/schemas/CaptureMethod'
+        saveCard:
+          type: boolean
+          description: "Overrides the config's `allowSaveCard`: `true` offers the buyer a box to save the card, `false` never saves. With `amount: 0` the card is saved without a box."
+        paymentToken:
+          $ref: '#/components/schemas/PaymentToken'
+
+    Session:
+      type: object
+      description: A hosted checkout session, as returned by every session operation.
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+          description: The merchant account this session belongs to.
+        paymentIntentId:
+          type: string
+          format: uuid
+          description: The payment intent backing this session's payment attempts.
+        paymentLinkId:
+          type: string
+          format: uuid
+          description: The payment link this session was created from, if any.
+        configId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+        amount:
+          type: integer
+          description: Current session total, in minor units of `currency`.
+        currency:
+          type: string
+          description: ISO 4217 3-letter currency code.
+        customer:
+          $ref: '#/components/schemas/Customer'
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+        shippingDetails:
+          $ref: '#/components/schemas/ShippingDetails'
+        description:
+          type: string
+        cartItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        suggestedItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        metadata:
+          $ref: '#/components/schemas/SessionMetadata'
+        supportedCurrencies:
+          type: array
+          items:
+            type: string
+        amounts:
+          type: object
+          additionalProperties:
+            type: integer
+          description: The session total converted into each of `supportedCurrencies` (ISO 4217 code to minor-unit amount).
+        exchangeRates:
+          type: object
+          additionalProperties:
+            type: number
+          description: Exchange rate applied per supported currency (ISO 4217 code to rate), used to compute `amounts`.
+        successUrl:
+          type: string
+        cancelUrl:
+          type: string
+          description: Omitted when the session was created without one.
+        submitType:
+          $ref: '#/components/schemas/SubmitType'
+        buyerNameCollection:
+          $ref: '#/components/schemas/FieldRequirement'
+        captureMethod:
+          $ref: '#/components/schemas/CaptureMethod'
+        saveCard:
+          type: boolean
+          description: Whether the payment offers the save box (or, at amount `0`, saves the card) — the session's own setting, else the config's `allowSaveCard`.
+        savedCard:
+          $ref: '#/components/schemas/SavedCard'
+        expiresAt:
+          type: string
+          format: date-time
+          description: The session's current deadline, 15 minutes from creation and extended to 30 minutes from the start of a 3DS challenge. Past it the session is no longer found; `GET .../result` answers `404`.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        merchantInfo:
+          type: object
+          description: Merchant-of-record details shown on the hosted checkout page.
+          properties:
+            businessName: { type: string, description: Merchant legal/trading name. }
+            streetAddress: { type: string, description: Merchant street address. }
+            city: { type: string, description: Merchant city. }
+            state: { type: string, description: Merchant state/province. }
+            postCode: { type: string, description: Merchant postal code. }
+            country: { type: string, description: Merchant country. }
+            phone: { type: string, description: Merchant phone number. }
+            taxId: { type: string, description: Merchant tax id. }
+            email: { type: string, description: Merchant support email. }
+            websiteUrl: { type: string, description: Merchant website. }
+        checkoutConfig:
+          type: object
+          description: The resolved checkout appearance and configuration (colors, logo, enabled payment methods) applied to this session. Set once from your account settings; not something you send on session create.
+          properties:
+            primaryColor: { type: string, description: Checkout page accent color. }
+            backgroundColor: { type: string, description: Checkout page background color. }
+            borderStyle: { type: string, description: Checkout page border style. }
+            fontFamily: { type: string, description: "Google Fonts family name, or `system` for the platform default." }
+            logo: { type: string, description: Merchant logo as a base64 data URI. }
+            logoShape: { type: string, description: "How the checkout crops the logo, `circle` or `square`." }
+            phoneCollection: { $ref: '#/components/schemas/FieldRequirement' }
+            allowSaveCard: { type: boolean, description: Whether the shopper may save their card. }
+            allowTaxSupport: { type: boolean, description: Whether tax is calculated and shown. }
+            allowBusinessPurchases: { type: boolean, description: Whether the shopper may pay as a business, giving a company name and VAT number. }
+            termsUrl: { type: string, description: "Your terms, set on the online location the checkout runs under or overridden on the config." }
+            privacyUrl: { type: string, description: Your privacy policy, shown as a plain link. }
+            refundPolicyUrl: { type: string, description: Your refund policy, shown as a plain link. }
+            allowTermsAccepted: { type: boolean, description: "Whether the shopper must tick that they accept the terms before paying." }
+            captureMethod: { $ref: '#/components/schemas/CaptureMethod' }
+            allowAddressAutocomplete: { type: boolean, description: Whether address autocomplete is offered. }
+            allowShippingDetails: { type: boolean, description: Whether the page asks for a shipping address. }
+            allowQuantityChange: { type: boolean, description: Whether cart item quantities may be changed. }
+            enableApplePay: { type: boolean, description: Whether Apple Pay is offered on this checkout. }
+            enableGooglePay: { type: boolean, description: Whether Google Pay is offered on this checkout. }
+            enableClickToPay: { type: boolean, description: Whether Click to Pay is offered on this checkout. }
+            allowPromoCode: { type: boolean, description: Whether a promo code field is shown. }
+            allowSuggestedProducts: { type: boolean, description: Whether cross-sell suggested products are shown. }
+
+    ConfirmPaymentRequest:
+      type: object
+      properties:
+        threeDSServerTransID:
+          type: string
+          maxLength: 255
+          description: The 3DS server transaction id from the challenge `POST .../process` returned.
+
+    SessionStatus:
+      type: string
+      enum: [created, in_progress, completed, canceled, failed]
+
+    SessionResult:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/SessionStatus'
+        amount:
+          type: integer
+          description: Final amount charged, in minor units of `currency`.
+        currency:
+          type: string
+        customer:
+          $ref: '#/components/schemas/Customer'
+        cartItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        exchangeRates:
+          type: object
+          additionalProperties:
+            type: number
+        appliedPromoCode:
+          type: object
+          description: The promo code applied to this session, if any.
+          properties:
+            code: { type: string, description: The promo code as entered. }
+            discountType: { type: string, description: How the discount was applied. }
+            discountAmount: { type: integer, description: Discount amount in minor units of `currency`. }
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        transactionRef:
+          type: string
+          format: uuid
+          description: The payment's record. It is the `transactionRef` that [`/payments/{transactionRef}/…`](/api-reference/payments-api) and the [Transactions API](/api-reference/transactions-api) take to reverse, capture or refund this payment. Omitted when it cannot be read.
+        buyerName:
+          type: string
+          description: The buyer's own name, when the session asked for it (`buyerNameCollection`) and the buyer gave one. The cardholder's name is not this.
+        shippingDetails:
+          $ref: '#/components/schemas/ShippingDetails'
+        business:
+          $ref: '#/components/schemas/Business'
+        consent:
+          $ref: '#/components/schemas/TermsConsent'
+        authorization:
+          $ref: '#/components/schemas/Authorization'
+        token:
+          $ref: '#/components/schemas/SavedCardToken'
+
+    PaymentMethod:
+      type: object
+      description: |
+        Exactly one of `card`, `encryptedCard`, `savedCard`, `googlePay` or `applePay` must be set —
+        there is no `type` discriminator field. The payment method is identified purely by which of
+        them is present. A token you hold or a network token (Click to Pay included) is not accepted
+        here; submit those through the [Payments API](/api-reference/payments-api) instead.
+
+        `savedCard` (`{}`) pays a hosted session opened with a `paymentToken`: Vinr pays with that
+        card and the page never holds its token or asks for a CVC. Such a session refuses every other
+        method, and a session opened without a token refuses `savedCard`, both with `400`.
+      oneOf:
+        - required: [card]
+        - required: [encryptedCard]
+        - required: [savedCard]
+        - required: [googlePay]
+        - required: [applePay]
+      properties:
+        card:
+          $ref: '#/components/schemas/CardPaymentMethod'
+        encryptedCard:
+          $ref: '#/components/schemas/EncryptedCardPaymentMethod'
+        savedCard:
+          type: object
+          description: Pay with the card the session was opened with. Send an empty object.
+        googlePay:
+          $ref: '#/components/schemas/GooglePayPaymentMethod'
+        applePay:
+          $ref: '#/components/schemas/ApplePayPaymentMethod'
+
+    CardPaymentMethod:
+      type: object
+      description: Raw card data. Sending this to `POST /checkout/intent/{id}/process` is accepted, but it defeats the purpose of Elements — the card never gets encrypted client-side, and your own server becomes PCI-scoped for handling it. Use `encryptedCard` there instead; this plaintext form exists for the hosted-checkout session flow's own PCI-scoped boundary.
+      required: [pan, expiry]
+      properties:
+        pan:
+          type: string
+          minLength: 12
+          maxLength: 19
+          description: The card number (PAN), digits only; must pass a Luhn check.
+        expiry:
+          type: string
+          minLength: 4
+          maxLength: 4
+          description: Card expiry in `YYMM` format.
+        cvv2:
+          type: string
+          description: Card security code.
+        cardholderName:
+          type: string
+          description: Name on the card.
+
+    EncryptedCardPaymentMethod:
+      type: object
+      description: Card data encrypted inside the Elements iframe against the payment intent's `publicKey`. This is the payment-method shape `POST /checkout/intent/{id}/process` expects.
+      required: [payload]
+      properties:
+        payload:
+          type: string
+          pattern: "^[A-Za-z0-9+/]+=*$"
+          description: Base64-encoded RSA-OAEP ciphertext of the JSON object `{pan, expiry, cvv2, cardholderName}`.
+
+    GooglePayPaymentMethod:
+      type: object
+      description: The encrypted Google Pay token from `google.payments.api.js`.
+      required: [encryptedToken]
+      properties:
+        encryptedToken:
+          type: string
+          description: The full encrypted Google Pay payment token (as returned by the Google Pay JS API), which Vinr decrypts server-side.
+
+    ApplePayPaymentMethod:
+      type: object
+      description: Mirrors Apple's `PKPaymentToken` structure as delivered by Apple Pay JS.
+      required: [token]
+      properties:
+        token:
+          type: object
+          required: [paymentData, paymentMethod]
+          properties:
+            paymentData:
+              type: object
+              required: [data, header]
+              description: The encrypted payment data.
+              properties:
+                data:
+                  type: string
+                  description: Base64-encoded encrypted payment data.
+                signature:
+                  type: string
+                  description: Base64-encoded signature.
+                header:
+                  type: object
+                  required: [ephemeralPublicKey]
+                  description: Header carrying keys needed for decryption.
+                  properties:
+                    ephemeralPublicKey:
+                      type: string
+                      description: Base64-encoded ephemeral public key for ECDH.
+                    publicKeyHash:
+                      type: string
+                      description: SHA-256 hash of the merchant's public key certificate.
+                    transactionId:
+                      type: string
+                      description: Transaction id.
+                    applicationData:
+                      type: string
+                      description: Application data, for in-app payments.
+                version:
+                  type: string
+                  example: "EC_v1"
+                  description: Version of the payment token format.
+            paymentMethod:
+              type: object
+              description: Information about the card used, as supplied by Apple.
+              properties:
+                displayName:
+                  type: string
+                  description: Display name of the card, e.g. "Visa 1234".
+                network:
+                  type: string
+                  description: Card network (Visa, MasterCard, Amex, Discover).
+                type:
+                  type: string
+                  description: Type of card — debit, credit, prepaid or store.
+            transactionIdentifier:
+              type: string
+              description: Transaction identifier from Apple.
+
+    ApplePayValidateMerchantRequest:
+      type: object
+      description: Requests an Apple Pay merchant session for your own Elements-embedded button.
+      properties:
+        domain:
+          type: string
+          example: "shop.example.com"
+          description: The domain your page is served from. Vinr must have it registered under its own Apple Pay merchant identity — ask Vinr support.
+        displayName:
+          type: string
+          example: "Your Store"
+          description: Store name shown on the Apple Pay payment sheet.
+
+    ApplePayMerchantSession:
+      type: object
+      description: Apple's merchant session, passed straight to Apple Pay JS's `session.completeMerchantValidation()`.
+      properties:
+        epochTimestamp:
+          type: integer
+          description: Epoch timestamp in milliseconds.
+        expiresAt:
+          type: integer
+          description: Epoch timestamp at which the session expires.
+        merchantSessionIdentifier:
+          type: string
+        nonce:
+          type: string
+        merchantIdentifier:
+          type: string
+          description: Vinr's own Apple Pay merchant identifier, not yours.
+        domainName:
+          type: string
+        displayName:
+          type: string
+        signature:
+          type: string
+
+    ProcessPaymentRequest:
+      type: object
+      required: [paymentMethod, billingDetails]
+      description: |
+        The body of a payment attempt. The properties from `buyerName` down are what the hosted
+        checkout page adds to a session's attempt — you never send them. A direct intent takes none
+        of the buyer details: `shippingDetails`, `business` and `consent` are refused with `400`,
+        and `buyerName` and `saveCard` are ignored (an intent saves a card only when it was created
+        with `saveCard: true`).
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        billingDetails:
+          $ref: '#/components/schemas/BillingDetails'
+        contactInfo:
+          $ref: '#/components/schemas/ContactInfo'
+        browserData:
+          $ref: '#/components/schemas/BrowserData'
+        buyerName:
+          type: string
+          maxLength: 255
+          description: "The buyer's own name, asked for as the session's `buyerNameCollection` says. A `required` session refuses an attempt without one (`400`, `buyerName` named in `details.missing`)."
+        shippingDetails:
+          $ref: '#/components/schemas/ShippingDetails'
+        consent:
+          type: object
+          description: |
+            Required, with `accepted: true`, when the checkout config asks the buyer to accept its terms
+            and has a terms link — for every payment method, wallets included. Vinr adds when it
+            happened, the links shown and where it came from. An accepted consent without a
+            `wordingVersion` or a `locale` is refused with `400`, naming each missing one.
+          required: [accepted]
+          properties:
+            accepted:
+              type: boolean
+            wordingVersion:
+              type: string
+              maxLength: 64
+              description: Which version of the acceptance wording the page showed.
+            locale:
+              type: string
+              maxLength: 35
+              description: The language the page was shown in.
+        business:
+          $ref: '#/components/schemas/Business'
+        saveCard:
+          type: boolean
+          description: The buyer ticked the save box. Honoured only where the session offers it.
+
+    PaymentAttemptStatus:
+      type: string
+      enum: [created, in_progress, authentication_required, authenticated, authentication_failed, succeeded, failed, rejected, declined, processing, requires_action]
+
+    ProcessPaymentResult:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/PaymentAttemptStatus'
+        paymentIntentId:
+          type: string
+          format: uuid
+        transactionRef:
+          type: string
+          format: uuid
+          description: The payment's record, present once the payment succeeded; the ref the Payments API and the Transactions API take.
+        nextAction:
+          type: object
+          description: Present when the shopper must do something next, usually complete a 3DS challenge.
+          properties:
+            type:
+              type: string
+              description: The kind of next action required; the only value returned today is `challenge`, for a 3DS challenge.
+            redirectUrl:
+              type: string
+              description: URL to redirect to, for a redirect-based next action.
+            threeDSServerTransID:
+              type: string
+              description: 3DS server transaction id; send back on `POST .../confirm`.
+            acsTransID:
+              type: string
+              description: ACS transaction id for the challenge.
+            messageVersion:
+              type: string
+              description: 3DS protocol message version.
+            challengeWindowSize:
+              type: string
+              description: EMV 3DS challenge window size code.
+
+    ConfirmPaymentResult:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/PaymentAttemptStatus'
+        paymentIntentId:
+          type: string
+          format: uuid
+        nextAction:
+          type: string
+          description: The literal string `challenge` when the confirmation itself requires a further 3DS step; absent once the payment completes.
+        transactionRef:
+          type: string
+          format: uuid
+          description: The payment's record, present once the payment succeeded.
+
+    CreatePaymentIntentRequest:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+          minimum: 0
+          description: "Payment amount, in minor units of `currency`. `0` runs a card verification: nothing is charged, and the card is saved only with `saveCard: true`."
+        currency:
+          type: string
+          description: ISO 4217 3-letter currency code.
+        customer:
+          $ref: '#/components/schemas/Customer'
+        billingAddress:
+          $ref: '#/components/schemas/Address'
+        description:
+          type: string
+          maxLength: 255
+          description: Order description. It is not the descriptor on the cardholder's statement.
+        returnUrl:
+          type: string
+          maxLength: 512
+          description: Where the browser returns after an external step (e.g. a 3DS redirect flow), if used.
+        cancelUrl:
+          type: string
+          maxLength: 512
+          description: Where the browser returns if the shopper cancels.
+        configId:
+          type: string
+          format: uuid
+          description: Checkout appearance/config to use, if different from your account's default.
+        captureMethod:
+          $ref: '#/components/schemas/CaptureMethod'
+        saveCard:
+          type: boolean
+          description: "`true` saves the card this intent's payment is made with, and your page is what asks the buyer — the Elements form shows no save box. A card paid with a wallet is never saved."
+        cardholder:
+          $ref: '#/components/schemas/Cardholder'
+
+    Cardholder:
+      type: object
+      required: [lastName]
+      description: |
+        The name the issuer checks, as you hold it. Accepted only when `amount` is `0`; on any other
+        amount the request is refused with `400`, `error.details.field: cardholder`. When it is
+        present, the Elements form does not ask for a name. It is held while the intent is open and
+        never returned: a read answers only `cardholderProvided`.
+      properties:
+        firstName:
+          type: string
+          maxLength: 35
+          description: Not blank when sent.
+        lastName:
+          type: string
+          maxLength: 35
+          description: Required when `cardholder` is sent. Not blank.
+
+    NameVerification:
+      type: object
+      description: |
+        The issuer's answer to the cardholder name check. Returned only to a read that presents your
+        account's `X-Api-Key`, once the attempt is final and reached the issuer, a decline included.
+      properties:
+        result:
+          type: string
+          enum: [MATCH, PARTIAL_MATCH, NO_MATCH, NOT_PERFORMED, NOT_SUPPORTED, NOT_AVAILABLE]
+          description: |
+            `NOT_PERFORMED` and `NOT_SUPPORTED` mean the issuer did not compare the name;
+            `NOT_AVAILABLE` means it returned no answer.
+        code:
+          type: string
+          description: The result's one-letter code, `M`, `P`, `N`, `X`, `Z`, or a blank for `NOT_AVAILABLE`.
+
+    ThreeDSSummary:
+      type: object
+      description: The 3-D Secure outcome of the intent's latest payment. Omitted until the intent is final, or when the payment had none.
+      properties:
+        transStatus:
+          type: string
+          description: The authentication result code.
+        eci:
+          type: string
+        exemption:
+          type: string
+          description: The exemption claimed, when one was.
+        challenged:
+          type: boolean
+        liabilityShift:
+          type: boolean
+
+    PaymentIntentStatus:
+      type: string
+      enum: [created, in_progress, succeeded, canceled, failed, expired, requires_action, requires_payment_method]
+
+    PaymentIntent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          description: Payment amount, in minor units of `currency`.
+        currency:
+          type: string
+        customerId:
+          type: string
+          format: uuid
+        configId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PaymentIntentStatus'
+        paymentMethodId:
+          type: string
+          description: Internal reference to the payment method attached to this intent, once one has been submitted.
+        description:
+          type: string
+        captureMethod:
+          $ref: '#/components/schemas/CaptureMethod'
+        saveCard:
+          type: boolean
+          description: Whether this intent's payment saves the card.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        publicKey:
+          type: string
+          description: Per-intent RSA public key (PEM). Pass to `new VinrSDK({ publicKey, ... })`; Elements encrypts card data against it before it ever reaches your server.
+        lastAttempt:
+          $ref: '#/components/schemas/LastAttempt'
+        transactionRef:
+          type: string
+          format: uuid
+          description: "`GET` only, once the intent has `succeeded`: the payment's record, the ref the Payments API and the Transactions API take."
+        authorization:
+          $ref: '#/components/schemas/Authorization'
+        token:
+          $ref: '#/components/schemas/SavedCardToken'
+        threeDS:
+          $ref: '#/components/schemas/ThreeDSSummary'
+        cardholderProvided:
+          type: boolean
+          description: "`GET` only: whether you gave the name the issuer checks, so the form asks for none. The name itself is never returned."
+        nameVerification:
+          $ref: '#/components/schemas/NameVerification'
+
+    LastAttempt:
+      type: object
+      description: |
+        The latest payment attempt, returned by `GET /checkout/intent/{id}` and omitted before the
+        first attempt, or when it could not be read. A missing `lastAttempt` therefore means none,
+        or not readable, and the `status` beside it stays authoritative; it never contradicts it.
+        Fields that are null are omitted.
+      required: [status, attemptCount, maxAttempts]
+      properties:
+        status:
+          $ref: '#/components/schemas/PaymentAttemptStatus'
+        threeDSServerTransID:
+          type: string
+          format: uuid
+          description: The 3DS server transaction id of the attempt; omitted when the attempt had none.
+        error:
+          $ref: '#/components/schemas/ConfirmationError'
+        attemptCount:
+          type: integer
+          description: Attempts made so far.
+        maxAttempts:
+          type: integer
+          description: Attempts allowed, 3.
+
+    ConfirmationError:
+      type: object
+      description: |
+        Why a failed attempt failed, as `confirm` would report it. Present only when the attempt
+        is `failed`, `declined`, `rejected` or `authentication_failed`, and only on a hosted
+        checkout session's read (`GET /checkout/session/{id}`, Vinr's own browser traffic, not
+        documented here); an intent read never carries it.
+      properties:
+        code:
+          type: string
+          enum:
+            - session_payment_failed
+            - session_payment_declined
+            - session_payment_rejected
+            - session_payment_authentication_failed
+            - session_payment_max_attempts_reached
+          description: The first four follow the attempt's status; `session_payment_max_attempts_reached` replaces them once the last attempt has failed.
+        message:
+          type: string
+        details:
+          type: object
+          description: '`sessionId` and `attemptCount`, plus `remainingAttempts` while a retry is left.'
+        recoverable:
+          type: boolean
+          description: Whether the shopper can try again.

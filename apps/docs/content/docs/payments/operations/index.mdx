@@ -1,0 +1,51 @@
+---
+title: After the payment
+description: Everything you do with a payment once it has been taken — find it, release an authorization you no longer need, refund captured funds — and which API or Dashboard screen does each.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: landing
+---
+
+Taking a payment is the first half of the job. This section covers the second half:
+
+- Finding the payment again.
+- Undoing it before it clears.
+- Returning money after it has settled.
+
+The right tool depends on **how the payment was taken** and **how far it has gone**.
+
+## One record, two APIs
+
+You can take a payment through hosted checkout, Elements, the Payments API or a terminal. Either way,
+VINR keeps one record for it, addressed by a `transactionRef`.
+
+- The [Payments API](/api-reference/authorizations) acts on a payment it created itself.
+- The [Transactions API](/api-reference/transactions) on `api.vinr.com` reads and acts on *any* payment.
+- The VINR Dashboard sits on top of the Transactions API.
+
+Hosted checkout and Elements results carry no `transactionRef` today. To find a payment taken that
+way, search by amount, currency and time first.
+
+## Which action, when
+
+| The payment is… | Do this | Where |
+|---|---|---|
+| Authorized, not captured (Payments API, `processing.capture: false`) | Capture, or **cancel / reverse** to release the hold | [Payments API](/api-reference/authorizations) |
+| Captured but not yet submitted for clearing | **Reverse** — no money moved | [Transactions API](/api-reference/transaction-operations), Dashboard |
+| Cleared or settled | **Refund** — a separate transaction back to the card | Transactions API, Dashboard, or Payments API with the card or token |
+| Disputed by the cardholder | Respond with evidence before the deadline | [Disputes](/docs/operations/disputes) |
+
+## Pages in this section
+
+<Cards>
+<Card title="Find a payment" href="/docs/payments/operations/find-a-payment">Search in the Dashboard or with the Transactions API's filter language, read the full record, and decode the integer status fields.</Card>
+<Card title="Cancel and reverse" href="/docs/payments/operations/cancel-and-reverse">Release an authorization you no longer intend to capture — fully, or partially to leave a smaller hold open.</Card>
+<Card title="Refunds" href="/docs/payments/operations/refunds">Partial and multiple refunds up to the captured amount, in the original currency. Refund from the Payments API with the card or token, or by reference from the Transactions API and the Dashboard.</Card>
+</Cards>
+
+## Related
+
+- [Disputes and chargebacks](/docs/operations/disputes)
+- [Settlement and payouts](/docs/operations/balances) — where a refund shows up on your payout
+- [Reports](/docs/operations/reports)

@@ -1,0 +1,132 @@
+---
+title: Glossary
+description: The terms used across the VINR documentation, from acquirer to transactionRef, with the exact meaning each has on the VINR platform.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: concept
+---
+
+The roles are stated the same way everywhere in this documentation: **the partner bank is the
+acquirer, Brik Payment Services EOOD is the processor, and VINR is the merchant-facing platform.**
+See [How acquiring works](/docs/get-started/how-acquiring-works).
+
+## Parties
+
+**Acquirer** — The partner bank that holds the card-scheme acquiring licence for your account,
+settles your funds and is contractually responsible for your merchant agreement. VINR is never the
+acquirer.
+
+**Processor** — Brik Payment Services EOOD, which operates the processing platform that
+authorizes, clears and reconciles transactions with the card schemes on the acquirer's behalf.
+
+**Platform (VINR)** — The merchant-facing product: APIs, hosted checkout, Elements, terminals, the
+VINR Dashboard and support.
+
+**Issuer** — The cardholder's bank, which approves or declines each authorization.
+
+**Card scheme** — Visa, Mastercard and the other networks that connect issuers and acquirers.
+
+**Partner (ISV, POS vendor, distributor)** — A company approved by VINR to integrate or resell on
+behalf of merchants. Partner- and Platform-level [API keys](/docs/developers/api-keys) see every
+account beneath them.
+
+## Payment lifecycle
+
+**Authorization** — Reserving the amount on the cardholder's account. On the Payments API,
+`POST /payments/authorization`; the response carries the `code` and the `transactionRef`.
+
+**Capture** — Taking the reserved funds. Automatic by default; manual when `processing.capture`
+is `false`. Can be partial, or split across shipments (multi-clearing).
+
+**Pre-authorization** — An authorization for an estimated amount that can be incremented or resized
+before capture (`processing.preauth`), used by hotels, rentals and EV charging.
+
+**Reversal / cancel** — Releasing a hold that was not captured. Partial or full. Once a transaction
+has been submitted for clearing it can only be refunded.
+
+**Clearing** — The processor's submission of captured transactions to the card schemes. Clearing
+starts the move of money from the issuer to the acquirer.
+
+**Settlement** — The partner bank paying the cleared funds to your bank account, net of fees and
+adjustments. A **payout** is one such payment.
+
+**Refund** — A separate transaction that returns captured funds to the cardholder.
+
+**Chargeback / dispute** — The cardholder's bank reversing a payment on the cardholder's behalf.
+A transaction then moves through the `DISPUTED`, `CHARGEBACK` and `REPRESENTED` states.
+
+**Response code** — The four-digit result of a processed transaction (`2xxx` approved, `3xxx` soft
+decline, `4xxx` risk decline, `5xxx` hard decline, `6xxx` strong customer authentication, `7xxx`
+processor error). See [Response codes](/docs/developers/response-codes).
+
+**transactionRef** — The UUID that identifies a transaction on every follow-up call and in the
+Transactions API.
+
+**Brik-Trace-Id** — The correlation id on every API response. Quote it when you contact support.
+
+## Integration surfaces
+
+**Hosted checkout** — The VINR-hosted payment page at `checkout.vinr.com`, driven by a **session**
+your server creates with the Checkout API.
+
+**Elements** — Card fields served inside an iframe from `elements.vinr.com` and embedded in your own
+page, driven by a **payment intent**.
+
+**Payments API** — Server-to-server processing on `edge.vinr.com`; your server sends the card or
+token data itself.
+
+**Transactions API** — The read-and-act surface on `api.vinr.com` for every payment, however it was
+taken: find, refund, reverse, review.
+
+**In-person API / Cloud POS** — The API on `api.vinr.com` that runs card operations on a terminal
+from your point-of-sale system, plus locations, terminals and their settings.
+
+**Local (LAN) integration** — A point-of-sale system talking to a terminal directly over the local
+network using the Viva-compatible ECR protocol.
+
+**Payment link** — A reusable URL (`checkout.vinr.com/pay/{shortCode}`) that opens a hosted
+checkout page without a server call.
+
+**Token** — A VINR-issued stand-in for a saved card, returned when `processing.saveCard` is `true`
+and charged later with `method.token`.
+
+**Network token** — A scheme-issued token (DPAN) from a wallet or Click to Pay, sent with
+`method.remote`.
+
+**3-D Secure (3DS)** — The card schemes' strong customer authentication protocol. A **challenge**
+is the step where the issuer asks the cardholder to authenticate; **frictionless** means the issuer
+authenticated silently. **SCA** is the PSD2 requirement that 3DS satisfies in the EEA.
+
+**MIT / CIT** — Merchant-initiated and cardholder-initiated transactions, in card-scheme terms.
+Recurring charges, no-shows and delayed charges are MITs against a credential the cardholder
+stored in a CIT.
+
+**MOTO** — Mail order / telephone order: a card-not-present payment keyed in by the merchant
+(`interaction: Phone` or `Mail`).
+
+## Accounts and the Dashboard
+
+**VINR Dashboard** — The web application where you manage API keys, locations and terminals, find
+and refund payments, and read reports.
+
+**Account** — One merchant entity on VINR. **Merchant**, **Organization**, **Partner**, **Platform**
+and **Acquirer** are the scope levels above it at which an API key can be minted.
+
+**Role** — What a Dashboard user or API key may do: Developer, Operations, Admin, Finance, Risk,
+Analyst, and Store manager (one location).
+
+**Surface** — The part of the platform a key may call: `TRANSACT` (Payments and Checkout APIs) or
+`MANAGE` (Transactions and In-person APIs).
+
+**Location** — A shop or site under an account where terminals stand.
+
+**TID** — The eight-character terminal id assigned to a physical terminal.
+
+**Sandbox** — The separate test deployment (`*.sandbox.vinr.com`) with its own keys. Not open yet;
+see [Environments](/api-reference/environments).
+
+## Related
+
+- [How VINR works](/docs/get-started/how-acquiring-works)
+- [How a payment moves](/docs/get-started/how-payments-work)

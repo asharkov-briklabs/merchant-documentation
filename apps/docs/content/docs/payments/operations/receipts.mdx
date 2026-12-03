@@ -1,0 +1,49 @@
+---
+title: Receipts
+description: What receipt a customer receives today — the terminal's printed receipt for in-person payments and your own order confirmation online — and the difference between a payment receipt and a fiscal receipt.
+status: verified
+questions: ["Q-AFTER-05", "Q-ADD-03"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: guide
+---
+
+VINR does not send receipts or payment confirmations to your customers by email or SMS today. What a
+customer receives depends on the channel.
+
+## In person
+
+The terminal **prints a receipt for every transaction**: a merchant copy and a customer copy. Each
+shows the amount, card scheme and masked card number, entry method, approval code, the terminal id
+and the time. The header and footer lines come from your account or location
+[terminal settings](/docs/payments/in-person/setup/settings) (`receiptHeader`, `receiptFooter`). A refund,
+reversal or tip adjustment prints its own receipt.
+
+Over the [local (LAN) integration](/docs/payments/in-person/local), your POS can fetch the last receipt's
+text and reprint a receipt by order code. It can also choose which elements print. The terminal keeps
+the receipt of the most recent transactions for reprinting.
+
+## Online
+
+A hosted checkout session ends on your `successUrl`. An Elements payment ends in your page. The
+confirmation the customer sees, and any email, is yours to send from your order system. Send it once
+your server has [verified the result](/docs/payments/checkout#verify-the-result-on-your-server).
+A [payment link](/docs/payments/payment-links) can instead keep the customer
+on VINR's confirmation screen, or render a paid-invoice style page, with `afterPaymentBehavior`.
+
+On your own confirmation, include:
+
+- The amount and currency actually charged (from the session result).
+- Your statement descriptor, so the customer recognises the charge on their card statement.
+- Your refund policy.
+
+## Payment receipt versus fiscal receipt
+
+A payment receipt only records that a card payment was taken. It is **not** a fiscal or tax receipt.
+In Bulgaria (Н-18) and Greece (myDATA / ΦΗΜ), fiscal receipts are issued by a fiscal device or the
+fiscalisation module. Where VINR's fiscal module is enabled on your account, it issues them alongside
+the payment. See [Fiscal compliance](/docs/operations/compliance/fiscal).
+
+## Related
+
+- [Customize hosted checkout](/docs/payments/checkout/customize)

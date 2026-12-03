@@ -1,0 +1,48 @@
+---
+title: Shopware 6
+description: Install and configure the VINR plugin for Shopware 6, offer VINR payment methods at checkout, refund from the administration, test, and go live.
+status: confirmed
+questions: ["Q-PLUG-06", "Q-PLUG-01"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+The VINR plugin for Shopware 6 adds VINR payment methods to your sales channels. VINR engineering is
+confirming the supported Shopware 6 versions, the Shopware Store link and the integration type; this
+page states the confirmed details as they arrive.
+
+## Install
+
+1. Install the plugin from the Shopware Store or upload it under **Extensions → My extensions**,
+   then install and activate it.
+2. In the plugin configuration, paste your VINR [API key](/docs/developers/api-keys) and your
+   checkout configuration id if any, per sales channel.
+3. Under **Settings → Payment methods**, activate the VINR methods and assign them to the sales
+   channels and availability rules you want.
+4. Keep **Test** mode until verified, then switch to **Live**.
+
+## What the shopper sees
+
+VINR methods appear at checkout. The shopper pays on `checkout.vinr.com` or in embedded card fields,
+and the order's payment state changes to **Paid** once the plugin has verified the result with VINR.
+
+## Refunds
+
+Refund from the order's transaction in the administration; the plugin sends the refund to VINR's
+[Transactions API](/api-reference/transaction-operations).
+
+## Testing and go-live
+
+Test with a low-value live order you then refund — the sandbox is not open yet — and run the
+[go-live checklist](/docs/get-started/go-live/checklist).
+
+## Troubleshooting
+
+See [Troubleshooting](/docs/developers/troubleshooting); include the plugin and Shopware versions and the
+`Brik-Trace-Id` from the plugin log when you contact [support](/docs/support).
+
+## Related
+
+- [All plugins](/docs/payments/plugins)
+- [Checkout](/docs/payments/checkout)
+- [Refunds](/docs/payments/operations/refunds)

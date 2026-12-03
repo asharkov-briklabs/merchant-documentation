@@ -1,0 +1,923 @@
+---
+title: "Save a card"
+description: "Keep a customer's card as a token for later payments."
+status: verified
+source: "https://docs.vinr.com/docs/payments/scenarios/save-a-card"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+**Available with [hosted checkout](/docs/payments/checkout), [Elements](/docs/payments/elements)
+and the [Direct API](/docs/payments/direct-api).**
+
+Save a customer's card once and charge it again later without asking them to type their
+card details a second time. VINR returns an opaque token in place of the card. Store it
+against your own customer record. Use it on future [Payments
+API](/docs/payments/direct-api) calls, or to open a hosted checkout that pays with it.
+
+A token belongs to the account that saved it: another account of yours can't use it. You can't
+list tokens per customer, so keep the mapping from customer to token on your side.
+
+<SequenceDiagram
+  title="Save a card, charge it later"
+  actors={["Customer's browser", "Your server", "VINR"]}
+  steps={[
+    { from: 0, to: 2, label: "First payment with saveCard: true" },
+    { from: 2, to: 1, label: "token { token, panLast4, expiry, scheme }", dashed: true },
+    { at: 1, note: "Store the token with your customer" },
+    { from: 1, to: 2, label: "Later: POST /payments/authorization with method.token" },
+    { from: 2, to: 1, label: "Result and a new transactionRef", dashed: true },
+  ]}
+/>
+
+## Save a card at checkout
+
+A hosted checkout or Elements payment can save the card it is paid with.
+
+##### Hosted checkout
+
+The page offers a box, "Save my card for future payments", unticked. It does so when either your checkout
+configuration's `allowSaveCard` is on or the session was created with `saveCard: true`.
+(`saveCard: false` never saves, whatever the configuration says.) The card is saved when the
+customer ticks it. A card paid with Apple Pay or Google Pay is never saved.
+
+To save a card without charging it, create the session with `amount: 0` and `saveCard: true`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/session \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{
+    "amount": 0,
+    "currency": "EUR",
+    "saveCard": true,
+    "successUrl": "https://shop.example.com/account/card-saved"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/session', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": 0,
+    "currency": "EUR",
+    "saveCard": true,
+    "successUrl": "https://shop.example.com/account/card-saved"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/session",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 0,
+        "currency": "EUR",
+        "saveCard": True,
+        "successUrl": "https://shop.example.com/account/card-saved",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/session');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 0,
+    'currency' => 'EUR',
+    'saveCard' => true,
+    'successUrl' => 'https://shop.example.com/account/card-saved'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/session"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 0,
+      "currency": "EUR",
+      "saveCard": true,
+      "successUrl": "https://shop.example.com/account/card-saved"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/session")
+{
+    Content = new StringContent("""
+{
+      "amount": 0,
+      "currency": "EUR",
+      "saveCard": true,
+      "successUrl": "https://shop.example.com/account/card-saved"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The page shows no Apple Pay or Google Pay and no box. It says "Your card will be saved for future payments",
+and the button reads "Save card". A session with `amount: 0` and no `saveCard` is refused with `400`.
+
+##### Elements
+
+Create the intent with `saveCard: true`. Your own page is what asks the customer; the Elements form
+shows no save box. The card their payment is made with is saved. `amount` may be `0` to save the
+card without charging it. A card paid with Apple Pay or Google Pay is never saved.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/intent \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{ "amount": 0, "currency": "EUR", "saveCard": true }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/intent', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": 0,
+    "currency": "EUR",
+    "saveCard": true
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 0,
+        "currency": "EUR",
+        "saveCard": True,
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/intent');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 0,
+    'currency' => 'EUR',
+    'saveCard' => true
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 0,
+      "currency": "EUR",
+      "saveCard": true
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent")
+{
+    Content = new StringContent("""
+{
+      "amount": 0,
+      "currency": "EUR",
+      "saveCard": true
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Two things to know about a save:
+
+- **It always runs 3-D Secure, and asks for a challenge.** A saved card must be authenticated, so
+  VINR requests a challenge and claims no exemption. That applies even on a small payment that would otherwise
+  pass without one. Plan your conversion on that. See [How 3DS works](/docs/payments/3d-secure).
+- **The token comes back only to your server.** Once the payment has succeeded, read the
+  [session result](/api-reference/sessions#get-the-outcome-of-a-completed-session) or the
+  [intent](/api-reference/payment-intents#get-a-payment-intent) with your `X-Api-Key`:
+
+```json
+{
+  "token": {
+    "token": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93",
+    "panLast4": "1133",
+    "expiry": "2712",
+    "scheme": "VISA"
+  }
+}
+```
+
+Without the key, or with another account's, the read leaves `token` out. It is never shown to the
+browser. Store `token.token` against your customer record, as you would a token from the Payments
+API. If the payment succeeded but `token` is missing, the card wasn't saved. A payment never fails
+because its token couldn't be stored, so ask the customer to save it again.
+
+## Pay with a saved card at checkout
+
+A hosted checkout can pay with a card you saved earlier. Pass its token as `paymentToken` when you
+create the session:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/session \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{
+    "amount": 1250,
+    "currency": "EUR",
+    "paymentToken": { "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93" },
+    "successUrl": "https://shop.example.com/checkout/success"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/session', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": 1250,
+    "currency": "EUR",
+    "paymentToken": {
+      "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+    },
+    "successUrl": "https://shop.example.com/checkout/success"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/session",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 1250,
+        "currency": "EUR",
+        "paymentToken": {
+            "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93",
+        },
+        "successUrl": "https://shop.example.com/checkout/success",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/session');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 1250,
+    'currency' => 'EUR',
+    'paymentToken' => [
+      'value' => 'dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93'
+    ],
+    'successUrl' => 'https://shop.example.com/checkout/success'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/session"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 1250,
+      "currency": "EUR",
+      "paymentToken": {
+        "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+      },
+      "successUrl": "https://shop.example.com/checkout/success"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/session")
+{
+    Content = new StringContent("""
+{
+      "amount": 1250,
+      "currency": "EUR",
+      "paymentToken": {
+        "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+      },
+      "successUrl": "https://shop.example.com/checkout/success"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The page shows the card: its scheme, last four digits and expiry, as `savedCard` on the session.
+It asks only for the cardholder's name. There's no card number and no CVC, since the customer isn't
+re-entering a card. The token itself never reaches the browser. The payment runs through 3-D Secure
+like any card payment.
+
+A session opened with a saved card pays with that card alone. It shows no wallets and no Click to Pay,
+and refuses any other payment method. It doesn't let the customer switch to another card. If the issuer
+declines it, the customer can try again with the same card up to the session's attempt limit. To take
+a different card, create a new session without `paymentToken`. A token the account doesn't hold is
+refused with `400`, as is one combined with `saveCard: true`.
+
+Elements can't pay with a saved card yet. An intent created with `paymentToken` is refused with
+`400`.
+
+## Save a card with the Payments API
+
+<Callout type="info">
+Raw card data (`method.card`). You can't save a card from a `method.token` payment; a
+token is already saved.
+</Callout>
+
+Save the card in the same call that charges it. Set `processing.saveCard` to `true` on
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization):
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 1250, "currency": "EUR" },
+    "processing": { "capture": true, "saveCard": true },
+    "method": {
+      "card": { "pan": "4761739001011133", "expiry": "2712", "cvv2": "737" }
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 1250,
+      "currency": "EUR"
+    },
+    "processing": {
+      "capture": true,
+      "saveCard": true
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1250,
+            "currency": "EUR",
+        },
+        "processing": {
+            "capture": True,
+            "saveCard": True,
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1250,
+      'currency' => 'EUR'
+    ],
+    'processing' => [
+      'capture' => true,
+      'saveCard' => true
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1250,
+        "currency": "EUR"
+      },
+      "processing": {
+        "capture": true,
+        "saveCard": true
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1250,
+        "currency": "EUR"
+      },
+      "processing": {
+        "capture": true,
+        "saveCard": true
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The token comes back in the `token` object on the response:
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 1250, "currency": "EUR" },
+  "token": {
+    "token": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93",
+    "panLast4": "1133",
+    "expiry": "2712",
+    "scheme": "VISA"
+  }
+}
+```
+
+Store `token.token` against your customer record. It's the only value that lets you pay
+with this card again.
+
+### Save a card without charging it
+
+Send `amount.value: 0` with `processing.saveCard: true` and no other processing flags. This
+saves the card without moving any money. It's useful when you want to store a card on file
+before the customer has actually bought anything. This is the only case VINR allows a
+zero-amount authorization outside of [card verification](/docs/payments/scenarios/verify-a-card).
+
+## Charge a saved card from your server
+
+Send the stored token as `method.token.value` on `createAuthorization` or
+`refundTransaction`, anywhere VINR needs the card again. A token can't be used for
+[card verification](/docs/payments/scenarios/verify-a-card). That call only accepts raw card data
+or a network token.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 1250, "currency": "EUR" },
+    "method": {
+      "token": { "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93" }
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 1250,
+      "currency": "EUR"
+    },
+    "method": {
+      "token": {
+        "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+      }
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1250,
+            "currency": "EUR",
+        },
+        "method": {
+            "token": {
+                "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93",
+            },
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1250,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'token' => [
+        'value' => 'dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1250,
+        "currency": "EUR"
+      },
+      "method": {
+        "token": {
+          "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1250,
+        "currency": "EUR"
+      },
+      "method": {
+        "token": {
+          "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`cvv2` is optional on a token charge. Include it if you collected it from the customer for
+this purchase. Omitting it is fine for a card-on-file charge where the customer isn't
+present. The card schemes don't require a CVV on a stored-credential payment, because the
+card was verified when you saved it.
+
+## Delete a token
+
+Delete a saved card with [`deleteToken`](/api-reference/tokens#remove-a-stored-token) once you no longer need it.
+For example, the customer removed it or closed their account:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93/token \
+  -X DELETE \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93/token', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.delete(
+    "https://edge.vinr.com/payments/dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93/token",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93/token');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93/token"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://edge.vinr.com/payments/dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93/token");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+A deleted token can never be charged again; there's no way to undo the deletion.
+
+## Next steps
+
+<Cards>
+<Card title="Recurring payments" href="/docs/payments/scenarios/recurring">Run a subscription on your own billing schedule.</Card>
+<Card title="Merchant-initiated charges" href="/docs/payments/scenarios/merchant-initiated">Charge a saved card when the customer isn't present, by reference rather than by token value.</Card>
+<Card title="Verify a card" href="/docs/payments/scenarios/verify-a-card">Check a card is valid without saving or charging it.</Card>
+</Cards>
+

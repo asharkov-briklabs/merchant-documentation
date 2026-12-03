@@ -1,0 +1,199 @@
+---
+title: "Merchant-initiated charges"
+description: "Charge a saved card when the customer is not present."
+status: verified
+source: "https://docs.vinr.com/docs/payments/scenarios/merchant-initiated"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+<Callout type="info" title="Requires enablement">
+Merchant-initiated and unscheduled charges against a stored credential are switched on per merchant after a risk review. Contact your VINR account manager to enable it on your account.
+</Callout>
+
+**Available with the [Direct API](/docs/payments/direct-api).**
+
+Some charges happen without the customer taking any action — a cancellation penalty, a bill
+for services already delivered. VINR supports two industry-standard reasons for this kind of
+merchant-initiated charge. Both are billed by reference to a past transaction, not by
+token value or fresh card data.
+
+<Callout type="info">
+The `transactionRef` of a transaction previously made on the card you want to charge
+again.
+</Callout>
+
+## Charge a no-show or a delayed charge
+
+Call [`chargeAdditionalAmount`](/api-reference/additional-charges#charge-an-additional-amount-against-a-past-transaction) with the
+`transactionRef` of the earlier transaction and a `reason`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 5000, "currency": "EUR" },
+    "reason": "NoShow"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 5000,
+      "currency": "EUR"
+    },
+    "reason": "NoShow"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 5000,
+            "currency": "EUR",
+        },
+        "reason": "NoShow",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 5000,
+      'currency' => 'EUR'
+    ],
+    'reason' => 'NoShow'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 5000,
+        "currency": "EUR"
+      },
+      "reason": "NoShow"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 5000,
+        "currency": "EUR"
+      },
+      "reason": "NoShow"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "transactionRef": "0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 5000, "currency": "EUR" }
+}
+```
+
+No card data is sent — VINR replays the card behind the referenced transaction. The charge
+always captures immediately; there's no authorize-then-capture step for this call.
+
+### Choosing a `reason`
+
+| `reason`        | Use for                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoShow`        | Charging a cancellation penalty per your posted policy — a hotel or car rental customer who doesn't show up.                                      |
+| `DelayedCharge` | A supplemental charge after the original service has already been rendered and paid for — an extra night, a damage fee discovered after checkout. |
+
+Both are industry-practice merchant-initiated transaction types the schemes recognize
+specifically. Use the one that matches your policy rather than a regular authorization. Then
+the transaction is coded correctly for the issuer and for dispute handling.
+
+## Unscheduled charges, such as top-ups or usage
+
+For charges with no fixed schedule, set up a card-on-file agreement first:
+
+1. Create a [subscription](/docs/payments/scenarios/recurring) contract with `frequency: adhoc`. Its
+   first payment is customer-initiated and goes through 3DS.
+2. Charge on demand with
+   [`chargeSubsequentSubscription`](/api-reference/subscriptions#charge-a-subsequent-subscription-payment)
+   against the initial `transactionRef`. You send no card data.
+
+Don't use a plain saved token for this. `CardOnFile` marks a cardholder-initiated payment.
+`BrickMortar`, `Recurring` and `Other` are for testing and edge cases. See [Phone and mail
+orders](/docs/payments/direct-api/phone-and-mail-orders).
+
+## Next steps
+
+<Cards>
+<Card title="Verify a card" href="/docs/payments/scenarios/verify-a-card">Check a saved card is still valid before you rely on it for the next unscheduled charge.</Card>
+<Card title="Response codes" href="/docs/developers/response-codes">For what a non-`2xxx` `code` on this call means.</Card>
+</Cards>
+

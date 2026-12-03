@@ -1,0 +1,172 @@
+---
+title: "Visa and Mastercard codes"
+description: "Which Visa and Mastercard response codes produce which VINR code, and the advice codes that change the answer."
+status: verified
+source: "https://docs.vinr.com/docs/developers/response-codes/scheme-codes"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+VINR turns every Visa and Mastercard answer into one [VINR response code](/docs/developers/response-codes).
+You branch on one vocabulary, whichever scheme the card belongs to. This page is for reconciling. It lists
+which scheme answer produces which VINR code. Read the raw `schemeResponse.rc` and `schemeResponse.mac` on
+a response (or `schemeResponseCode` on a transaction record). Then use the tables to see why you got the
+code you did.
+
+In the tables, a code with a condition is only that VINR code when the condition holds. `—` means the
+scheme doesn't produce that VINR code. VINR's own outcomes (`2001`, `4xxx`, `6xxx`, most of `7xxx` and all
+of `8xxx`) have no scheme answer. They aren't listed.
+
+## How the scheme decides retryability
+
+**Visa** sorts every decline into a category. Category 1 means the issuer will never approve the
+transaction: don't retry. Categories 2 to 4 may be retried, up to 20 attempts in 30 days in total.
+Category 3 has at most 3 advised attempts (for example, expired card and security-code failures). VINR
+folds this into the soft and hard ranges, so you don't read the category yourself.
+
+**Mastercard** has no categories. The issuer's *merchant advice code* (MAC) says whether to retry. It
+can come with almost any response code. `MAC 03` always means a hard decline. That is why one
+Mastercard answer can map to a soft or a hard twin. With `MAC 03`, `13`, `51` and `54` become `5013`,
+`5051` and `5054`. `57` becomes the soft `3057` with `MAC 02`, and the hard `5057` without it.
+
+With either scheme, some online (card-not-present) declines say never to retry. Don't resubmit those
+with the same card number and expiry date.
+
+## 2xxx — Approved
+
+| VINR code | Visa                   | Mastercard |
+| --------- | ---------------------- | ---------- |
+| `2000`    | `00`, `11`, `80`, `85` | `00`, `85` |
+| `2008`    | —                      | `08`       |
+| `2010`    | `10`                   | `10`       |
+| `2087`    | —                      | `87`       |
+
+`85` is "no reason to decline": the answer to a card verification, or to a refund. Visa `80` answers a
+reversal of a declined original.
+
+## 3xxx — Soft decline
+
+| VINR code | Visa             | Mastercard                                         |
+| --------- | ---------------- | -------------------------------------------------- |
+| `3001`    | `01`, `02`, `5C` | `01`, `70`                                         |
+| `3003`    | `03`             | `03`                                               |
+| `3005`    | `05`             | `05` (without MAC 21)                              |
+| `3006`    | `06`             | —                                                  |
+| `3013`    | `13`             | `13` (without MAC 03)                              |
+| `3019`    | `19`             | `79` (MAC 02 or none), `82` (MAC 02 or none)       |
+| `3039`    | `39`, `52`, `53` | `76`, `77`, `78`                                   |
+| `3051`    | `51`             | `51` (without MAC 03)                              |
+| `3054`    | `54`             | `54` (without MAC 03)                              |
+| `3055`    | `55`             | `55`                                               |
+| `3057`    | —                | `57` (with MAC 02)                                 |
+| `3058`    | `58`             | `58`                                               |
+| `3059`    | `59`, `83`       | `83` (no MAC 01 or 03)                             |
+| `3061`    | `61`             | `61`                                               |
+| `3062`    | `62`             | `62`, `81`                                         |
+| `3063`    | `63`             | `63`                                               |
+| `3064`    | `64`             | —                                                  |
+| `3065`    | `65`             | `65` (ATM only)                                    |
+| `3070`    | `70`             | `65` (with PIN request DE 48 SE 22 SF 04 = 1)      |
+| `3075`    | `75`             | `75`                                               |
+| `3078`    | `78`             | `71`                                               |
+| `3079`    | —                | `79` (with MAC 01)                                 |
+| `3082`    | —                | `82` (with MAC 01)                                 |
+| `3086`    | `74`, `81`, `86` | `86`, `88`, `89`                                   |
+| `3091`    | `91`             | `91`                                               |
+| `3092`    | `92`             | `92`                                               |
+| `3093`    | `93`             | —                                                  |
+| `3096`    | `96`             | `96`                                               |
+| `3100`    | `1A`             | `65` (not ATM, no PIN request), `83` (with MAC 01) |
+| `3101`    | `N0`             | —                                                  |
+| `3102`    | `N3`             | —                                                  |
+| `3103`    | `N4`             | —                                                  |
+| `3104`    | `N7`             | —                                                  |
+| `3105`    | `N8`             | —                                                  |
+| `3106`    | `6P`, `82`       | —                                                  |
+| `3107`    | `9G`             | —                                                  |
+| `3108`    | `Z5`             | —                                                  |
+
+## 4xxx — Risk decline
+
+`4001` is VINR's own risk engine and comes from no scheme message.
+
+## 5xxx — Hard decline
+
+| VINR code | Visa | Mastercard                             |
+| --------- | ---- | -------------------------------------- |
+| `5004`    | `04` | `04`                                   |
+| `5007`    | `07` | —                                      |
+| `5012`    | `12` | `12`                                   |
+| `5013`    | —    | `13` (with MAC 03)                     |
+| `5014`    | `14` | `14`                                   |
+| `5015`    | `15` | `15`                                   |
+| `5041`    | `41` | `41`                                   |
+| `5043`    | `43` | `43`                                   |
+| `5046`    | `46` | `79` (with MAC 03), `82` (with MAC 03) |
+| `5051`    | —    | `51` (with MAC 03)                     |
+| `5054`    | —    | `54` (with MAC 03)                     |
+| `5057`    | `57` | `57` (without MAC 02)                  |
+| `5059`    | —    | `83` (with MAC 03)                     |
+| `5100`    | `R0` | —                                      |
+| `5101`    | `R1` | `05` (with MAC 21)                     |
+| `5103`    | `R3` | —                                      |
+
+## 7xxx — Processor / format error
+
+| VINR code | Visa                               | Mastercard |
+| --------- | ---------------------------------- | ---------- |
+| `7000`    | — (message rejected by the scheme) | `30`       |
+| `7002`    | `76`                               | —          |
+| `7003`    | `79`                               | —          |
+| `7004`    | —                                  | `84`       |
+| `7005`    | `94`                               | `94`       |
+| `7006`    | `Z3`                               | —          |
+
+## Mastercard 65 has three meanings
+
+The same Mastercard answer, `65`, maps to three VINR codes by context:
+
+| Context                                                                                                                                       | VINR code |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| At an ATM: a withdrawal count limit                                                                                                           | `3065`    |
+| A card-present transaction with the single-tap PIN-request indicator set (DE 48 SE 22 SF 04 = 1): the cardholder enters a PIN on the same tap | `3070`    |
+| Otherwise: stronger authentication is needed — 3DS online, or insert the card at a terminal                                                   | `3100`    |
+
+## Merchant advice codes
+
+Mastercard's merchant advice code (DE 48 SE 84) arrives in `schemeResponse.mac`, sent by the issuer or by
+Mastercard's Authorization Optimizer. It is optional, so most declines carry none.
+
+| MAC          | Meaning                                                                                                                | What to do                                                                                                                     | VINR code it produces                                                                                 |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `01`         | New account information available                                                                                      | Get the updated card details from the customer before retrying. With `83`, also check the card data and authenticate with 3DS. | `79` gives `3079`, `82` gives `3082`, `83` gives `3100`                                               |
+| `02`         | Cannot approve at this time, try again later                                                                           | Temporary: wait 24 hours.                                                                                                      | `57` gives `3057`, `79` and `82` give `3019`                                                          |
+| `03`         | Do not try again                                                                                                       | Permanent: never resubmit. Take it out of automated retries and ask for another payment method.                                | `13` gives `5013`, `51` gives `5051`, `54` gives `5054`, `79` and `82` give `5046`, `83` gives `5059` |
+| `04`         | Token requirements not fulfilled for this token type                                                                   | —                                                                                                                              | None; kept in `mac`                                                                                   |
+| `05`         | Negotiated value not approved                                                                                          | —                                                                                                                              | None; kept in `mac`                                                                                   |
+| `21`         | Payment cancellation                                                                                                   | The cardholder cancelled the payment agreement. Don't resubmit; contact the customer.                                          | `05` gives `5101`                                                                                     |
+| `22`         | Merchant does not qualify for product code                                                                             | —                                                                                                                              | None; kept in `mac`                                                                                   |
+| `24` to `30` | Retry after 1 hour (`24`), 24 hours (`25`), 2 days (`26`), 4 days (`27`), 6 days (`28`), 8 days (`29`), 10 days (`30`) | On a recurring or merchant-initiated insufficient-funds decline, retry inside the window.                                      | None; kept in `mac`                                                                                   |
+| `40`         | Consumer non-reloadable prepaid card                                                                                   | For recurring payments, ask the customer for a replacement payment method.                                                     | An approved request to save the card gives `2057`                                                     |
+| `41`         | Consumer single-use virtual card number                                                                                | As `40`.                                                                                                                       | An approved request to save the card gives `2057`                                                     |
+| `42`         | Sanctions score exceeds threshold                                                                                      | Mastercard refused the transaction on a sanctions match.                                                                       | None; kept in `mac`                                                                                   |
+| `43`         | Consumer multi-use virtual card number                                                                                 | Informational: an issuer-recognised virtual card.                                                                              | None; kept in `mac`                                                                                   |
+
+## Codes VINR does not map
+
+A response code from the scheme that VINR does not recognise becomes `7000`. VINR keeps the raw value as
+the reject code `RC<value>`. A code VINR knows but does not map becomes `7010`:
+
+- Visa: `21`, `25`, `28`, `B1`, `P5`, `P6`, `Q1`, `R2` and `Z6`.
+- Mastercard: `06`, `17`, `25` to `29`, `32`, `34`, `40`, `68` and `80`.
+
+Neither is a card decision. `7010` leaves the outcome undecided; see
+[7xxx — Processor / format error](/docs/developers/response-codes#7xxx--processor--format-error).
+
+## Next steps
+
+<Cards>
+<Card title="Response codes" href="/docs/developers/response-codes">what each VINR code means and what to do about it.</Card>
+<Card title="Declines and retries" href="/docs/payments/operations/declines">retry timing and what to tell the customer.</Card>
+</Cards>

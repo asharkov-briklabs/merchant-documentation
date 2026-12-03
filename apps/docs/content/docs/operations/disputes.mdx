@@ -1,176 +1,91 @@
 ---
-title: Disputes & chargebacks
-description: Dispute flow, defense requirements, reason codes, and the Disputes API.
+title: Disputes and chargebacks
+description: What happens when a cardholder disputes a payment — the states a transaction moves through, how you are told, what to send, deadlines by scheme, and how to prevent disputes.
+status: confirmed
+questions: ["Q-AFTER-03"]
+lastUpdated: "2026-10-23"
 priority: "P1"
-lastUpdated: "2026-05-31"
+pageType: guide
 ---
 
-A dispute (chargeback) is initiated by a cardholder through their issuing bank. When opened, VINR debits the disputed amount from your balance, notifies you, and gives you a window to submit evidence. This page explains the dispute lifecycle, how to respond, and how to use the Disputes API.
+A **dispute** (chargeback) is the cardholder's bank reversing a payment on the cardholder's behalf.
+The cardholder may not recognise the charge, may not have received the goods, or may claim fraud.
+The money is taken back from your settlement while the case is open. A dispute fee applies, as set
+out in your contract.
 
-## Dispute lifecycle
+## The lifecycle on your transactions
 
-```
-Opened → Evidence due → Under review → Won / Lost
-                                     ↘ Accepted (no contest)
-```
+Disputes show on the transaction itself. In the [Transactions API](/api-reference/transactions) and
+the VINR Dashboard a disputed payment moves through these states:
 
-| Stage | What happens | Time limit |
+| State | Meaning | What to do |
 |---|---|---|
-| **Opened** | Issuer files dispute; funds debited; `dispute.opened` webhook fired. | — |
-| **Evidence due** | You upload evidence to contest the dispute. | Varies by network (7–20 days) |
-| **Under review** | Issuer reviews evidence; no further action from you. | 30–75 days |
-| **Won** | Funds returned to your balance; `dispute.won` webhook fired. | — |
-| **Lost** | Decision final; `dispute.lost` webhook fired. | — |
-| **Accepted** | You accepted the chargeback; `dispute.accepted` webhook fired. | — |
+| `DISPUTED` | The issuer has raised a dispute (or a retrieval request). The disputed amount is debited from your next settlement. | Decide quickly: accept, or gather evidence and respond before the deadline. |
+| `REPRESENTED` | You responded and VINR submitted your evidence (a second presentment); the scheme is deciding. | Wait; nothing further is needed unless the issuer escalates. |
+| `CHARGEBACK` | The dispute was upheld; the funds are reversed to the cardholder, in full or in part. | The case is closed. Note the reason to prevent the next one. |
+| Back to `SETTLED` | The dispute was won; the funds return in a later settlement. | Nothing. |
 
-<Callout type="warn">
-Missing the evidence deadline forfeits the dispute automatically. Subscribe to `dispute.opened` and `dispute.evidence_due` webhooks, and set up Dashboard notifications so nothing slips through.
-</Callout>
+Each state change is visible as a transaction event with its timestamp.
 
-## Dispute reason codes
+## How you are told, and how you respond
 
-Reason codes identify the cardholder's claim. Defense requirements differ by code.
+Today, VINR notifies you of a new dispute by **email to the technical and finance contacts on your
+account**. The email gives the transaction reference, the amount, the scheme reason code and the
+deadline. You respond through **VINR support**: reply with your decision (accept, or defend) and attach the
+evidence listed below. Support submits it to the scheme on your behalf.
 
-| Code | Claim | Key evidence |
-|---|---|---|
-| `consumer_dispute.not_as_described` | Product/service differs from description | Clear product description, photos, delivery confirmation |
-| `consumer_dispute.not_received` | Goods/services not received | Proof of delivery, tracking, customer communication |
-| `consumer_dispute.cancelled` | Subscription cancelled but charged | Cancellation policy, confirmation email, timestamp |
-| `consumer_dispute.duplicate` | Charged more than once | Transaction log showing single charge, refund if applicable |
-| `fraud.card_not_present` | Cardholder claims they didn't authorize | 3DS authentication result, AVS match, device fingerprint |
-| `fraud.card_present` | Cardholder disputes in-person charge | EMV chip data, signed receipt, terminal log |
-| `credit_not_processed` | Refund promised but not received | Refund record or proof refund was processed |
+The Dashboard lists your disputes under **Risk → Disputes**. Filter them by **Open**,
+**Represented**, **Won** and **Lost**, or search by amount and status. There is no disputes API.
 
-Full code reference is available in the [API reference](/api-reference).
+## Deadlines
 
-## Responding to a dispute
+The time you have to respond is **shorter than the card scheme's own window**. VINR needs time to
+submit your evidence. Your deadline is the scheme's window minus a processing buffer, counted from
+the date of VINR's notification. The exact deadline is stated in each dispute notification.
 
-<Steps>
+A response after the deadline is not submitted, and the dispute is lost by default.
 
-### Review the claim
+## What evidence to send
 
-In **Dashboard → Operations → Disputes**, open the dispute. Read the cardholder's statement and reason code carefully — the evidence you submit must directly address their specific claim.
+Send what proves the specific reason code wrong. The most useful items, by reason:
 
-### Gather evidence
+- **Fraud / not recognised** — the 3DS authentication result (`threeDSServerTransID`, ECI). It
+  shifts liability for authenticated payments. Also AVS and CVV match results, IP address and device
+  data, and the customer's order history on your site.
+- **Goods not received** — proof of delivery with signature or tracking to the billing address;
+  for digital goods, download or access logs.
+- **Not as described / defective** — the product description shown at purchase and your
+  correspondence with the customer. Also your return policy, and whether the customer used it.
+- **Duplicate processing** — the two `transactionRef` values and proof they are distinct orders, or
+  proof one was already refunded.
+- **Cancelled recurring** — the cancellation policy shown at sign-up, and the date of the customer's
+  cancellation request versus the charge date.
+- **Refund not processed** — the refund transaction reference and its settlement date.
 
-Collect what you need based on the reason code table above. The `evidence` object accepts structured fields (preferred) and/or file attachments.
+Always include the `transactionRef`, the date, the amount and the last four digits, and keep the
+file small and legible.
 
-### Submit
+## Prevent disputes
 
-You have one submission window. Make it complete — you cannot add evidence after submission.
+- Use a recognisable **statement descriptor** (`purchaseDetails.identifier`) so customers recognise
+  the charge.
+- Authenticate with **3-D Secure** — an authenticated payment shifts fraud liability to the issuer.
+  See [How 3DS works](/docs/payments/3d-secure).
+- **Refund promptly** when a customer asks; a refund costs less than a dispute and its fee.
+- Ship to the billing address or collect a verified shipping address; keep delivery proof.
+- Make your cancellation and return policy visible at checkout and keep a record that it was shown.
+- Watch your dispute ratio. The card schemes' monitoring programmes start at around 0.9 % of
+  transactions. They bring fines and, eventually, loss of acceptance. A rising ratio may also bring a
+  [reserve](/docs/operations/reserves-and-holds).
 
-```typescript
-import { Vinr } from '@vinr/sdk';
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
+## Fees and money movement
 
-await vinr.disputes.update('dis_...', {
-  evidence: {
-    customerName: 'Maria Santos',
-    customerEmailAddress: 'maria@example.com',
-    productDescription: 'Annual SaaS subscription — confirmed in onboarding email',
-    accessActivityLog: 'Customer logged in 47 times between purchase and dispute date',
-    refundPolicy: 'No refunds after 14-day trial per Terms of Service section 8',
-    // Attach files as base64 or upload separately via vinr.files.create()
-    receiptUrl: 'https://cdn.example.com/receipts/inv_2026_04.pdf',
-  },
-  submit: true,   // false to save as draft, true to submit immediately
-});
-```
+The disputed amount is debited from your next settlement when the dispute is raised and credited
+back if you win. The dispute fee is per your contract and is charged whether you win or lose. Both
+appear as separate lines on the [Settlement and Chargebacks reports](/docs/operations/reports).
 
-### Accept (optional)
+## Related
 
-If a dispute is clearly valid (e.g. a genuine duplicate charge), accept it immediately rather than contesting. This keeps your dispute rate clean — a contested loss counts the same as an accepted dispute.
-
-```typescript
-await vinr.disputes.accept('dis_...');
-```
-
-</Steps>
-
-## Uploading evidence files
-
-Large evidence (PDFs, screenshots) should be uploaded as files first, then referenced in the evidence object:
-
-```typescript
-import { readFileSync } from 'fs';
-
-const file = await vinr.files.create({
-  purpose: 'dispute_evidence',
-  file: {
-    data: readFileSync('tracking-screenshot.png'),
-    name: 'tracking-screenshot.png',
-    type: 'image/png',
-  },
-});
-
-await vinr.disputes.update('dis_...', {
-  evidence: { shippingDocumentation: file.id },
-  submit: true,
-});
-```
-
-## Dispute webhooks
-
-Subscribe to these events to drive automated workflows:
-
-| Event | When |
-|---|---|
-| `dispute.opened` | Dispute created; funds debited. Act immediately. |
-| `dispute.evidence_due` | 48-hour reminder before the evidence deadline. |
-| `dispute.updated` | Status changed (e.g. issuer requests more information). |
-| `dispute.won` | Funds returned; dispute closed in your favor. |
-| `dispute.lost` | Dispute closed against you; funds not returned. |
-| `dispute.accepted` | You accepted the dispute; resolved. |
-
-```typescript
-// Webhook handler
-const event = vinr.webhooks.verify(payload, signature);
-
-if (event.type === 'dispute.opened') {
-  const dis = event.data;
-  await alertOpsTeam({
-    id: dis.id,
-    amount: dis.amount,
-    currency: dis.currency,
-    reason: dis.reason,
-    evidenceDueBy: dis.evidenceDueBy,   // ISO 8601
-  });
-}
-```
-
-## Preventing disputes
-
-Most disputes are preventable. High-impact interventions:
-
-- **3D Secure** — Shifts liability to the issuer for `fraud.*` reason codes. Enable on high-value or high-risk transactions.
-- **Clear billing descriptors** — Cardholder confusion ("I don't recognize this charge") drives `consumer_dispute.*` disputes. Use a recognizable name.
-- **Prompt refunds** — Process refunds within 5 business days to head off `credit_not_processed` disputes.
-- **Cancel subscriptions instantly** — A customer who cancelled but was charged 30 days later is almost certain to dispute. Honor cancellations immediately.
-- **Send receipts** — A receipt email gives you evidence *and* reduces post-purchase doubt.
-
-<Callout type="info">
-Card networks monitor your dispute rate. Visa and Mastercard have early-warning programs that trigger at 0.65%; exceeding 1% for two consecutive months places your account in a monitoring program with fees and potential suspension risk.
-</Callout>
-
-## Chargeback Uploader (bulk)
-
-For platforms or high-volume merchants, upload evidence files in bulk using the Chargeback Uploader. Prepare a ZIP archive following the [upload format spec](/api-reference#chargeback-uploader), then:
-
-```typescript
-await vinr.disputes.bulkUpload({
-  file: readFileSync('evidence-bundle.zip'),
-  // Evidence is matched to disputes by payment ID from the manifest file inside the ZIP
-});
-```
-
-## Test a dispute scenario
-
-Use test card `4000000000000259` (any future expiry, any CVC) to trigger an automatic dispute in test mode. The dispute is created approximately 7 seconds after the charge is captured, giving you a sandbox to test your webhook handler and evidence submission flow end-to-end.
-
-## Next steps
-
-<Cards>
-  <Card title="Risk & fraud" href="/docs/operations/risk-management" description="Prevent disputes upstream with rules and 3DS challenges." />
-  <Card title="3D Secure" href="/docs/payments/3d-secure" description="Shift liability and reduce fraud chargebacks." />
-  <Card title="Webhooks" href="/docs/integration/webhooks" description="Wire up dispute.opened and evidence_due alerts." />
-</Cards>
+- [Fraud and risk](/docs/operations/risk/fraud)
+- [Refunds](/docs/payments/operations/refunds)
+- [Transaction states](/api-reference/transactions#transaction-states)

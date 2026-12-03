@@ -1,0 +1,46 @@
+---
+title: Online tips
+description: Let customers add a tip on the hosted checkout page — preset percentages, fixed amounts or a custom tip — and see how tips are recorded and reported.
+status: confirmed
+questions: ["Q-PAY-ADV-06"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+A **tip prompt** on hosted checkout asks the customer, before they pay, whether to add a tip to the
+order: delivery, takeaway, services booked online. Tips on terminals are described under
+[Tips](/docs/payments/in-person/cloud-pos/tips).
+
+## The prompt
+
+The prompt is configured on your checkout configuration, the same place as branding and the other
+page toggles — ask your account manager to turn it on. It offers:
+
+- **Preset percentages** of the order (for example 5 %, 10 %, 15 %) with the resulting amounts shown.
+- **Fixed amounts** instead of percentages, for low-value orders.
+- **A custom tip** the customer types, within a maximum you set.
+- **No tip** as an explicit choice; the prompt never pre-selects a tip.
+
+When the customer picks one, the tip is added as its own line item and the session total is
+recomputed server-side. The customer sees the purchase, the tip and the total before paying.
+
+VINR engineering is confirming the exact configuration fields and whether the prompt can be set per
+session on `POST /checkout/session`, and whether it is available in Elements; this page will carry
+the fields once confirmed.
+
+## How tips are recorded
+
+A tip is part of the transaction amount and settles with it. The session result and the transaction's
+purchase data carry the tip as a separate amount, so the [Transactions report](/docs/operations/reports)
+can total tips per day or per campaign for staff distribution. Fees are calculated on the full
+amount including the tip.
+
+## Refunds
+
+A full refund returns the tip with the purchase. To refund the purchase and keep the tip, or the
+reverse, issue a partial refund for the right amount — see [Refunds](/docs/payments/operations/refunds).
+
+## Related
+
+- [Accept donations](/docs/payments/donations)
+- [Customize hosted checkout](/docs/payments/checkout/customize)

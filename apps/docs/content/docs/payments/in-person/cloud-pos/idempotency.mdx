@@ -1,0 +1,183 @@
+---
+title: "Idempotency and retries"
+description: "Retry a POS transaction request safely without charging twice."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/idempotency"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+`requestId` is your idempotency key, and it's the one you own. It's unique to your account, so you
+never collide with another integration sharing the same terminal fleet.
+
+| You send                                  | You get                                                              |
+| ----------------------------------------- | -------------------------------------------------------------------- |
+| A new `requestId`                         | A new transaction.                                                   |
+| The same `requestId`, the same payload    | The existing row, in whatever state it's actually in — a safe retry. |
+| The same `requestId`, a different payload | Refused as `IDEMPOTENCY_MISMATCH` (`409`).                           |
+
+## What "same payload" means, exactly
+
+The comparison covers `operation`, `amountMinor`, `tipMinor`, `currency`, `parentOrderCode`,
+`chargingSessionId`, and the terminal your addressing (`terminalId` or `serialNumber`) resolves to.
+Every other field, such as `waitSeconds` and `callbackUrl`, can differ between a request and its retry
+without triggering a mismatch. These fields only change how you're told the answer, not what the
+terminal is asked to do.
+
+A repeat of a still-open request re-attaches to it and waits for the same answer. A repeat of a
+settled one returns the answer immediately, `waitSeconds` and all. This is what makes retrying
+after a network failure safe. Send the exact request again, with the same `requestId`. You
+either get the transaction you already started or a clean `IDEMPOTENCY_MISMATCH`. The mismatch tells you
+something about the request itself changed. You never get a second charge.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "order-40218-sale-1",
+        "operation": "SALE",
+        "amountMinor": 2450,
+        "currency": "EUR",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'order-40218-sale-1',
+    'operation' => 'SALE',
+    'amountMinor' => 2450,
+    'currency' => 'EUR'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Retrying this exact body is always safe. That holds after a timeout, a dropped connection, or a `TERMINAL_BUSY` you want to
+wait out. Changing `amountMinor` while reusing `order-40218-sale-1` is not a retry;
+it's refused.
+
+<Callout type="warn">
+The response carries both, and they answer different questions. `requestId` is your own key,
+echoed back unchanged. `id` is VINR's identifier for the row, generated on the other side. Pass
+`id` to `GET /pos-transactions/{id}`, never `requestId`.
+</Callout>
+
+## Next steps
+
+<Cards>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">The full refusal table, including `IDEMPOTENCY_MISMATCH`.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Get the result" href="/docs/payments/in-person/cloud-pos/results">What a retried request returns in each of the three delivery modes.</Card>
+</Cards>
+

@@ -1,0 +1,13 @@
+{
+  "title": "Payment links",
+  "pages": [
+    "index",
+    "create",
+    "share",
+    "track",
+    "customize-checkout",
+    "shipping",
+    "promotions",
+    "after-payment"
+  ]
+}

@@ -1,0 +1,94 @@
+---
+title: "Errors"
+description: "Validation failures and error responses from the Payments and Checkout APIs."
+status: verified
+source: "https://docs.vinr.com/docs/developers/errors"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+The Payments API and the Checkout API report errors differently. Know which one you're
+calling before you write error-handling code against it.
+
+## Payments API
+
+A **processed** transaction — approved or declined by the issuer — always comes back as
+HTTP 200 with a numeric `code`. See [Response codes](/docs/developers/response-codes) for what
+those mean; this page is about requests VINR never got as far as attempting.
+
+**`400` — the request itself was invalid.** A required field was missing, or a value failed
+validation. The body is one of two shapes depending on how many fields failed:
+
+```json
+{ "reason": "Amount is mandatory" }
+```
+
+```json
+{ "reasons": ["Amount is mandatory", "Card number is mandatory"] }
+```
+
+**`401` — the `X-Api-Key` header was missing or wasn't recognized.** The body is empty.
+
+**Any other HTTP status** — malformed JSON, an invalid enum value, or an unhandled server
+error — carries a generic body instead:
+
+```json
+{
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "invalidValue": "not-a-currency",
+  "path": "amount.currency"
+}
+```
+
+`invalidValue` and `path` are only present when VINR knows what failed to parse and where.
+
+## Checkout API
+
+Every `/checkout/*` call uses a real HTTP status, and every error response has the same
+shape:
+
+```json
+{ "error": { "code": "PAYMENT_FAILED", "message": "Payment failed", "details": {} } }
+```
+
+`error.code` is what determines the HTTP status — always the same status for the same code:
+
+| HTTP status | `error.code`                                                              |
+| ----------- | ------------------------------------------------------------------------- |
+| `400`       | `BAD_REQUEST`, `PAYMENT_CLOSED`, `INVALID_PROMO_CODE`, `ENCRYPTION_ERROR` |
+| `404`       | `NOT_FOUND`                                                               |
+| `406`       | `PAYMENT_FAILED`                                                          |
+| `500`       | `INTERNAL_ERROR`, `TOKEN_DECRYPTION_FAILED`, `APPLE_PAY_DECRYPTION_ERROR` |
+| `503`       | `CONFIGURATION_ERROR`, `CERTIFICATE_ERROR`                                |
+
+`error.details` carries extra context and depends on `code` — often just the `sessionId`,
+sometimes empty. A request refused for one of its fields names it: `{ "field": "paymentToken" }`, or
+`{ "missing": ["billingDetails.address"] }` for what is absent.
+
+`PAYMENT_CLOSED` means the session or intent ended or expired before the payment attempt could
+start; nothing was attempted and no attempt is counted — create a new session. `INVALID_PROMO_CODE`
+is a promo code the session refuses, including one that would bring the total to zero.
+
+`404` on [`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session) also covers the
+in-between case: you get `400 BAD_REQUEST` if the session hasn't reached `completed` yet,
+not a `404`.
+
+## Transactions and In-person APIs: `403`
+
+A `403` means your key authenticated, but its role doesn't cover the operation. The Transactions and
+In-person APIs return it with a plain-text message as the body, not JSON. Each operation in their API
+reference names the role it needs. See [Choose a role](/docs/developers/api-keys#choose-a-role).
+
+## The `Brik-Trace-Id` header
+
+Every response — Payments API or Checkout API, success or error — carries a `Brik-Trace-Id`
+header. Include it whenever you contact [VINR support](https://support.vinr.com) about a specific
+request; it's the fastest way for support to find exactly what happened on VINR's side.
+
+## Next steps
+
+- [Idempotency](/docs/developers/idempotency) for how to recover from a request that may not
+  have reached VINR at all.
+- [Go-live checklist](/docs/get-started/go-live/checklist) — what to check before you switch to your live
+  key.

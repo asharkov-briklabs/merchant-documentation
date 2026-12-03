@@ -1,0 +1,121 @@
+---
+title: "SDKs and libraries"
+description: "What VINR publishes for developers: the Elements package for the browser, and plain-HTTP samples for servers in six languages."
+pageType: guide
+status: verified
+lastUpdated: "2026-11-29"
+priority: "P0"
+---
+
+VINR publishes one client package. Server integrations call the REST APIs directly.
+
+## In the browser: Elements
+
+`@vinr/elements` mounts VINR's card fields in your page and encrypts the card before it leaves the browser.
+
+```bash
+npm install @vinr/elements
+```
+
+<Cards>
+<Card title="Elements JS SDK reference" href="/docs/developers/sdks/elements">The constructor, elements, methods, events and React bindings.</Card>
+<Card title="Elements quickstart" href="/docs/get-started/quickstarts/elements">A first payment with Elements.</Card>
+</Cards>
+
+## On your server: plain HTTP
+
+There are no VINR server libraries. Every API is a JSON REST API you call with your language's HTTP client and an `X-Api-Key` header. The [API reference](/api-reference) shows each request in cURL, Node.js, Python, PHP, Java and .NET, and you can switch language at the top of the code panel.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/transactions?size=5 \
+  -H "X-Api-Key: api_…"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/transactions?size=5', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/transactions?size=5",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/transactions?size=5');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions?size=5"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/transactions?size=5");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+## Generate your own client
+
+The four APIs are described by OpenAPI 3.1 documents, published with the docs. You can import them into your tooling or generate a client from them. VINR does not support generated clients.
+
+<Cards>
+<Card title="Developer tools" href="/docs/developers/tools">The OpenAPI documents and the Postman collection.</Card>
+<Card title="API reference" href="/api-reference">Every endpoint with samples in six languages.</Card>
+</Cards>
+
+## In a mobile app
+
+There is no native iOS or Android SDK. See [Mobile apps](/docs/payments/mobile-apps) for the supported approach.
+
+## Related
+
+- [API keys](/docs/developers/api-keys)
+- [Versioning](/docs/developers/versioning)

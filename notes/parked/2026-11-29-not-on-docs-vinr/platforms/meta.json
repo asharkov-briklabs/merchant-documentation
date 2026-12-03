@@ -1,0 +1,12 @@
+{
+  "title": "Platforms",
+  "pages": [
+    "platform-models",
+    "onboarding",
+    "verification",
+    "split-payments",
+    "fund-management",
+    "payouts",
+    "platform-controls"
+  ]
+}

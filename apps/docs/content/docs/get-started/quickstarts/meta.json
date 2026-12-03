@@ -1,0 +1,9 @@
+{
+  "title": "Quickstarts",
+  "pages": [
+    "checkout",
+    "elements",
+    "direct-api",
+    "cloud-pos"
+  ]
+}

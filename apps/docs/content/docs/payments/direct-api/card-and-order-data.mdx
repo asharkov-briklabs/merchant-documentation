@@ -1,0 +1,112 @@
+---
+title: "Send card and order data"
+description: "Cardholder identity, addresses, purchase details and the merchant category code override on a Payments API authorization."
+status: verified
+source: "https://docs.vinr.com/docs/payments/direct-api/card-and-order-data"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+<Callout type="info" title="Requires enablement">
+Overriding the merchant category code with `mcc` is switched on per merchant after a risk and commercial review. So is processing under more than one MCC. Contact your VINR account manager.
+</Callout>
+
+This page covers the request fields beyond `amount` and `method` on
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization). They describe:
+
+- who's paying
+- where they're billed and shipped
+- what they're buying
+- when the transaction happened
+
+Browser data for 3-D Secure goes in `authentication.browserData`. See [SCA
+exemptions](/docs/payments/3d-secure/exemptions) for its fields. The Payments API accepts an
+`Idempotency-Key` header, but the header doesn't deduplicate requests. See
+[Idempotency](/api-reference/idempotency).
+
+## Cardholder
+
+`method.card` carries the PAN, `expiry` (`YYMM`) and `cvv2` — see [Cards](/docs/payments/payment-methods/cards)
+for how this differs from Elements and hosted checkout. `cardholder` is a separate, optional
+object for identity fields the scheme can check independently of the card number:
+
+- **cardholder.cardholderName** `string` — Name on the card. On a verification, VINR splits it on spaces and runs it through the
+  issuer's name check. The result is on `details.aniResultCode`. See [Read the
+  response](/docs/payments/direct-api/response). On an authorization it is the 3-D
+  Secure cardholder name.
+- **cardholder.firstName** `string` — The first name the issuer's name check compares, at most 35 characters and not blank. Needs
+  `lastName`.
+- **cardholder.lastName** `string` — The last name the issuer's name check compares, at most 35 characters and not blank.
+  It is sent whole, however many words it has. With it, the name goes to the issuer in these
+  parts, and `cardholderName` is not split. So send the parts when a name does not divide at its spaces.
+  On an authorization, `firstName` and `lastName` joined (at most 45 characters) are the 3-D
+  Secure cardholder name.
+- **cardholder.email** `string` — Cardholder email address.
+- **cardholder.phone** `string` — Cardholder phone number. Not validated server-side — send it in a consistent format of your
+  own choosing.
+
+## Billing and shipping addresses
+
+- **billingAddress** `object` — `country` (ISO 3166-1 alpha-2) is the only field the API requires when you send an address
+  at all. When `country` is `US` or `CA`, `state` must be a valid US state or Canadian province code.
+  Used for address verification (`details.avsResultCode` on the response) and passed to
+  3DS as the billing address.
+- **shippingAddress** `object` — Same shape as `billingAddress`. If you omit it, VINR tells the issuer the shipping address
+  matches billing. It sends no shipping fields of its own and does not copy your billing
+  address values across. Send `shippingAddress` explicitly whenever it's known and different.
+  This gives a more accurate 3DS risk assessment on a card-not-present sale.
+
+## Purchase details
+
+- **purchaseDetails.identifier** `string` — Up to 25 alphanumeric characters, shown to the cardholder at their issuing bank.
+  It works like a statement descriptor. A recognizable reference to your business or the order works best.
+- **purchaseDetails.description** `string` — Free-text order description. Internal only — never shown to the cardholder.
+- **purchaseDetails.goodsType** `string` — `digital` or `physical`. Flags the e-commerce goods indicator the scheme uses for its own
+  reporting and risk models.
+- **purchaseDetails.digitalCurrency** `string` — Set only when the purchase itself is of a digital currency asset. The values are `cbdc`
+  (central bank digital currency), `stablecoin`, `nativeToken` (a blockchain's native
+  coin), or `cryptocurrency` for anything else. This flags the transaction's special
+  condition to the scheme; it doesn't convert or price anything. Omit it for an ordinary
+  purchase paid for with a card, even if the goods are digital. Use
+  `goodsType: digital` for those instead.
+
+On the Payments API, `purchaseDetails.identifier` is your per-payment statement reference. Hosted checkout,
+Elements and payment links have no descriptor field: `statementDescriptor` was removed in
+November 2026. A session or intent `description` isn't printed on the statement either.
+
+## Basket
+
+- **basket** `array` — What the payment sells, one line per product: `sku`, `name`, `quantity` and `unitPrice`.
+  `unitPrice` is per unit, in minor units of the payment's currency. Loyalty campaigns can reward
+  the products in it, including campaigns a brand pays for. So use the same `sku` for a product
+  every time you sell it. The bounds: at most 100 lines; `sku` 1–64 characters of `A–Z`, `a–z`, `0–9`, `.`, `_` and `-`; `name` 1–255 characters; `quantity` 1–9999; `unitPrice` at least `0`. A basket that breaks one is refused with `400`, never
+  trimmed. The lines may add up to more than `amount`, since a promo code lowers the charge and
+  not the list prices.
+
+## Override the merchant category code
+
+Send `mcc` (4 digits) on the request to submit a different merchant category code than your
+account's default for this one transaction. Use this only when both are true:
+
+- Your business genuinely operates under more than one category, for example a hotel that also
+  runs a restaurant.
+- You know which category applies to this order.
+
+An incorrect MCC can affect scheme fees. It can also change how the charge is categorized on the
+cardholder's statement.
+
+## Backdate the transaction
+
+`processing.datetime` (ISO-8601, e.g. `2024-10-01T11:57:37`) submits a specific local date/time
+to the scheme instead of the moment VINR received the request. When you omit it, VINR uses the
+current UTC time. Set it only for a transaction that genuinely happened earlier, when the scheme
+record needs to reflect that.
+
+## Next steps
+
+<Cards>
+<Card title="Phone and mail orders" href="/docs/payments/direct-api/phone-and-mail-orders">MOTO and other interaction types.</Card>
+<Card title="How 3DS works" href="/docs/payments/3d-secure">How billingAddress and shippingAddress feed authentication.</Card>
+<Card title="Read the response" href="/docs/payments/direct-api/response">AVS, CVV and account-name verification results.</Card>
+</Cards>

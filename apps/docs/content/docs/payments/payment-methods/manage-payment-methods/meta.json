@@ -1,9 +1,0 @@
-{
-  "title": "Manage payment methods",
-  "pages": [
-    "save",
-    "update",
-    "automatic-card-updates",
-    "faster-checkout"
-  ]
-}

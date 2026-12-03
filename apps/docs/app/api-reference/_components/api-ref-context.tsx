@@ -17,13 +17,15 @@ import {
  * same way docs.stripe.com/api?lang=… does. `id` doubles as the key into an
  * <ApiExample>'s `request` map and as the `?lang=` query value.
  */
+// VINR ships no server SDKs: every sample is plain HTTP in the five languages
+// product asked for (Q-CORE-17), plus cURL.
 export const API_LANGUAGES = [
   { id: "curl", label: "cURL" },
-  { id: "node", label: "Node" },
+  { id: "node", label: "Node.js" },
   { id: "python", label: "Python" },
-  { id: "ruby", label: "Ruby" },
-  { id: "go", label: "Go" },
   { id: "php", label: "PHP" },
+  { id: "java", label: "Java" },
+  { id: "dotnet", label: ".NET" },
 ] as const;
 
 export type LangId = (typeof API_LANGUAGES)[number]["id"];

@@ -3,21 +3,10 @@
   "title": "VINR Docs",
   "pages": [
     "index",
-    "---Start here---",
-    "getting-started",
-    "guides",
-    "---Products---",
+    "get-started",
     "payments",
-    "billing",
-    "engagement",
-    "---Build---",
-    "integration",
-    "---Operate---",
     "operations",
-    "compliance",
-    "---Reference---",
-    "api-reference",
-    "troubleshooting",
-    "changelog"
+    "developers",
+    "support"
   ]
 }

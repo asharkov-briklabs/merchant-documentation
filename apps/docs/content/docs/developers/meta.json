@@ -1,0 +1,28 @@
+{
+  "title": "Developer resources",
+  "pages": [
+    "---Essentials---",
+    "api-keys",
+    "environments",
+    "testing",
+    "sdks",
+    "---Handle results---",
+    "response-codes",
+    "errors",
+    "idempotency",
+    "callbacks",
+    "troubleshooting",
+    "---Make requests---",
+    "pagination",
+    "rate-limits",
+    "request-ids",
+    "---Versioning---",
+    "versioning",
+    "changelog",
+    "---Tools---",
+    "documentation-tools",
+    "tools",
+    "---Security---",
+    "security"
+  ]
+}

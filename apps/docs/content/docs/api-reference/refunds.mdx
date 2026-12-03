@@ -1,212 +1,381 @@
 ---
-title: Refunds
-description: Create, retrieve, update, and list refunds.
-priority: "P1"
-lastUpdated: "2026-05-31"
+title: "Refunds"
+description: "Return captured funds to the cardholder, partially or in full."
+api: "Payments API"
+generated: true
+priority: "P0"
 ---
 
-A refund reverses all or part of a previously succeeded payment. Funds are returned to the
-customer's original payment method, typically within 5–10 business days depending on the card
-network.
+A **refund** moves money back from your account to the cardholder after a transaction has been captured.
+Refunds can be partial or full, the total refunded can never exceed the original transaction, and only one
+refund may be pending against a transaction at a time.
 
-<Callout type="info">
-**Illustrative content.** Hand-authored to demonstrate the Standard/Advanced pattern; the production
-page will be generated from the VINR OpenAPI spec (roadmap item #1). Field names are representative.
-</Callout>
+This is the Payments API refund, which takes the payment method again. If you only hold the
+`transactionRef` — for example a hosted-checkout payment you found through the Transactions API — use
+[`POST /transactions/{txRef}/refund`](/api-reference/transaction-operations) instead, which looks the
+method up for you. The guide [Refunds](/docs/payments/operations/refunds) compares both.
 
-## The refund object
+Before the transaction has been captured, don't refund it — [reverse or cancel](/api-reference/authorizations#reverse-partially-or-fully-an-authorization)
+the authorization instead, which releases the hold without a money movement.
 
-| Field | Type | Description |
-|---|---|---|
-| `id` | string | Unique identifier for the refund, e.g. `re_7Kp1mQ`. |
-| `payment` | string | ID of the payment being refunded. |
-| `amount` | integer | Amount refunded, in the smallest currency unit (e.g. cents). |
-| `currency` | string | Three-letter ISO currency code matching the original payment. |
-| `status` | enum | One of `pending`, `succeeded`, or `failed`. |
-| `reason` | enum | One of `duplicate`, `fraudulent`, or `requested_by_customer`. |
-| `created` | integer | Unix timestamp when the refund was created. |
+<EndpointList base="https://edge.vinr.com">
 
-## Create a refund
+- <code>POST</code> [`/payments/{transactionRef}/refund`](#refund-a-payment) — Refund a payment
 
-Pass the payment ID and an optional amount. If `amount` is omitted, the full uncaptured amount is
-refunded.
+</EndpointList>
+
+## Refund a payment
+
+<Endpoint method="POST" path="/payments/{transactionRef}/refund" auth={true} />
+
+<p className="api-guide-link">Guide: [Refunds](/docs/payments/operations/refunds)</p>
+
+Only after the referenced authorization has been captured. A refund — partial or full —
+moves funds back from the merchant's bank to the issuing bank. The refund amount can
+never exceed the amount of the original transaction, and only one refund may be pending
+against a transaction at a time.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="method" type="object" required expandable>
+
+Exactly one of `card`, `token` or `remote` must be set — there is no `type`
+discriminator field. VINR identifies the payment method by which of these three objects
+is present.
+
+<Attributes>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code. Omit only when you already verified it out of band.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
+
+<Attributes>
+<Attribute name="value" type="string">
+
+The token value to charge.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code for this charge, if the cardholder is present and re-entering it.
+Sending it without `value` is rejected.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="remote" type="object" expandable>
+
+A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+the raw PAN. `token` and `expiry` are both required together when this method initiates a
+new transaction; they can be omitted only on a subsequent transaction that references a
+prior one by `transactionRef`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The network token (DPAN), in place of a PAN.
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+
+</Attribute>
+<Attribute name="walletId" type="string">
+
+Identifier for the wallet or token requestor program.
+
+</Attribute>
+<Attribute name="requestorId" type="string">
+
+Token requestor ID assigned by the network.
+
+</Attribute>
+<Attribute name="acceptorIdentifier" type="string">
+
+Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+
+</Attribute>
+<Attribute name="assuranceMethod" type="string">
+
+The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+
+</Attribute>
+<Attribute name="deviceType" type="string">
+
+The type of device the token is provisioned to.
+
+</Attribute>
+<Attribute name="storageTechnology" type="string">
+
+How the token is stored on the consumer's device.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="processing" type="object" expandable>
+
+<Attributes>
+<Attribute name="capture" type="boolean">
+
+Whether to auto-capture the refund's counterpart transaction record in VINR's normal processing cycle.
+
+Default: `true`.
+
+</Attribute>
+<Attribute name="datetime" type="string">
+
+ISO-8601 local transaction date/time to submit to the scheme, if different from now.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="mcc" type="string">
+
+Merchant category code to submit for this transaction, if different from your account's default.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The refund was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
 
 <ApiExample
-  id="create-refund"
-  title="Create a refund"
+  id="payments-refundtransaction"
+  title="Refund a payment"
   method="POST"
-  path="/v1/refunds"
+  path="/payments/{transactionRef}/refund"
   request={{
-    curl: `curl -X POST https://api.vinr.com/v1/refunds \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d payment=pay_3Nx8a2Lk \\
-  -d amount=2500 \\
-  -d reason=requested_by_customer`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const refund = await vinr.refunds.create({
-  payment: 'pay_3Nx8a2Lk',
-  amount: 2500,
-  reason: 'requested_by_customer',
-});`,
-    python: `import vinr
-
-refund = vinr.Refund.create(
-    payment="pay_3Nx8a2Lk",
-    amount=2500,
-    reason="requested_by_customer",
-)`,
-    ruby: `refund = Vinr::Refund.create(
-  payment: 'pay_3Nx8a2Lk',
-  amount: 2500,
-  reason: 'requested_by_customer',
-)`,
-  }}
-  response={`{
-  "id": "re_7Kp1mQ",
-  "payment": "pay_3Nx8a2Lk",
-  "amount": 2500,
-  "currency": "EUR",
-  "status": "pending",
-  "reason": "requested_by_customer",
-  "created": 1716303600
-}`}
-/>
-
-## Retrieve a refund
-
-Fetch a refund by its ID to check its current status.
-
-<ApiExample
-  id="retrieve-refund"
-  title="Retrieve a refund"
-  method="GET"
-  path="/v1/refunds/{id}"
-  request={{
-    curl: `curl https://api.vinr.com/v1/refunds/re_7Kp1mQ \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const refund = await vinr.refunds.retrieve('re_7Kp1mQ');`,
-    python: `import vinr
-
-refund = vinr.Refund.retrieve("re_7Kp1mQ")`,
-    ruby: `refund = Vinr::Refund.retrieve('re_7Kp1mQ')`,
-  }}
-  response={`{
-  "id": "re_7Kp1mQ",
-  "payment": "pay_3Nx8a2Lk",
-  "amount": 2500,
-  "currency": "EUR",
-  "status": "succeeded",
-  "reason": "requested_by_customer",
-  "created": 1716303600
-}`}
-/>
-
-## Update a refund
-
-Update the metadata on a refund. Only the `metadata` field is editable after creation.
-
-<ApiExample
-  id="update-refund"
-  title="Update a refund"
-  method="POST"
-  path="/v1/refunds/{id}"
-  request={{
-    curl: `curl -X POST https://api.vinr.com/v1/refunds/re_7Kp1mQ \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d "metadata[order_id]=ord_99"`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const refund = await vinr.refunds.update('re_7Kp1mQ', {
-  metadata: { order_id: 'ord_99' },
-});`,
-    python: `import vinr
-
-refund = vinr.Refund.modify(
-    "re_7Kp1mQ",
-    metadata={"order_id": "ord_99"},
-)`,
-    ruby: `refund = Vinr::Refund.update(
-  're_7Kp1mQ',
-  metadata: { order_id: 'ord_99' },
-)`,
-  }}
-  response={`{
-  "id": "re_7Kp1mQ",
-  "payment": "pay_3Nx8a2Lk",
-  "amount": 2500,
-  "currency": "EUR",
-  "status": "succeeded",
-  "reason": "requested_by_customer",
-  "metadata": {
-    "order_id": "ord_99"
-  },
-  "created": 1716303600
-}`}
-/>
-
-## List refunds
-
-Returns a paginated list of refunds, newest first. Use the `payment` filter to scope results to a
-single payment.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `payment` | string | Filter refunds by payment ID. |
-| `limit` | integer | Number of results to return. Default `10`, max `100`. |
-
-<ApiExample
-  id="list-refunds"
-  title="List refunds"
-  method="GET"
-  path="/v1/refunds"
-  request={{
-    curl: `curl "https://api.vinr.com/v1/refunds?payment=pay_3Nx8a2Lk&limit=10" \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const refunds = await vinr.refunds.list({
-  payment: 'pay_3Nx8a2Lk',
-  limit: 10,
-});`,
-    python: `import vinr
-
-refunds = vinr.Refund.list(
-    payment="pay_3Nx8a2Lk",
-    limit=10,
-)`,
-    ruby: `refunds = Vinr::Refund.list(
-  payment: 'pay_3Nx8a2Lk',
-  limit: 10,
-)`,
-  }}
-  response={`{
-  "object": "list",
-  "data": [
-    {
-      "id": "re_7Kp1mQ",
-      "payment": "pay_3Nx8a2Lk",
-      "amount": 2500,
-      "currency": "EUR",
-      "status": "succeeded",
-      "reason": "requested_by_customer",
-      "created": 1716303600
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 1999,
+      "currency": "USD"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712"
+      }
     }
-  ],
-  "has_more": false
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 1999,
+      currency: 'USD'
+    },
+    method: {
+      card: {
+        pan: '4761739001011133',
+        expiry: '2712'
+      }
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1999,
+            "currency": "USD",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+            },
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1999,
+      'currency' => 'USD'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1999,
+        "currency": "USD"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1999,
+        "currency": "USD"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
 }`}
 />
 
-## Related events
-
-`refund.created`, `refund.updated`. See [Events](/docs/api-reference/events).

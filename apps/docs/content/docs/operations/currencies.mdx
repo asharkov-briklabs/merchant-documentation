@@ -1,0 +1,71 @@
+---
+title: Currencies
+description: The currencies you can settle in, the defaults per country, how presentment and settlement currencies relate, and minor units.
+status: confirmed
+questions: ["Q-IND-02", "Q-CORE-16", "Q-OPS-10"]
+lastUpdated: "2026-10-23"
+priority: "P1"
+pageType: concept
+---
+
+Two currencies matter for every payment. The **presentment currency** is the one the customer pays
+in. The **settlement currency** is the one your partner bank pays you in. When they differ, a
+conversion happens between them.
+
+## Settlement currencies
+
+| Settlement currency | Available to |
+|---|---|
+| **EUR** | All merchants; the default for Bulgaria and Greece |
+| **RON** | Romanian merchants; the default for Romania alongside EUR |
+| **GBP** | Where the merchant's partner bank and contract allow it |
+| **USD** | Where the merchant's partner bank and contract allow it |
+
+Which currencies you can accept and settle in is agreed with your VINR account manager and set out
+in your contract. A merchant can hold more than one settlement currency, each paid to its own bank
+account. See [Settlement and payouts](/docs/operations/balances).
+
+## Presentment currencies
+
+The currency a customer pays in is the `currency` on the session, intent or authorization, or the
+terminal's configured currency. A terminal takes exactly one
+currency, set on the account or overridden per location.
+
+## When presentment and settlement differ
+
+A payment taken in a currency you do not settle in is converted before settlement. You agree how
+that conversion is handled, including the rate and any margin, with your VINR account manager. Your
+contract sets it out. VINR does not publish rates, margins or rate sources. The original and the
+settled amounts both appear on the transaction record (`amounts.original`, `amounts.billing`).
+
+This is distinct from hosted checkout's
+[multi-currency pricing](/docs/payments/checkout/customize#multi-currency). There, you price in
+several currencies, and the one the customer picks becomes the presentment currency. That is your
+own pricing, not a conversion offered to the cardholder.
+
+## Minor units and decimals
+
+Every amount on the APIs is an integer in the currency's smallest unit. For example, `1999` is
+€19.99, and the same holds for RON, GBP and USD. The In-person API's Viva dialect is the one exception and uses major
+units. The Transactions API also returns each amount with its `decimal` place count so you never have
+to look it up.
+
+## Country × currency
+
+| Merchant country | Settlement default | Also available |
+|---|---|---|
+| Bulgaria | EUR | GBP, USD per contract |
+| Romania | RON or EUR | GBP, USD per contract |
+| Greece | EUR | GBP, USD per contract |
+
+## Bulgarian lev (BGN) payments
+
+Bulgaria adopted the euro on 1 January 2026, at a fixed rate of 1.95583 BGN per EUR. Payments taken
+in BGN before then stay BGN transactions. You refund a BGN sale from the VINR Dashboard or the
+Transactions API, like any other sale. See [Refunds](/docs/payments/operations/refunds).
+
+## Related
+
+- [How acquiring works](/docs/get-started/how-acquiring-works)
+- [Global availability](/docs/get-started/markets)
+- [Reports](/docs/operations/reports)

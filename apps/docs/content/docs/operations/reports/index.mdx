@@ -1,0 +1,57 @@
+---
+title: Reports
+description: The three reports in the VINR Dashboard — Balance report, Fees report and Payment accounting — how to download them, and the same data over the Transactions API.
+status: confirmed
+questions: ["Q-OPS-06", "Q-OPS-09"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: guide
+---
+
+Open **Reporting** in the [VINR Dashboard](/docs/operations/dashboard). Each report covers one
+currency and a date range you choose. Choose **View** to read it on screen, or download it with
+**Download CSV** or **Download Excel**.
+
+## The report set
+
+| Report | What it shows | Use it for |
+|---|---|---|
+| **Balance report** | How your balance moved between two days: opening balance, net activity, paid out and closing balance. Group it by category, day or payout. | Matching your balance and statements |
+| **Fees report** | What your account was charged, by fee, card or place of sale: interchange, scheme fees and VINR's markup, with the effective rate. | Cost analysis and checking your fees |
+| **Payment accounting** | Every payment with its fees, refunds, chargebacks and payout. | Reconciling each payout to its payments |
+
+The Balance report breaks movements into categories: payments, fees, disputes, fee collections,
+corrections, currency conversions, deposits and other movements. It also says which statement it
+matches.
+
+## The same data over the API
+
+Everything in the reports comes from `GET /transactions` and `GET /transactions/{txRef}`. To
+reproduce a report, use the `date`, `status`, `method` and `payoutId` filters. See
+[Pagination](/api-reference/pagination). The [transaction object](/api-reference/transactions#the-transaction-object)
+documents every field, including `clearingData`, `settlementData`, `schemeCosts` and
+`relatedTransactions`.
+
+## Reconcile a payout
+
+Reconcile each payout in three steps:
+
+1. In the [VINR Dashboard](/docs/operations/dashboard), open **Balances** or the **Balance report**.
+   Find the payout and its reference.
+2. List its transactions with `GET /transactions` and `payoutId` or `payoutReference`.
+3. Download **Payment accounting** for the same period. Each payment row shows its fees, refunds,
+   chargebacks and payout, so the totals match the payout.
+
+The transaction rows alone won't sum to the payout. The payout nets fees, refunds and reserve. Check
+`reconciliationStatus` on each transaction.
+
+## Statements
+
+Open **Balances → Statements** in the Dashboard for your account statements. Each Balance report
+names the statement it matches.
+
+## Related
+
+- [Settlement and payouts](/docs/operations/balances)
+- [Reconcile settlements](/docs/operations/reports)
+- [Find a payment](/docs/payments/operations/find-a-payment)

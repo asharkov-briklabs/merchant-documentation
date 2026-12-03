@@ -1,0 +1,49 @@
+---
+title: Developer tools
+description: The OpenAPI documents, the Postman and Bruno collection, and the machine-readable documentation index that let you explore and automate the VINR APIs.
+priority: "P1"
+lastUpdated: "2026-10-09"
+status: confirmed
+questions: ["Q-CORE-18"]
+pageType: guide
+---
+
+## OpenAPI documents
+
+Every page in this reference is generated from VINR's OpenAPI 3.1 documents. Use them to import the
+APIs into your tooling, validate requests, or feed an assistant:
+
+| API | Document |
+|---|---|
+| Payments API | [`/openapi/payments.yaml`](/openapi/payments.yaml) |
+| Checkout API | [`/openapi/checkout.yaml`](/openapi/checkout.yaml) |
+| Transactions API | [`/openapi/transactions.yaml`](/openapi/transactions.yaml) |
+| In-person API | [`/openapi/in-person.yaml`](/openapi/in-person.yaml) |
+
+VINR doesn't support client code generated from these documents. The [samples](/api-reference)
+use plain HTTP in each language.
+
+## Postman and Bruno collection
+
+A collection covers all four APIs. VINR generates it from the documents above and regenerates it on
+every change:
+
+- [`vinr-api.postman_collection.json`](/tools/vinr-api.postman_collection.json)
+
+Import it into **Postman** (File → Import) or **Bruno** (Import collection → Postman). Collection
+variables hold the two base URLs (`edgeUrl`, `apiUrl`) and your key (`apiKey`). Every request sends
+`X-Api-Key: {{apiKey}}`. It carries the example body from the reference. Switch to the sandbox by
+changing the two URLs once it opens.
+
+## Machine-readable documentation
+
+- [`/llms.txt`](/llms.txt) — an index of every page with a one-line description, for AI assistants
+  and crawlers.
+- Append any page's path to `/api/md/` to get it as raw Markdown, for example
+  [`/api/md/get-started/api-keys`](/api/md/get-started/api-keys).
+- "Copy for LLM" on every page copies the page as Markdown.
+
+## Related
+
+- [Environments](/api-reference/environments) — hosts and test cards.
+- [Authentication](/api-reference/authentication) — keys, roles and surfaces.

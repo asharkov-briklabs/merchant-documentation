@@ -1,0 +1,53 @@
+---
+title: Versioning
+description: How the VINR APIs evolve — what changes without notice, what counts as breaking, and the compatibility commitment VINR makes to integrations.
+priority: "P1"
+lastUpdated: "2026-10-09"
+status: confirmed
+questions: ["Q-CORE-11"]
+pageType: concept
+---
+
+All four VINR API documents are published at version **1.0.0**. API paths carry no version segment.
+There is no version header to send today: every integration talks to the current API. The
+[changelog](/docs/developers/changelog) lists each change by month. The commitments below describe how
+changes are handled.
+
+## Changes that ship without a new version
+
+VINR considers the following **additive** and may ship them at any time. Build your integration to
+tolerate them:
+
+- New endpoints.
+- New **optional** request fields.
+- New properties on existing responses.
+- New values in enumerations that this reference marks as open — for example `responseCode` values
+  on the Transactions API or a new POS refusal reason. Treat an unknown value as "other" rather than
+  failing.
+- Changes to the order of properties in a response, and to the length or format of opaque
+  identifiers and tokens.
+
+Ignore properties you do not recognise, and never parse an identifier for meaning.
+
+## Breaking changes
+
+Removing an endpoint or a property, renaming a field, changing a type, or making an optional
+parameter required are breaking changes. They ship only as a **new dated API version**, announced
+in the [changelog](/docs/developers/changelog) and by email to the technical contact on your account.
+
+A deprecated version stays supported for at least **12 months** after the deprecation notice. Each
+merchant account is pinned to the version it started on; when dated versions are introduced, the
+mechanism for overriding the version per request will be documented here.
+
+## Document versions
+
+The `version` field of each OpenAPI document (`payments.yaml`, `checkout.yaml`,
+`transactions.yaml`, `in-person.yaml`) is bumped when its contract changes. Pages in this reference
+carry the document version they were generated from, and the [Postman collection](/api-reference/tools)
+is regenerated on every change.
+
+## Related
+
+- [Changelog](/docs/developers/changelog)
+- [Developer tools](/docs/developers/tools)
+- [Versioning in the API reference](/api-reference/versioning)

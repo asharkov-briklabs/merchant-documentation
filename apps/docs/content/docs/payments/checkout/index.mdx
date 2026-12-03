@@ -1,0 +1,483 @@
+---
+title: "Hosted checkout quickstart"
+description: "Create a checkout session on your server and send the customer to the VINR-hosted payment page."
+status: verified
+source: "https://docs.vinr.com/docs/payments/checkout"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Hosted checkout is the fastest way to accept a card, Google Pay, Apple Pay or Click to Pay payment. Your
+server creates a session with the amount and cart. The customer pays on a page VINR hosts and
+brands for you. The browser returns to your site when they're done. You write no payment UI
+and hold no card data.
+
+<SequenceDiagram
+  title="A Checkout payment"
+  actors={["Customer's browser", "Your server", "VINR"]}
+  steps={[
+    { from: 1, to: 2, label: "POST /checkout/session" },
+    { from: 2, to: 1, label: "Session id", dashed: true },
+    { from: 1, to: 0, label: "Redirect to checkout.vinr.com/checkout/{id}" },
+    { from: 0, to: 2, label: "Customer pays; 3-D Secure runs on the page" },
+    { from: 2, to: 0, label: "Redirect to successUrl?sessionId=…", dashed: true },
+    { from: 0, to: 1, label: "Browser returns to your site" },
+    { from: 1, to: 2, label: "GET /checkout/session/{id}/result" },
+    { from: 2, to: 1, label: "Amount, currency, transactionRef", dashed: true },
+    { at: 1, note: "Fulfil the order" },
+  ]}
+/>
+
+## What you'll build
+
+A complete payment end to end. Your server creates a session, and the customer pays on VINR's hosted
+page. Your server then verifies the result before it fulfils the order. It takes three calls in total. The
+rest is the customer's browser talking to VINR directly.
+
+## Before you begin
+
+- A live `X-Api-Key` — see [API keys](/docs/developers/api-keys).
+- An amount in minor units (cents) and an ISO 4217 currency code.
+
+### Create a session
+
+Call [`POST /checkout/session`](/api-reference/sessions#create-a-hosted-checkout-session) from your server. This is
+the only hosted-checkout call that needs your API key. Everything after it is driven by the
+customer's browser and takes no API key. The session id identifies the session, so keep it between
+your server and the customer's browser. Don't log it or expose it elsewhere.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/session \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{
+    "amount": 850,
+    "currency": "EUR",
+    "cartItems": [
+      { "id": "espresso", "name": "Espresso", "price": 350, "quantity": 1 },
+      { "id": "croissant", "name": "Croissant", "price": 500, "quantity": 1 }
+    ],
+    "successUrl": "https://shop.example.com/checkout/success",
+    "cancelUrl": "https://shop.example.com/checkout/cancel"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/session', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+  body: JSON.stringify({
+    amount: 850,
+    currency: 'EUR',
+    cartItems: [
+      { id: 'espresso', name: 'Espresso', price: 350, quantity: 1 },
+      { id: 'croissant', name: 'Croissant', price: 500, quantity: 1 },
+    ],
+    successUrl: 'https://shop.example.com/checkout/success',
+    cancelUrl: 'https://shop.example.com/checkout/cancel',
+  }),
+});
+const session = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/session",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 850,
+        "currency": "EUR",
+        "cartItems": [
+            {
+                "id": "espresso",
+                "name": "Espresso",
+                "price": 350,
+                "quantity": 1,
+            },
+            {
+                "id": "croissant",
+                "name": "Croissant",
+                "price": 500,
+                "quantity": 1,
+            },
+        ],
+        "successUrl": "https://shop.example.com/checkout/success",
+        "cancelUrl": "https://shop.example.com/checkout/cancel",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/session');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 850,
+    'currency' => 'EUR',
+    'cartItems' => [
+      [
+        'id' => 'espresso',
+        'name' => 'Espresso',
+        'price' => 350,
+        'quantity' => 1
+      ],
+      [
+        'id' => 'croissant',
+        'name' => 'Croissant',
+        'price' => 500,
+        'quantity' => 1
+      ]
+    ],
+    'successUrl' => 'https://shop.example.com/checkout/success',
+    'cancelUrl' => 'https://shop.example.com/checkout/cancel'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/session"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 850,
+      "currency": "EUR",
+      "cartItems": [
+        {
+          "id": "espresso",
+          "name": "Espresso",
+          "price": 350,
+          "quantity": 1
+        },
+        {
+          "id": "croissant",
+          "name": "Croissant",
+          "price": 500,
+          "quantity": 1
+        }
+      ],
+      "successUrl": "https://shop.example.com/checkout/success",
+      "cancelUrl": "https://shop.example.com/checkout/cancel"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/session")
+{
+    Content = new StringContent("""
+{
+      "amount": 850,
+      "currency": "EUR",
+      "cartItems": [
+        {
+          "id": "espresso",
+          "name": "Espresso",
+          "price": 350,
+          "quantity": 1
+        },
+        {
+          "id": "croissant",
+          "name": "Croissant",
+          "price": 500,
+          "quantity": 1
+        }
+      ],
+      "successUrl": "https://shop.example.com/checkout/success",
+      "cancelUrl": "https://shop.example.com/checkout/cancel"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+VINR returns a `Session`:
+
+```json
+{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "created",
+  "amount": 850,
+  "currency": "EUR",
+  "successUrl": "https://shop.example.com/checkout/success",
+  "cancelUrl": "https://shop.example.com/checkout/cancel",
+  "expiresAt": "2026-09-24T10:15:00"
+}
+```
+
+The fields worth setting on create:
+
+- **amount** `integer` (required) — Session total, in minor units of `currency`. If you send `cartItems`, set `amount` to their
+  `price × quantity` sum yourself. VINR stores what you send and does not recompute it from the
+  cart at creation time. (It does recompute it later, from the stored item prices, when the
+  customer changes a quantity. See [Customize hosted checkout](/docs/payments/checkout/customize).)
+  `0` is allowed only with `saveCard: true`, to [save a card without charging it](/docs/payments/scenarios/save-a-card#save-a-card-at-checkout).
+- **currency** `string` (required) — ISO 4217 3-letter currency code.
+- **successUrl** `string (URI)` (required) — Where the browser redirects after a successful payment.
+- **cancelUrl** `string (URI)` — Where the browser redirects if the customer cancels. Without one, the payment page shows no way
+  back to your site.
+- **customer** `object` — Your own `customerId`, plus optional `email`, `phone` and `name` — echoed back on the session
+  and shown on the payment page.
+- **cartItems** `array` — Line items shown on the payment page. Each has `id`, `name`, `price` (minor units), `quantity`, and
+  optionally `description`, `image`, `minQuantity`/`maxQuantity`/`allowQuantityChange`. The
+  customer can change a quantity on the payment page. See
+  [Customize hosted checkout](/docs/payments/checkout/customize). The items also
+  travel with the payment as its basket, and `id` is then your SKU. See
+  [Cart items and quantity change](/docs/payments/checkout/customize#cart-items-and-quantity-change).
+- **billingAddress** `object` — A postal address (`line1`, `city`, `country`, …). Prefills the payment page; the customer can
+  still edit it there.
+- **shippingDetails** `object` — `name`, `address` (same shape as `billingAddress`) and an optional `phone`, for orders that need
+  delivery. Prefills the shipping form when your checkout configuration collects shipping — see
+  [Shipping](/docs/payments/checkout/customize#shipping).
+- **description** `string` — Order description, shown on the payment page. It isn't the descriptor on the customer's card
+  statement.
+- **submitType** `string` — The wording of the pay button: `auto`, `pay`, `donate`, `book` or `subscribe`. Overrides your
+  checkout configuration for this session — see
+  [Customize hosted checkout](/docs/payments/checkout/customize#the-pay-button).
+- **buyerNameCollection** `string` — Whether the page asks for the buyer's own name: `off`, `optional` or `required`. Overrides your
+  checkout configuration for this session.
+- **captureMethod** `string` — `sale` (the default), `manual` or `estimated`. The last two hold the payment so you can capture
+  it later — see [Authorize now, capture later](/docs/payments/scenarios/capture#hold-a-checkout-payment).
+- **saveCard** `boolean` — `true` offers the customer a box to save their card for next time; `false` never saves. Overrides
+  your checkout configuration's `allowSaveCard` — see [Save a card](/docs/payments/scenarios/save-a-card#save-a-card-at-checkout).
+- **paymentToken** `object` — `{ "value": "<token>" }` — a card you saved earlier. The customer pays with it without typing a
+  card number or security code — see [Save a card](/docs/payments/scenarios/save-a-card#pay-with-a-saved-card-at-checkout).
+- **supportedCurrencies** `array<string>` — Currencies the customer may switch to on the payment page, in addition to `currency`. See
+  [Customize hosted checkout](/docs/payments/checkout/customize).
+- **configId** `string (UUID)` — Which checkout appearance/config to use for this session, if different from your account's
+  default. Configs are set up for you by VINR — see
+  [Customize hosted checkout](/docs/payments/checkout/customize).
+- **metadata** `object` — Typed, merchant-supplied configuration for this session — `returnUrl` and
+  `defaultPaymentMethod`. See
+  [Customize hosted checkout](/docs/payments/checkout/customize).
+
+`suggestedItems` (up to 10) lists cross-sell items shown but not yet in the cart. When the customer
+accepts one, it moves into `cartItems` and `amount` increases server-side. Suggested items use the
+same schema as cart items. Each can carry a `description`, an `image` URL, per-currency prices and
+quantity limits. The session result shows the final cart, so you can count accepted suggestions
+yourself. See the full request schema on the
+[`createSession` reference page](/api-reference/sessions#create-a-hosted-checkout-session).
+
+### Redirect the customer to the checkout page
+
+Build the checkout URL from the session id and send the customer's browser there. A full-page
+redirect or an iframe both work:
+
+```
+https://checkout.vinr.com/checkout/{id}
+```
+
+From this point, the session id in the URL **is** the credential. Anyone holding this URL can view
+the session (including the customer details and cart you sent). They can also drive the payment until it
+completes or expires. Treat it the way you'd treat any bearer link. Only send it to the
+customer you created it for, over a channel you trust.
+
+### What the customer sees
+
+The payment page shows your cart. It offers a card form plus whichever of Google Pay, Apple Pay and
+Click to Pay are enabled on your account. See [Payment methods](/docs/payments/payment-methods/cards). The page
+also handles 3-D Secure for you. If the issuer requires a challenge, it opens inline on the page and the
+customer never leaves it. You don't build or drive any of this. See [How 3DS works](/docs/payments/3d-secure) if
+you want the mechanics.
+
+The page always asks for the customer's email, the cardholder's name and a billing address. Your
+checkout configuration decides what else it asks for, and the wording of the pay button. The options are the buyer's own name, a phone number, a
+shipping address, company details, acceptance of your terms, and a box to save the card. See [Customize hosted checkout](/docs/payments/checkout/customize).
+
+### The customer returns to your site
+
+On success, the browser redirects to `successUrl`; on cancellation, to `cancelUrl`. VINR appends
+`sessionId` as a query parameter, but **treat it as informational only**. Never fulfill an order
+based on the redirect happening. A redirect can be spoofed or dropped by the customer's browser
+before it happens. The query string is not proof of payment.
+
+### Verify the result on your server
+
+Before fulfilling the order, call [`GET /checkout/session/{id}/result`](/api-reference/sessions#get-the-outcome-of-a-completed-session)
+from your backend. The session id in the path identifies which session to read. Send your
+`X-Api-Key` as well to read everything the payment recorded (see below).
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/session/{id}/result \
+  -H "X-Api-Key: api_…"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+app.get('/checkout/success', async (req, res) => {
+  const { sessionId } = req.query;
+  const response = await fetch(`https://edge.vinr.com/checkout/session/${sessionId}/result`, {
+    headers: { 'X-Api-Key': process.env.VINR_API_KEY },
+  });
+
+  if (!response.ok) {
+    // VINR returns 400 until the session reaches `completed` — treat that as not-yet-paid.
+    return res.redirect('/checkout/pending');
+  }
+
+  const result = await response.json();
+  await fulfilOrder(sessionId, result); // result.amount and result.currency are what was actually charged
+  res.redirect('/order/confirmed');
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://edge.vinr.com/checkout/session/{id}/result",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/session/{id}/result');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/session/{id}/result"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://edge.vinr.com/checkout/session/{id}/result");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+This is your source of truth for what was actually charged: the final amount, currency and
+applied promo code. It returns `400` until the session reaches `completed`. It's the only place
+(besides the browser polling the same session) you'll learn the outcome. VINR does not send
+merchant webhooks today. Poll this endpoint, or drive fulfillment from the customer's return to
+`successUrl` followed by this check.
+
+What else the result carries:
+
+- `transactionRef` — the payment's record. It's the handle the
+  [Payments API](/api-reference/authorizations#capture-an-authorization) and the
+  [Transactions API](/api-reference/transaction-operations#refund-a-transaction) take to capture, reverse or
+  refund it.
+- `buyerName` — the buyer's own name, when the session asked for it.
+- `authorization` — `captured`, and `expiresAt` when a hold is still open. See
+  [Authorize now, capture later](/docs/payments/scenarios/capture#hold-a-checkout-payment).
+- With your API key only: `shippingDetails`, `business` (company name and VAT number) and
+  `consent`. `consent` records when the customer accepted your terms, which links they saw, and from where. The result also carries
+  `token` when the customer saved their card. Without the key, or with another account's, these
+  are left out. VINR keeps them until the session expires; read them before then.
+
+## Session lifetime and status
+
+A session is valid for **15 minutes** from creation. While a 3DS challenge is open, the deadline is
+extended to **30 minutes** from the challenge's start. That gives the customer the time the issuer allows
+to complete it. The deadline is never shortened. `expiresAt` always carries the current deadline. Once a
+session expires, `.../process` and `GET .../result` answer `404` and `.../confirm` answers `400`.
+Create a new session rather than trying to extend the old one. You cannot extend it yourself, and
+you can't change the lifetime per account or per session.
+
+`status` moves through:
+
+| Status        | Meaning                                                            |
+| ------------- | ------------------------------------------------------------------ |
+| `created`     | Session exists; no payment attempt yet.                            |
+| `in_progress` | A payment attempt is underway (including mid-3DS).                 |
+| `completed`   | Payment succeeded. `GET .../result` now returns the final outcome. |
+| `canceled`    | The customer canceled.                                             |
+| `failed`      | Every allowed payment attempt failed.                              |
+
+An expired session has no status of its own: it is simply no longer returned.
+
+A session also caps how many payment attempts it allows (`attemptCount` / `maxAttempts` on each
+process/confirm response). Once the cap is reached, the session moves to `failed`. The customer
+then needs a new session to try again.
+
+## After the payment
+
+A hosted checkout payment is captured the moment it succeeds, unless you set `captureMethod` to
+hold it. Either way, its result carries the `transactionRef`, so you can
+[capture a hold](/docs/payments/scenarios/capture#hold-a-checkout-payment),
+[reverse it before it clears](/docs/payments/operations/cancel-and-reverse#reverse-a-checkout-elements-or-in-person-payment)
+or [refund it](/docs/payments/operations/refunds) without looking it up first.
+
+## Next steps
+
+<Cards>
+<Card title="Customize hosted checkout" href="/docs/payments/checkout/customize">Branding, the buyer details the page asks for, shipping, promo codes and more.</Card>
+<Card title="Payment links" href="/docs/payments/payment-links">Send a reusable link instead of creating a session from your server.</Card>
+<Card title="Payment methods" href="/docs/payments/payment-methods/cards">Cards, Google Pay, Apple Pay and Click to Pay.</Card>
+</Cards>

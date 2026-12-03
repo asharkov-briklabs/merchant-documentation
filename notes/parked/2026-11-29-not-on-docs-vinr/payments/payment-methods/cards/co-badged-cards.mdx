@@ -1,0 +1,42 @@
+---
+title: Co-badged cards
+description: Cards that carry two brands — a domestic scheme and Visa or Mastercard — and how the brand used for a payment is chosen on hosted checkout, Elements and terminals.
+status: confirmed
+questions: ["Q-GAP-09"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+A **co-badged** card carries two brands: a domestic or debit scheme (Bancontact in Belgium, Cartes
+Bancaires in France, Dankort in Denmark, girocard in Germany, Maestro) alongside Visa or
+Mastercard. The brand used for a payment decides which network processes it, and under the EU
+Interchange Fee Regulation the **cardholder** has the right to choose it at the point of sale.
+
+## Which brands VINR accepts
+
+Visa and Mastercard are accepted on every surface. Whether the domestic brand on a co-badged card can
+be processed depends on your account and partner bank — see [Cards](/docs/payments/payment-methods/cards).
+When the domestic brand is not enabled, the payment is processed on the international brand without
+asking.
+
+## How the brand is chosen
+
+| Surface | Behaviour |
+|---|---|
+| Hosted checkout | When both brands are enabled, the page shows the brand choice once the card number is recognised as co-badged, with no brand pre-selected. |
+| Elements | The card element detects a co-badged BIN; VINR engineering is confirming whether the element renders the choice itself or exposes an event for your page to render it. |
+| Terminals | The terminal shows the brand choice to the cardholder before PIN entry when both brands are enabled on the account. |
+
+A merchant may show a **default** brand first but may not prevent the cardholder from choosing the
+other. VINR engineering is confirming whether a default can be set per account today; if brand
+choice turns out not to be offered on a surface, this page will say so.
+
+## How the brand appears in your records
+
+The brand that processed the payment is the one on the transaction: `scheme` on the Transactions
+API, the brand column in reports, and the receipt. Fees follow the brand used.
+
+## Related
+
+- [Cards](/docs/payments/payment-methods/cards)
+- [Supported terminals](/docs/payments/in-person/terminals)

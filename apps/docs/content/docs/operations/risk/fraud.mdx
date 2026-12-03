@@ -1,0 +1,92 @@
+---
+title: Fraud and risk
+description: How VINR screens every payment — the risk engine, risk declines, fraud scores, holds and the review queue — and what you can do on your side today.
+status: verified
+questions: ["Q-PAY-API-06", "Q-GAP-01", "Q-AFTER-04"]
+lastUpdated: "2026-10-23"
+priority: "P1"
+pageType: guide
+---
+
+Every authorization VINR processes is screened by its **risk engine** before it reaches the issuer,
+and again after the issuer answers. The engine's rules, and the partner bank's rules, always apply
+and cannot be overridden by a merchant. Card-testing protection is on for every account.
+
+## What the engine does
+
+For each transaction the engine runs one or more evaluations: before authorization
+(`pre_evaluate`), on retry (`re_evaluate`) and after the result (`post_evaluate`). It records each
+on the transaction as a decision with a `riskAction`:
+
+| `riskAction` | Meaning | What you see |
+|---|---|---|
+| `NONE` | No concern | Normal processing |
+| `TRA` | A transaction-risk-analysis exemption was applied | The payment may skip a 3DS challenge under PSD2 |
+| `HOLD` | The payment is held for review | Transaction `reviewStatus` `held`; funds are reserved but not captured until released |
+| `DECLINE` | The engine declined before the issuer | Response code `4001 Declined by risk engine` |
+
+Each decision carries a `score` and, when a rule triggered it, the rule id (`failedRuleId`). On the
+[Transactions API](/api-reference/transactions) these appear under `decisionResults`.
+
+## Risk declines (`4xxx`)
+
+A `4001` is VINR's own decision, taken before the issuer saw the transaction. Retrying the identical
+request gets the identical answer; do not loop. Tell the customer the payment could not be
+completed and offer another method — never surface the reason. If you believe a decline is wrong,
+contact your account manager with the `transactionRef`. See
+[Declines and retries](/docs/payments/operations/declines).
+
+## The fraud score on the response
+
+Payments API responses carry a `fraudScore` object with a `score` and a `reasonCode` for approved
+and declined transactions alike. Treat the score as
+informational, and don't build business rules on it.
+
+## Holds and the review queue
+
+A payment the engine holds moves through a one-way review state machine:
+
+```
+NONE ──▶ HELD ──▶ IN_REVIEW ──┬──▶ RELEASED
+              │               └──▶ REJECTED
+              └───────────────────▶ RELEASED
+```
+
+- A held payment is authorized but not captured. The hold is released or rejected through the
+  [review endpoint](/api-reference/transaction-operations#move-a-transactions-risk-review-status-forward),
+  `POST /transactions/{txRef}/review`. It takes a user or key with the Admin, Operations, Finance
+  or Store manager role. A rejection records a note and declines the payment.
+- `RELEASED` clears the hold and the payment continues to capture; `REJECTED` records a risk
+  decline. Both write a permanent decision — who, when, and the note.
+- The customer is not told the reason for a hold.
+
+A held payment keeps its authorization open while VINR risk reviews it. If it is not released
+within **5 days** it is cancelled automatically and the authorization is reversed. You are notified
+when a payment is held, released or cancelled.
+
+## 3-D Secure and risk
+
+Authentication is part of risk control. When the issuer wants it, VINR retries an unauthenticated
+attempt once with 3DS forced inside the same call. VINR also claims the exemptions your account allows.
+See [How 3DS works](/docs/payments/3d-secure) and [SCA exemptions](/docs/payments/3d-secure/exemptions).
+
+## What you can do today
+
+- **Send complete data.** Billing and shipping addresses, `browserData`, the cardholder's email and
+  phone, and a precise `purchaseDetails.description` give the engine and the issuer more to work with
+  and raise approval rates.
+- **Verify before you store.** Use a zero-amount [verification](/api-reference/verification) with
+  address and CVV checks before saving a card.
+- **Watch your ratios.** Chargeback and fraud ratios approaching the card schemes' monitoring
+  thresholds trigger scheme programmes and may trigger a [reserve](/docs/operations/reserves-and-holds).
+- **Ask for account-level blocks.** Country or BIN blocks can be set on your account through your
+  account manager.
+
+Merchant-configurable rules, block and allow lists and rule testing are not available today; this
+page will be extended when they are.
+
+## Related
+
+- [Response codes](/docs/developers/response-codes)
+- [Disputes and chargebacks](/docs/operations/disputes)
+- [Transactions API — the transaction object](/api-reference/transactions#the-transaction-object)

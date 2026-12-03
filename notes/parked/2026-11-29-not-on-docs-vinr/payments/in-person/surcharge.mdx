@@ -1,0 +1,46 @@
+---
+title: Surcharging on terminals
+description: Applying a card surcharge at the terminal where it is legal — commercial cards and permitted non-EEA markets — with the on-screen disclosure the cardholder must accept first.
+status: confirmed
+questions: ["Q-POS-21", "Q-PAY-ADV-01"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+<Callout type="info" title="Requires enablement">
+Surcharging is switched on per merchant after a legal and risk check for your market. Contact your
+VINR account manager.
+</Callout>
+
+The rules for surcharging — never on consumer cards in the EEA, allowed on commercial cards and in
+non-EEA markets where law and scheme rules permit, always disclosed before payment — are on the
+[Surcharging](/docs/payments/surcharging) page. This page covers what happens at the terminal.
+
+## At the terminal
+
+1. The cashier enters the sale amount and the card is presented.
+2. The terminal reads the card's BIN and determines whether surcharging applies to this card type in
+   your market. A consumer EEA card is never surcharged.
+3. If it applies, the terminal shows the surcharge amount and the new total and asks the cardholder
+   to **accept** before continuing. Declining cancels the surcharge, not the sale: the cardholder may
+   pay another way.
+4. The authorization is for the total including the surcharge; the receipt shows the surcharge as a
+   separate line.
+
+The surcharge rate or amount is configured on your account by VINR when the feature is enabled, not on
+the terminal, and applies to every terminal under the account.
+
+## With DCC
+
+When both [DCC](/docs/payments/in-person/dcc) and surcharging apply to a card, the surcharge is added
+first in your currency and the DCC offer is made on the total. Both disclosures are shown.
+
+## Refunds
+
+Refund from the POS, the Dashboard or the Transactions API as usual. The surcharge is refunded in
+proportion to the refunded amount.
+
+## Related
+
+- [Surcharging](/docs/payments/surcharging)
+- [Dynamic currency conversion](/docs/payments/in-person/dcc)

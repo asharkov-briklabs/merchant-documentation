@@ -1,0 +1,478 @@
+---
+title: "Recurring payments"
+description: "Charge a saved card on a schedule you run."
+status: verified
+source: "https://docs.vinr.com/docs/payments/scenarios/recurring"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+**Available with the [Direct API](/docs/payments/direct-api).**
+
+Set up a subscription once and charge it again on whatever schedule you run yourself. VINR
+doesn't run the billing clock for you. You call the charge endpoint when a payment is due.
+Use this for memberships, subscriptions, and standing-order-style bills where the amount can
+vary.
+
+## Create the subscription
+
+Call [`createSubscription`](/api-reference/subscriptions#create-a-subscription-initial-charge) with the card
+and the `contract` that describes the recurring schedule:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/subscription \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 999, "currency": "EUR" },
+    "method": {
+      "card": { "pan": "4761739001011133", "expiry": "2712", "cvv2": "737" }
+    },
+    "contract": {
+      "frequency": "monthly",
+      "rule": "max",
+      "amount": { "value": 999, "currency": "EUR" }
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/subscription', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 999,
+      "currency": "EUR"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    },
+    "contract": {
+      "frequency": "monthly",
+      "rule": "max",
+      "amount": {
+        "value": 999,
+        "currency": "EUR"
+      }
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/subscription",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 999,
+            "currency": "EUR",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "contract": {
+            "frequency": "monthly",
+            "rule": "max",
+            "amount": {
+                "value": 999,
+                "currency": "EUR",
+            },
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/subscription');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 999,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'contract' => [
+      'frequency' => 'monthly',
+      'rule' => 'max',
+      'amount' => [
+        'value' => 999,
+        'currency' => 'EUR'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/subscription"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "contract": {
+        "frequency": "monthly",
+        "rule": "max",
+        "amount": {
+          "value": 999,
+          "currency": "EUR"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/subscription")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "contract": {
+        "frequency": "monthly",
+        "rule": "max",
+        "amount": {
+          "value": 999,
+          "currency": "EUR"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+This charges the first payment immediately and saves a token for every later charge. Store
+the `transactionRef` from the response. Subsequent charges are made against it, not against
+a token value.
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 999, "currency": "EUR" }
+}
+```
+
+Like a regular authorization, this call can come back as a 3DS challenge (`code` `6000`).
+Resume it the same way, with
+[`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge). See
+[How 3DS works](/docs/payments/3d-secure).
+
+This first, customer-initiated payment is the one that goes through 3DS. The later charges are
+out of SCA scope, so they need no new authentication. Send `authentication` with 3RI data on a
+later charge only if your own 3DS provider re-authenticated the cardholder without them present.
+
+### Choosing `contract.rule` and `contract.frequency`
+
+| `rule`     | Use for                                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `max`      | A subscription with a ceiling amount and fixed cadence — you never charge more than the contracted amount. |
+| `exact`    | A subscription that always charges exactly the contracted amount.                                          |
+| `variable` | A standing order with a variable amount and fixed cadence — utility bills, usage-based charges.            |
+
+For a regularly scheduled contract, `frequency` is `daily`, `weekly`, `biWeekly`, `monthly`,
+`quarterly`, `halfYearly` or `yearly`. Use `adhoc` for a card-on-file agreement you charge on
+demand rather than on a fixed cadence. Set `endsAt` if the contract isn't open-ended.
+
+## Charge a subsequent payment
+
+When the next payment is due, call
+[`chargeSubsequentSubscription`](/api-reference/subscriptions#charge-a-subsequent-subscription-payment)
+with the **initial** `transactionRef` and the amount for this cycle. No card data is needed:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": { "value": 999, "currency": "EUR" } }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 999,
+      "currency": "EUR"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 999,
+            "currency": "EUR",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 999,
+      'currency' => 'EUR'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "EUR"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "EUR"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Every subsequent charge is checked against the mandate you set at contract creation. If an
+`amount` is outside what `rule` allows for this contract, the issuer declines it rather than
+silently accepting it.
+
+VINR doesn't retry a declined charge on the Payments API. You decide whether and when to retry.
+
+## Cancel a subscription
+
+[`unsubscribe`](/api-reference/subscriptions#cancel-a-subscription) cancels the contract and deletes
+its token in the same call. After that, no further subsequent charge can succeed against it:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription \
+  -X DELETE \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.delete(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+## Next steps
+
+- [Merchant-initiated charges](/docs/payments/scenarios/merchant-initiated) for one-off charges
+  against a card outside a recurring contract. Examples are a no-show fee or a delayed charge.
+- [Verify a card](/docs/payments/scenarios/verify-a-card) before you rely on a saved card for
+  the next scheduled charge.
+
+## Related
+
+- [Save a card](/docs/payments/scenarios/save-a-card) if you just need a token, without the
+  recurring-contract bookkeeping.

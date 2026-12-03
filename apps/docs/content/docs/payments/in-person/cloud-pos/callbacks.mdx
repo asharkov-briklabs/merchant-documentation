@@ -1,0 +1,157 @@
+---
+title: "Verify callbacks"
+description: "Check that a callback about a POS transaction came from VINR."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/callbacks"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Supply `callbackUrl` on `POST /pos-transactions`. VINR then POSTs the outcome to it as soon as the
+request reaches a final state. That covers `ANSWERED`, and equally `EXPIRED` or `UNKNOWN`. You never have to
+poll to find out a transaction went nowhere.
+
+## Getting a callback secret
+
+Your signing secret is issued to you at integration time. Contact
+[VINR support](https://support.vinr.com) to get set up. The secret is derived from your account rather than
+stored anywhere in the clear. Treat it like any other shared credential.
+
+## The body
+
+The body is the same document `GET /pos-transactions/{id}` returns for that row. It omits the `permissions`
+object a `GET` call adds. Otherwise the two shapes reconcile field for field:
+
+```json
+{
+  "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "requestId": "order-40218-capture-1",
+  "terminalEntityId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+  "status": "ANSWERED",
+  "operation": "CAPTURE",
+  "amountMinor": 2500,
+  "currencyCode": "EUR",
+  "parentOrderCode": "1069120310000201",
+  "result": {
+    "responseCode": "00",
+    "responseMessage": "CAPTURE APPROVED",
+    "orderCode": "1069120310000305",
+    "authCode": "556677",
+    "transactionId": "TXNREF456"
+  },
+  "created": "2026-08-23T10:40:55.010",
+  "expiresAt": "2026-08-23T10:43:55.010",
+  "answeredAt": "2026-08-23T10:41:12.884"
+}
+```
+
+## Signature
+
+Every callback carries:
+
+```
+X-Brik-Signature: t=1755939002,v1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+```
+
+- `t` — Unix seconds at signing time.
+- `v1` — lowercase hex HMAC-SHA256 over the exact string `t + "." + <raw request body>`, keyed by
+  your callback secret.
+
+```js
+const crypto = require("crypto");
+
+function verifyPosCallback(secret, header, rawBody, toleranceSeconds = 300) {
+  const parts = Object.fromEntries(header.split(",").map((p) => p.split("=", 2)));
+  const t = Number(parts.t);
+  const v1 = parts.v1;
+
+  if (!t || !v1 || Math.abs(Date.now() / 1000 - t) > toleranceSeconds) {
+    return false;
+  }
+
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(`${t}.`)
+    .update(rawBody) // raw bytes, before JSON.parse
+    .digest("hex");
+
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
+}
+
+app.post(
+  "/vinr/callbacks",
+  express.raw({ type: "application/json" }), // keep the raw body for the signature check
+  (req, res) => {
+    if (!verifyPosCallback(process.env.VINR_CALLBACK_SECRET, req.header("X-Brik-Signature"), req.body)) {
+      return res.sendStatus(401);
+    }
+
+    const posTransaction = JSON.parse(req.body);
+    // key your own handling on posTransaction.requestId; see "Delivery is at-least-once" below
+    res.sendStatus(200);
+  },
+);
+```
+
+Recompute the HMAC over the **raw** body bytes, before any JSON parsing or re-serialization. A
+re-serialized body won't byte-for-byte match what was signed. Reject a `t` outside your tolerance
+window. Five minutes is a reasonable default. This is why the timestamp is part of the signed
+material in the first place: a replayed body-plus-signature pair ages out. Compare in constant
+time, not with `===`.
+
+## Delivery is at-least-once — make your endpoint idempotent
+
+**This is the most important thing to know about this path.** The same result can be delivered more
+than once. A worker can be killed mid-delivery, for example by a rolling deploy or a lost pod. Another worker can then pick up its in-flight row
+and resend a result the first one had, in fact, already
+delivered.
+
+Key your handler on `requestId` and make a repeat a no-op. A request can also settle twice for a
+real reason. A terminal that goes silent settles `UNKNOWN` at its deadline. If it later reports
+back, the row resolves to `ANSWERED`. You're then sent the corrected outcome as a second callback for
+the same `requestId`. The last callback you receive for a `requestId` is the current truth. Treat
+it as a correction, not a new transaction.
+
+## Retries
+
+Any `2xx` response is success. Anything else is retried with exponential backoff and jitter. That includes a non-2xx status, a connection failure, or a 10-second
+timeout on your endpoint. Retries go up to a bounded attempt
+count (8 by default), after which the delivery is retired. A retired callback loses you nothing:
+the answer is always readable at `GET /pos-transactions/{id}`.
+
+## Your URL must be a public HTTPS endpoint
+
+The URL is validated twice: when you create the request, and again immediately before every delivery attempt.
+Refused:
+
+- anything that isn't `https`;
+- a host that doesn't resolve;
+- loopback, link-local (`169.254.0.0/16`, `fe80::/10`) and RFC 1918 private ranges;
+- IPv6 unique-local (`fc00::/7`) and IPv4 carrier-grade NAT (`100.64.0.0/10`).
+
+A URL rejected when you create the request comes back as `MALFORMED_REQUEST` immediately. You
+find out before ever configuring a dead endpoint, rather than discovering it later from a retired
+delivery.
+
+<Callout type="warn">
+Where callback delivery isn't configured on a deployment, `POST /pos-transactions` refuses a
+request carrying `callbackUrl` outright with `503` (`CALLBACKS_NOT_CONFIGURED`). It doesn't accept
+the request and then never deliver. Confirm with your integration contact whether it's enabled
+before building against this mode. [Held-open replies and polling](/docs/payments/in-person/cloud-pos/results)
+work regardless.
+</Callout>
+
+## Next steps
+
+<Cards>
+<Card title="Pre-authorize and capture" href="/docs/payments/in-person/cloud-pos/preauth">Hold an amount now, take it later, and get a callback at each step.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">Every value the callback body's `status` can carry.</Card>
+</Cards>
+

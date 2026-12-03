@@ -1,0 +1,76 @@
+---
+title: Account setup and verification
+description: How you get a live VINR account — the online application, what is collected, who approves, how long it takes, and which businesses cannot be accepted.
+status: confirmed
+questions: ["Q-COMP-03", "Q-PAY-API-05"]
+lastUpdated: "2026-10-23"
+priority: "P0"
+pageType: guide
+---
+
+Before you can take live payments, VINR and your partner bank verify your business. These are the
+"know your business" (KYB) checks that card acquiring requires.
+
+## How you apply
+
+Onboarding is fully digital. You start from a VINR Dashboard account. It's the same account you
+build and test your integration with. Apply for a live account from the Dashboard. You upload the
+documents and answer the questions online. A VINR salesperson or an approved partner can also
+start the application for you. You then complete it online in the same way. VINR follows up by
+email if anything is missing.
+
+## What is collected
+
+The documents depend on your business type, risk category, sales channel and country. So this list
+is typical rather than fixed:
+
+| Item | Why |
+|---|---|
+| Company registration documents | Legal existence, registered name and address |
+| Ultimate beneficial owners (25 % or more) | Required by anti-money-laundering law |
+| Identity documents of the representatives who sign | Authority to contract |
+| Business description, website or premises | What you sell, and that it is permitted |
+| Expected volumes and average ticket | Risk assessment, reserve decisions |
+| Bank account for settlement | Where your payouts go; verified against the company name |
+
+For in-person acceptance, add the locations where terminals will stand.
+
+## Who approves, and how long it takes
+
+**VINR's risk team** reviews the application. So does the **partner bank** that will acquire for
+you. Many merchants are approved instantly, with starting limits. The limits rise automatically
+after a period of clean trading. Other applications go to a review, where VINR may ask follow-up
+questions. Answer them promptly, as they add time. You can see the application status in the
+Dashboard. VINR notifies you by email at each step. VINR doesn't publish approval times.
+
+Approval may come with conditions:
+
+- A [reserve](/docs/operations/reserves-and-holds).
+- A volume limit.
+- Features that require separate enablement, such as
+  [merchant-initiated charges](/docs/payments/scenarios/merchant-initiated) or
+  [MOTO](/docs/payments/direct-api/phone-and-mail-orders).
+
+## Prohibited and restricted businesses
+
+The partner banks can't accept some business types. Others require additional review or specific
+licences. VINR compliance maintains the current list of prohibited and restricted businesses. If
+you're unsure, ask your account manager for it before you apply.
+
+VINR risk assigns your **merchant category code (MCC)** at onboarding, together with the partner
+bank. VINR adds additional MCCs (a multi-MCC account) on request after a risk review ("Requires
+enablement"). If you send a payment with an MCC your account isn't approved for, VINR declines it
+with a clear error. VINR does not publish the MCC list or the approval criteria. See
+[MCC override](/docs/payments/direct-api/card-and-order-data).
+
+## Keeping your account current
+
+Tell VINR when your ownership, legal form, bank account, website or business activity changes.
+Ongoing monitoring may require updated documents from time to time. See
+[AML and sanctions](/docs/operations/compliance/aml).
+
+## Related
+
+- [How acquiring works](/docs/get-started/how-acquiring-works)
+- [API keys and environments](/docs/developers/api-keys)
+- [Go-live checklist](/docs/get-started/go-live/checklist)

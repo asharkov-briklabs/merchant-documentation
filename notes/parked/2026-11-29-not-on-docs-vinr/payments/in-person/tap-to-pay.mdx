@@ -1,0 +1,63 @@
+---
+title: VINR Tap to Pay (Android)
+description: Accept contactless card payments on an Android phone with NFC, including PIN entry on the phone's screen, with no separate terminal.
+status: confirmed
+questions: ["Q-POS-10", "Q-POS-11"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+**VINR Tap to Pay** turns an Android phone with NFC into a payment terminal. The customer taps a
+contactless card or a phone wallet on the merchant's phone; for amounts above the contactless limit
+the customer enters their PIN on the phone's screen. There is no card reader to buy or carry.
+
+Tap to Pay is available on **Android only**. There is no iPhone version and no SDK for embedding Tap
+to Pay in your own app; the VINR Tap to Pay app is the only way to use it.
+
+## Requirements
+
+VINR engineering is confirming the exact device and OS requirements; the current baseline is:
+
+- An Android phone with NFC and a supported Android version, not rooted, with a screen lock set.
+- The VINR Tap to Pay app installed from Google Play and signed in with a
+  [terminal user](/docs/payments/in-person/setup/terminal-users) of one of your locations.
+- An activated software terminal for the phone, created like any other terminal under the location
+  — see [Add and manage terminals](/docs/payments/in-person/setup/terminals).
+
+## Taking a payment
+
+1. Open the app, sign in with the user id and PIN, enter the amount (and a tip, if tips are enabled
+   for the location).
+2. The customer taps their card or phone on the back of the device.
+3. For amounts above the contactless limit, the app shows a PIN pad on screen; the customer enters
+   their PIN.
+4. The app shows the outcome and offers a receipt by email or SMS where supported, or a QR code the
+   customer scans for the receipt.
+
+Limits — the contactless no-CVM limit and any per-transaction cap — follow the location's
+[terminal settings](/docs/payments/in-person/setup/settings).
+
+## Refunds
+
+Refunds of a Tap to Pay sale are issued from the VINR Dashboard or the
+[Transactions API](/api-reference/transaction-operations) like any other in-person payment, or from
+the app by a supervisor user. The refund goes back to the card that was tapped.
+
+## In the Dashboard
+
+Tap to Pay sales appear as in-person transactions with the phone's software terminal id, under the
+location the user signed in to, and settle with your other card payments. Reports split them by
+terminal, so a phone used by several staff reports under each user's shift.
+
+## Security
+
+The app runs under the card schemes' Tap to Pay on commercial off-the-shelf device programmes: card
+data is read by the phone's secure NFC stack and encrypted before it leaves the device, and the PIN
+pad is protected against screen capture. The technology partners behind the app are not named
+publicly.
+
+## Related
+
+- [How in-person payments work](/docs/payments/in-person)
+- [Terminal users](/docs/payments/in-person/setup/terminal-users)
+- [Refunds and reversals](/docs/payments/in-person/cloud-pos/refunds)

@@ -1,297 +1,1573 @@
 ---
-title: Subscriptions
-description: Create, retrieve, update, cancel, and list recurring subscriptions.
-priority: "P1"
-lastUpdated: "2026-05-31"
+title: "Subscriptions"
+description: "Take the first payment of a recurring contract, charge later instalments on your own schedule, and cancel."
+api: "Payments API"
+generated: true
+priority: "P0"
 ---
 
-A subscription bills a customer a recurring amount on a schedule. For most integrations you attach a
-customer to a price and VINR handles the rest — the billing cycle, proration, invoicing, and
-automatic collection. If you operate at scale and need to control proration, billing anchors, metered
-usage, or invoice collection yourself, see **Advanced** below each section.
+A **subscription** in the Payments API is a stored-credential agreement: the initial call charges the card for the
+first payment and stores the token and the recurring contract (frequency, amount rule, end date). Every later
+charge is made by you, on your own billing schedule, against the `transactionRef` the initial call returned —
+VINR does not run the schedule for you.
 
-<Callout type="info">
-**Illustrative content.** Hand-authored to demonstrate the Standard/Advanced pattern; the production
-page will be generated from the VINR OpenAPI spec (roadmap item #1). Field names are representative.
-</Callout>
+The initial call behaves like an [authorization](/api-reference/authorizations): it can return a
+[3DS challenge](/api-reference/3d-secure) that you resume with `POST /payments/{transactionRef}/continue`.
+Subsequent charges carry no card data and no challenge; they replay the stored token with the mandate recorded
+on the subscription.
 
-## The subscription object
+See [Recurring payments](/docs/payments/scenarios/recurring) for the end-to-end guide.
 
-| Field | Type | Description |
-|---|---|---|
-| `id` | string | Unique identifier, e.g. `sub_9Kpw1Vd`. |
-| `customer` | string | The `cust_` this subscription bills. Expandable. |
-| `status` | enum | `active`, `trialing`, `past_due`, `canceled`. |
-| `price` | string | The `price_` charged each cycle. Expandable. |
-| `current_period_end` | timestamp | Unix timestamp when the next invoice is generated. |
-| `latest_invoice` | string | Most recent `inv_`. Expandable. |
-| `created` | timestamp | Unix timestamp when the subscription was created. |
+<EndpointList base="https://edge.vinr.com">
 
-## Create a subscription
+- <code>POST</code> [`/payments/subscription`](#create-a-subscription-initial-charge) — Create a subscription (initial charge)
+- <code>POST</code> [`/payments/{transactionRef}/subscription`](#charge-a-subsequent-subscription-payment) — Charge a subsequent subscription payment
+- <code>DELETE</code> [`/payments/{transactionRef}/subscription`](#cancel-a-subscription) — Cancel a subscription
 
-Attach a customer to a price. VINR bills immediately, then on each cycle, collecting automatically
-from the customer's default payment method.
+</EndpointList>
+
+## The recurring contract object
+
+The schedule and amount rule the subscription follows, sent once on the initial charge.
+
+The recurring schedule this subscription follows.
+
+<Attributes>
+<Attribute name="amount" type="object" expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="frequency" type="enum" required>
+
+How often subsequent charges are expected against this subscription.
+
+Possible values: `adhoc`, `daily`, `weekly`, `biWeekly`, `monthly`, `quarterly`, `halfYearly`, `yearly`.
+
+</Attribute>
+<Attribute name="rule" type="enum">
+
+How the amount may vary per charge: `max` and `exact` describe a subscription with a
+fixed or ceiling amount and fixed frequency; `variable` describes a standing order
+with a variable amount and fixed frequency (e.g. utility bills).
+
+Possible values: `max`, `exact`, `variable`.
+
+</Attribute>
+<Attribute name="endsAt" type="string (date)">
+
+Date the contract ends, if it is not open-ended.
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="create-subscription"
-  title="Create a subscription"
+  id="payments-subscriptions-recurringcontract"
+  title="The recurring contract object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Create a subscription (initial charge)
+
+<Endpoint method="POST" path="/payments/subscription" auth={true} />
+
+<p className="api-guide-link">Guides: [How 3DS works](/docs/payments/3d-secure) · [Recurring payments](/docs/payments/scenarios/recurring)</p>
+
+Charges the card for the first payment of a recurring contract and stores the token
+needed for every later charge. Send subsequent charges to
+`POST /payments/{transactionRef}/subscription`, using the `transactionRef` this call
+returns. Like a regular authorization, this call can return a 3DS challenge
+(`code` `6000`); resume it with `POST /payments/{transactionRef}/continue`.
+
+### Parameters
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingAddress" type="object" expandable>
+
+A postal address, used for address verification and 3DS.
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code. For `US` and `CA`, `state` must be a valid state/province code for that country.
+
+</Attribute>
+<Attribute name="city" type="string">
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province code; required in practice for `US`/`CA` addresses.
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+<Attribute name="line1" type="string">
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="line3" type="string">
+
+Address line 3.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="shippingAddress" type="object" expandable>
+
+A postal address, used for address verification and 3DS.
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code. For `US` and `CA`, `state` must be a valid state/province code for that country.
+
+</Attribute>
+<Attribute name="city" type="string">
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province code; required in practice for `US`/`CA` addresses.
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+<Attribute name="line1" type="string">
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="line3" type="string">
+
+Address line 3.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="cardholder" type="object" expandable>
+
+Optional cardholder identity fields. On a verification, `firstName` and `lastName`, or
+else `cardholderName`, are the name the issuer's name check compares. On an
+authorization the name only goes into the 3-D Secure request.
+
+<Attributes>
+<Attribute name="cardholderName" type="string">
+
+Name on the card. On a verification and without `lastName`, it is split on spaces and
+the parts are checked against the issuer's account-name verification. Given
+`lastName`, it is not split.
+
+</Attribute>
+<Attribute name="firstName" type="string">
+
+First name for the issuer's name check, at most 35 characters and not blank. Needs
+`lastName`.
+
+</Attribute>
+<Attribute name="lastName" type="string">
+
+Last name for the issuer's name check, at most 35 characters and not blank, sent
+whole however many words it has. With `lastName`, the name is sent in these parts and
+`cardholderName` is not split; without `firstName`, the name is `lastName` alone. On
+an authorization, `firstName` and `lastName` joined (at most 45 characters) form the
+3-D Secure cardholder name.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Cardholder email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Cardholder phone number, in E.164-like free text (not validated server-side today).
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="method" type="object" required expandable>
+
+Exactly one of `card`, `token` or `remote` must be set — there is no `type`
+discriminator field. VINR identifies the payment method by which of these three objects
+is present.
+
+<Attributes>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code. Omit only when you already verified it out of band.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
+
+<Attributes>
+<Attribute name="value" type="string">
+
+The token value to charge.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code for this charge, if the cardholder is present and re-entering it.
+Sending it without `value` is rejected.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="remote" type="object" expandable>
+
+A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+the raw PAN. `token` and `expiry` are both required together when this method initiates a
+new transaction; they can be omitted only on a subsequent transaction that references a
+prior one by `transactionRef`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The network token (DPAN), in place of a PAN.
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+
+</Attribute>
+<Attribute name="walletId" type="string">
+
+Identifier for the wallet or token requestor program.
+
+</Attribute>
+<Attribute name="requestorId" type="string">
+
+Token requestor ID assigned by the network.
+
+</Attribute>
+<Attribute name="acceptorIdentifier" type="string">
+
+Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+
+</Attribute>
+<Attribute name="assuranceMethod" type="string">
+
+The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+
+</Attribute>
+<Attribute name="deviceType" type="string">
+
+The type of device the token is provisioned to.
+
+</Attribute>
+<Attribute name="storageTechnology" type="string">
+
+How the token is stored on the consumer's device.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="contract" type="object" required expandable>
+
+The recurring schedule this subscription follows.
+
+<Attributes>
+<Attribute name="amount" type="object" expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="frequency" type="enum" required>
+
+How often subsequent charges are expected against this subscription.
+
+Possible values: `adhoc`, `daily`, `weekly`, `biWeekly`, `monthly`, `quarterly`, `halfYearly`, `yearly`.
+
+</Attribute>
+<Attribute name="rule" type="enum">
+
+How the amount may vary per charge: `max` and `exact` describe a subscription with a
+fixed or ceiling amount and fixed frequency; `variable` describes a standing order
+with a variable amount and fixed frequency (e.g. utility bills).
+
+Possible values: `max`, `exact`, `variable`.
+
+</Attribute>
+<Attribute name="endsAt" type="string (date)">
+
+Date the contract ends, if it is not open-ended.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="purchaseDetails" type="object" expandable>
+
+<Attributes>
+<Attribute name="identifier" type="string">
+
+Identifier shown to the cardholder at their issuing bank — a recognizable reference to the merchant or the order. Alphanumeric only.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Free-text order description, visible only in the VINR Dashboard.
+
+</Attribute>
+<Attribute name="goodsType" type="enum">
+
+Whether the goods purchased are digital or physical.
+
+Possible values: `digital`, `physical`.
+
+</Attribute>
+<Attribute name="digitalCurrency" type="enum">
+
+Set only when the purchase itself is of a digital currency asset.
+
+Possible values: `cbdc`, `stablecoin`, `nativeToken`, `cryptocurrency`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="authentication" type="one of" expandable>
+
+3DS authentication data, either performed by VINR (`internal`) or performed by you and
+passed through (`external`). The `type` property is Jackson's own polymorphism
+discriminator and must be sent alongside whichever shape you use.
+
+**InternalAuthentication**
+
+<Attributes>
+<Attribute name="type" type="enum" required>
+
+Possible values: `internal`.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)" required>
+
+The 3DS server transaction id from the original challenge response.
+
+</Attribute>
+<Attribute name="exemption" type="enum">
+
+PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+Possible values: `lowValue`, `scp`, `trusted`, `tra`, `delegated`.
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+every card-not-present authorization; VINR falls back to conservative defaults (and logs
+a warning) for any field left out, which can reduce approval rates.
+
+<Attributes>
+<Attribute name="acceptHeader" type="string">
+
+The browser's `Accept` header value.
+
+</Attribute>
+<Attribute name="notificationURL" type="string">
+
+URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+
+</Attribute>
+<Attribute name="browserLanguage" type="string">
+
+Browser's configured language, e.g. `en-US`.
+
+</Attribute>
+<Attribute name="screenHeight" type="string">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="string">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="colorDepth" type="string">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="timeZone" type="string">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="ipAddress" type="string">
+
+Cardholder's IP address as seen by your own server.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+**ExternalAuthentication**
+
+<Attributes>
+<Attribute name="type" type="enum" required>
+
+Possible values: `external`.
+
+</Attribute>
+<Attribute name="eci" type="string">
+
+Electronic Commerce Indicator from the scheme's authentication response.
+
+</Attribute>
+<Attribute name="authenticationValue" type="string">
+
+CAVV/AAV authentication value from the scheme's authentication response.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)">
+
+</Attribute>
+<Attribute name="dsTransID" type="string (UUID)">
+
+Directory Server transaction id.
+
+</Attribute>
+<Attribute name="protocolVersion" type="string">
+
+3DS protocol version used for the authentication.
+
+</Attribute>
+<Attribute name="status" type="string">
+
+3DS transaction status code returned by the ACS/directory server.
+
+</Attribute>
+<Attribute name="statusReason" type="string">
+
+Reason code accompanying `status` when authentication was not fully successful.
+
+</Attribute>
+<Attribute name="exemption" type="enum">
+
+PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+Possible values: `lowValue`, `scp`, `trusted`, `tra`, `delegated`.
+
+</Attribute>
+<Attribute name="tokenCryptogram" type="string">
+
+UCAF (Mastercard, base64, up to 32 chars) or TAVV (Visa, base64, 40 chars) cryptogram.
+
+</Attribute>
+<Attribute name="tokenEMV" type="string">
+
+ICC data (Mastercard only), hex-encoded, up to 512 characters.
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+every card-not-present authorization; VINR falls back to conservative defaults (and logs
+a warning) for any field left out, which can reduce approval rates.
+
+<Attributes>
+<Attribute name="acceptHeader" type="string">
+
+The browser's `Accept` header value.
+
+</Attribute>
+<Attribute name="notificationURL" type="string">
+
+URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+
+</Attribute>
+<Attribute name="browserLanguage" type="string">
+
+Browser's configured language, e.g. `en-US`.
+
+</Attribute>
+<Attribute name="screenHeight" type="string">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="string">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="colorDepth" type="string">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="timeZone" type="string">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="ipAddress" type="string">
+
+Cardholder's IP address as seen by your own server.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="customer" type="object" expandable>
+
+Links this transaction to one of your own customer records.
+
+<Attributes>
+<Attribute name="customerId" type="string (UUID)">
+
+Your customer identifier, echoed back on the transaction record.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="mcc" type="string">
+
+Merchant category code to submit for this transaction, if different from your account's default.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object) or [ThreeDSChallengeResponse](/api-reference/3d-secure#the-3ds-challenge-object)
+
+The initial subscription charge was processed; inspect `code`. A `code` of `6000`
+means the body is a `ThreeDSChallengeResponse`.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-createsubscription"
+  title="Create a subscription (initial charge)"
   method="POST"
-  path="/v1/subscriptions"
+  path="/payments/subscription"
   request={{
-    curl: `curl -X POST https://api.vinr.com/v1/subscriptions \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d customer=cust_8aZ2 \\
-  -d price=price_monthly_pro`,
-    node: `import { Vinr } from '@vinr/sdk';
+    curl: `curl -X POST "https://edge.vinr.com/payments/subscription" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 999,
+      "currency": "USD"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    },
+    "contract": {
+      "frequency": "monthly",
+      "rule": "max",
+      "amount": {
+        "value": 999,
+        "currency": "USD"
+      }
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/subscription', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 999,
+      currency: 'USD'
+    },
+    method: {
+      card: {
+        pan: '4761739001011133',
+        expiry: '2712',
+        cvv2: '737'
+      }
+    },
+    contract: {
+      frequency: 'monthly',
+      rule: 'max',
+      amount: {
+        value: 999,
+        currency: 'USD'
+      }
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
 
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const subscription = await vinr.subscriptions.create({
-  customer: 'cust_8aZ2',
-  price: 'price_monthly_pro',
-});`,
-    python: `import vinr
-
-subscription = vinr.Subscription.create(
-    customer="cust_8aZ2",
-    price="price_monthly_pro",
-)`,
-    ruby: `subscription = Vinr::Subscription.create(
-  customer: 'cust_8aZ2',
-  price: 'price_monthly_pro',
-)`,
+response = requests.post(
+    "https://edge.vinr.com/payments/subscription",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 999,
+            "currency": "USD",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "contract": {
+            "frequency": "monthly",
+            "rule": "max",
+            "amount": {
+                "value": 999,
+                "currency": "USD",
+            },
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/subscription');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 999,
+      'currency' => 'USD'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'contract' => [
+      'frequency' => 'monthly',
+      'rule' => 'max',
+      'amount' => [
+        'value' => 999,
+        'currency' => 'USD'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/subscription"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "USD"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "contract": {
+        "frequency": "monthly",
+        "rule": "max",
+        "amount": {
+          "value": 999,
+          "currency": "USD"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/subscription")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "USD"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "contract": {
+        "frequency": "monthly",
+        "rule": "max",
+        "amount": {
+          "value": 999,
+          "currency": "USD"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
   }}
   response={`{
-  "id": "sub_9Kpw1Vd",
-  "customer": "cust_8aZ2",
-  "status": "active",
-  "price": "price_monthly_pro",
-  "current_period_end": 1717200000,
-  "latest_invoice": "inv_4Tg7",
-  "created": 1716300000
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
 }`}
 />
 
-<Accordions>
-<Accordion title="Advanced (Enterprise) — billing cycle, proration, trials & metered usage">
+## Charge a subsequent subscription payment
 
-Enterprise integrations control *when* and *how* a subscription bills rather than taking the
-defaults. All parameters below are optional additions to the create call above.
+<Endpoint method="POST" path="/payments/{transactionRef}/subscription" auth={true} />
 
-| Parameter | Type | Description |
-|---|---|---|
-| `billing_cycle_anchor` | timestamp | Pin every invoice to a fixed date (e.g. bill all customers on the 1st) instead of the signup date. |
-| `proration_behavior` | enum | `create_prorations` (default), `none`, or `always_invoice` when the plan or quantity changes mid-cycle. |
-| `backdate_start_date` | timestamp | Start the subscription in the past and generate the catch-up invoice accordingly. |
-| `trial_end` | timestamp | Move to `trialing`; first charge occurs at this time. |
+<p className="api-guide-link">Guides: [Recurring payments](/docs/payments/scenarios/recurring) · [Merchant-initiated charges](/docs/payments/scenarios/merchant-initiated)</p>
 
-```ts
-const subscription = await vinr.subscriptions.create({
-  customer: 'cust_8aZ2',
-  price: 'price_monthly_pro',
-  billing_cycle_anchor: 1719792000, // bill on the 1st, not signup day
-  proration_behavior: 'none',       // don't prorate the partial first period
-  trial_end: 1718496000,
-});
-```
+A follow-up charge for an existing subscription, run on your own billing schedule
+against the `transactionRef` the initial `POST /payments/subscription` call returned. No
+card data is required; VINR replays the stored token and the mandate/frequency recorded
+for the subscription.
 
-**Multiple items & metered usage** — pass an `items` array instead of a single `price`. Metered
-prices are billed from reported usage at the end of each cycle (see
-[Usage records](/docs/api-reference/usage-records)).
+### Parameters
 
-```ts
-const subscription = await vinr.subscriptions.create({
-  customer: 'cust_8aZ2',
-  items: [
-    { price: 'price_platform_fee' },                        // flat recurring
-    { price: 'price_api_calls', usage_type: 'metered' },    // billed from usage
-  ],
-});
-```
+**Path parameters**
 
-**Invoice collection** — instead of `charge_automatically`, send an invoice the customer pays
-on terms.
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
 
-| Parameter | Type | Description |
-|---|---|---|
-| `collection_method` | enum | `charge_automatically` (default) or `send_invoice`. |
-| `days_until_due` | integer | Net terms when `collection_method=send_invoice` (e.g. `30`). |
-| `payment_behavior` | enum | `error_if_incomplete` (default) or `allow_incomplete` to create the subscription even if the first payment needs action. |
+The `transactionRef` returned by the call that created the original transaction.
 
-Always send an [idempotency key](/docs/api-reference/idempotency) on enterprise create calls so
-retries collapse to one subscription.
+</Attribute>
+</Attributes>
 
-</Accordion>
-</Accordions>
+**Request body**
 
-## Retrieve a subscription
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="method" type="object" expandable>
+
+Only needed to override the stored network token with fresh wallet/requestor data; omit to charge the stored token as-is.
+
+<Attributes>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code. Omit only when you already verified it out of band.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
+
+<Attributes>
+<Attribute name="value" type="string">
+
+The token value to charge.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code for this charge, if the cardholder is present and re-entering it.
+Sending it without `value` is rejected.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="remote" type="object" expandable>
+
+A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+the raw PAN. `token` and `expiry` are both required together when this method initiates a
+new transaction; they can be omitted only on a subsequent transaction that references a
+prior one by `transactionRef`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The network token (DPAN), in place of a PAN.
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+
+</Attribute>
+<Attribute name="walletId" type="string">
+
+Identifier for the wallet or token requestor program.
+
+</Attribute>
+<Attribute name="requestorId" type="string">
+
+Token requestor ID assigned by the network.
+
+</Attribute>
+<Attribute name="acceptorIdentifier" type="string">
+
+Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+
+</Attribute>
+<Attribute name="assuranceMethod" type="string">
+
+The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+
+</Attribute>
+<Attribute name="deviceType" type="string">
+
+The type of device the token is provisioned to.
+
+</Attribute>
+<Attribute name="storageTechnology" type="string">
+
+How the token is stored on the consumer's device.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="authentication" type="one of" expandable>
+
+3RI (3DS Requestor Initiated) authentication data, if this subsequent charge itself needs to carry a fresh authentication result.
+
+**InternalAuthentication**
+
+<Attributes>
+<Attribute name="type" type="enum" required>
+
+Possible values: `internal`.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)" required>
+
+The 3DS server transaction id from the original challenge response.
+
+</Attribute>
+<Attribute name="exemption" type="enum">
+
+PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+Possible values: `lowValue`, `scp`, `trusted`, `tra`, `delegated`.
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+every card-not-present authorization; VINR falls back to conservative defaults (and logs
+a warning) for any field left out, which can reduce approval rates.
+
+<Attributes>
+<Attribute name="acceptHeader" type="string">
+
+The browser's `Accept` header value.
+
+</Attribute>
+<Attribute name="notificationURL" type="string">
+
+URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+
+</Attribute>
+<Attribute name="browserLanguage" type="string">
+
+Browser's configured language, e.g. `en-US`.
+
+</Attribute>
+<Attribute name="screenHeight" type="string">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="string">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="colorDepth" type="string">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="timeZone" type="string">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="ipAddress" type="string">
+
+Cardholder's IP address as seen by your own server.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+**ExternalAuthentication**
+
+<Attributes>
+<Attribute name="type" type="enum" required>
+
+Possible values: `external`.
+
+</Attribute>
+<Attribute name="eci" type="string">
+
+Electronic Commerce Indicator from the scheme's authentication response.
+
+</Attribute>
+<Attribute name="authenticationValue" type="string">
+
+CAVV/AAV authentication value from the scheme's authentication response.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)">
+
+</Attribute>
+<Attribute name="dsTransID" type="string (UUID)">
+
+Directory Server transaction id.
+
+</Attribute>
+<Attribute name="protocolVersion" type="string">
+
+3DS protocol version used for the authentication.
+
+</Attribute>
+<Attribute name="status" type="string">
+
+3DS transaction status code returned by the ACS/directory server.
+
+</Attribute>
+<Attribute name="statusReason" type="string">
+
+Reason code accompanying `status` when authentication was not fully successful.
+
+</Attribute>
+<Attribute name="exemption" type="enum">
+
+PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+Possible values: `lowValue`, `scp`, `trusted`, `tra`, `delegated`.
+
+</Attribute>
+<Attribute name="tokenCryptogram" type="string">
+
+UCAF (Mastercard, base64, up to 32 chars) or TAVV (Visa, base64, 40 chars) cryptogram.
+
+</Attribute>
+<Attribute name="tokenEMV" type="string">
+
+ICC data (Mastercard only), hex-encoded, up to 512 characters.
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+every card-not-present authorization; VINR falls back to conservative defaults (and logs
+a warning) for any field left out, which can reduce approval rates.
+
+<Attributes>
+<Attribute name="acceptHeader" type="string">
+
+The browser's `Accept` header value.
+
+</Attribute>
+<Attribute name="notificationURL" type="string">
+
+URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+
+</Attribute>
+<Attribute name="browserLanguage" type="string">
+
+Browser's configured language, e.g. `en-US`.
+
+</Attribute>
+<Attribute name="screenHeight" type="string">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="string">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="colorDepth" type="string">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="timeZone" type="string">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="ipAddress" type="string">
+
+Cardholder's IP address as seen by your own server.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The subsequent charge was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
 
 <ApiExample
-  id="retrieve-subscription"
-  title="Retrieve a subscription"
-  method="GET"
-  path="/v1/subscriptions/{id}"
-  request={{
-    curl: `curl https://api.vinr.com/v1/subscriptions/sub_9Kpw1Vd \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `const subscription = await vinr.subscriptions.retrieve('sub_9Kpw1Vd');`,
-    python: `subscription = vinr.Subscription.retrieve("sub_9Kpw1Vd")`,
-    ruby: `subscription = Vinr::Subscription.retrieve('sub_9Kpw1Vd')`,
-  }}
-  response={`{
-  "id": "sub_9Kpw1Vd",
-  "customer": "cust_8aZ2",
-  "status": "active",
-  "price": "price_monthly_pro",
-  "current_period_end": 1717200000,
-  "latest_invoice": "inv_4Tg7",
-  "created": 1716300000
-}`}
-/>
-
-## Update a subscription
-
-Swap the price (an upgrade or downgrade) or schedule a cancellation at the end of the current
-period. By default a price change prorates and takes effect immediately.
-
-<ApiExample
-  id="update-subscription"
-  title="Update a subscription"
+  id="payments-chargesubsequentsubscription"
+  title="Charge a subsequent subscription payment"
   method="POST"
-  path="/v1/subscriptions/{id}"
+  path="/payments/{transactionRef}/subscription"
   request={{
-    curl: `curl -X POST https://api.vinr.com/v1/subscriptions/sub_9Kpw1Vd \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d price=price_monthly_team`,
-    node: `const subscription = await vinr.subscriptions.update('sub_9Kpw1Vd', {
-  price: 'price_monthly_team',
-});`,
-    python: `subscription = vinr.Subscription.modify(
-    "sub_9Kpw1Vd",
-    price="price_monthly_team",
-)`,
-    ruby: `subscription = Vinr::Subscription.update(
-  'sub_9Kpw1Vd',
-  { price: 'price_monthly_team' },
-)`,
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 999,
+      "currency": "USD"
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 999,
+      currency: 'USD'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 999,
+            "currency": "USD",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 999,
+      'currency' => 'USD'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "USD"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 999,
+        "currency": "USD"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
   }}
   response={`{
-  "id": "sub_9Kpw1Vd",
-  "customer": "cust_8aZ2",
-  "status": "active",
-  "price": "price_monthly_team",
-  "current_period_end": 1717200000,
-  "latest_invoice": "inv_5Rh9",
-  "created": 1716300000
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
 }`}
 />
-
-<Accordions>
-<Accordion title="Advanced (Enterprise) — cancel_at_period_end & immediate cancellation options">
-
-By default, `cancel_at_period_end: true` schedules the subscription to cancel at the end of the
-current billing period — the customer retains access until then and is not refunded.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `cancel_at_period_end` | boolean | `true` to cancel at period end rather than immediately. |
-| `proration_behavior` | enum | `create_prorations` (default), `none`, or `always_invoice` — controls whether a credit is issued for unused time on upgrade/downgrade. |
-
-```ts
-// Schedule cancellation at period end (customer keeps access until then)
-await vinr.subscriptions.update('sub_9Kpw1Vd', {
-  cancel_at_period_end: true,
-});
-
-// Reverse a scheduled cancellation
-await vinr.subscriptions.update('sub_9Kpw1Vd', {
-  cancel_at_period_end: false,
-});
-```
-
-To cancel immediately and issue a prorated credit for unused time, use the cancel endpoint (below)
-with `prorate: true`. For complex lifecycle changes (future-dated price phases, scheduled
-migrations), drive a subscription **schedule** rather than mutating the subscription directly.
-
-</Accordion>
-</Accordions>
 
 ## Cancel a subscription
 
-Cancels the subscription immediately. The customer loses access at once and no further invoices are
-generated. To cancel at the end of the current period, use `cancel_at_period_end` on the update
-endpoint instead.
+<Endpoint method="DELETE" path="/payments/{transactionRef}/subscription" auth={true} />
+
+<p className="api-guide-link">Guide: [Recurring payments](/docs/payments/scenarios/recurring)</p>
+
+Cancels the subscription and removes its stored token, so no further
+`POST /payments/{transactionRef}/subscription` charges can be made against it.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The subscription was canceled; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
 
 <ApiExample
-  id="cancel-subscription"
+  id="payments-unsubscribe"
   title="Cancel a subscription"
   method="DELETE"
-  path="/v1/subscriptions/{id}"
+  path="/payments/{transactionRef}/subscription"
   request={{
-    curl: `curl -X DELETE https://api.vinr.com/v1/subscriptions/sub_9Kpw1Vd \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `const subscription = await vinr.subscriptions.cancel('sub_9Kpw1Vd');`,
-    python: `subscription = vinr.Subscription.delete("sub_9Kpw1Vd")`,
-    ruby: `subscription = Vinr::Subscription.delete('sub_9Kpw1Vd')`,
+    curl: `curl -X DELETE "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.delete(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
   }}
   response={`{
-  "id": "sub_9Kpw1Vd",
-  "customer": "cust_8aZ2",
-  "status": "canceled",
-  "price": "price_monthly_pro",
-  "current_period_end": 1717200000,
-  "latest_invoice": "inv_4Tg7",
-  "created": 1716300000
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
 }`}
 />
 
-## List subscriptions
-
-Returns a paginated list of subscriptions. Filter by `customer`, `status`, or both.
-
-<ApiExample
-  id="list-subscriptions"
-  title="List subscriptions"
-  method="GET"
-  path="/v1/subscriptions"
-  request={{
-    curl: `curl "https://api.vinr.com/v1/subscriptions?customer=cust_8aZ2&status=active&limit=10" \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `const subscriptions = await vinr.subscriptions.list({
-  customer: 'cust_8aZ2',
-  status: 'active',
-  limit: 10,
-});`,
-    python: `subscriptions = vinr.Subscription.list(
-    customer="cust_8aZ2",
-    status="active",
-    limit=10,
-)`,
-    ruby: `subscriptions = Vinr::Subscription.list(
-  customer: 'cust_8aZ2',
-  status: 'active',
-  limit: 10,
-)`,
-  }}
-  response={`{
-  "object": "list",
-  "data": [
-    {
-      "id": "sub_9Kpw1Vd",
-      "customer": "cust_8aZ2",
-      "status": "active",
-      "price": "price_monthly_pro",
-      "current_period_end": 1717200000,
-      "latest_invoice": "inv_4Tg7",
-      "created": 1716300000
-    }
-  ],
-  "has_more": false
-}`}
-/>
-
-## Related events
-
-`subscription.created`, `subscription.updated`, `subscription.canceled`, and
-`invoice.payment_succeeded` / `invoice.payment_failed` for each billing cycle. See
-[Events](/docs/api-reference/events).

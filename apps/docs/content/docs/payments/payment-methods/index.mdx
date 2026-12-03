@@ -1,121 +1,51 @@
 ---
-title: Supported payment methods
-description: All payment method categories VINR supports, by type and region.
+title: Payment methods
+description: The payment methods VINR accepts online — cards, Google Pay, Apple Pay and Click to Pay — which integration offers each, and how to enable them.
+status: verified
+lastUpdated: "2026-10-09"
 priority: "P0"
-lastUpdated: "2026-06-04"
+pageType: landing
 ---
 
-VINR is multi-rail: a single integration unlocks cards, bank transfers, wallets, stablecoins, and local methods. You enable methods once at the account level and the same `payment` object works across all of them. Different payment methods are more dominant in certain regions, offering the right options reduces drop-off at checkout.
+Every VINR integration supports cards. Cards are also what the wallets settle through. Google Pay,
+Apple Pay and Click to Pay all resolve to a card-network transaction underneath. So they share the
+same authorization, capture, refund and dispute path as a typed-in card.
 
-VINR supports the following categories:
+The checkout surfaces are built around Visa and Mastercard. Your processing agreement decides which
+other schemes your account can settle.
 
-- [Cards](#cards)
-- [Local payment methods](#local-payment-methods)
-- [Bank transfers](#bank-transfers)
-- [Instalments](#instalments)
-- [Meal vouchers](#meal-vouchers)
-- [Wallets](#wallets)
-- [Stablecoins](#stablecoins)
+## Availability by integration
 
-Each category shares a single integration path and a consistent checkout experience. Once you integrate one method in a category, adding another requires minimal changes.
+| Method | Hosted checkout | Elements | Payments API |
+|---|---|---|---|
+| **Cards** | Yes | Yes | Yes |
+| **Google Pay** | Built in | Your own button; VINR decrypts the token | Your own button; you decrypt |
+| **Apple Pay** | Built in; VINR's merchant identity | Your own button under VINR's merchant identity; register your domain with support | Your own merchant identity and decryption |
+| **Click to Pay** | Built in | Not available | Your own SRC integration, submitted as a network token |
 
-<Callout type="info">
-  The customer sees only methods that are enabled on your account and available in their region and currency. VINR evaluates eligibility per transaction — you never hard-code a list.
-</Callout>
-
-## Cards
-
-Cards are the global default. VINR supports major international networks and regional co-badged schemes. Authorisation is instant; settlement is T+1–2. Cards support authorize-and-capture, 3DS/SCA, and saved cards for recurring billing.
-
-| Card Network | Region | Clearing Cycles |
-|---|---|---|
-| Visa | Global | T+1–2 |
-| Mastercard | Global | T+1–2 |
-| American Express | Global | T+2–3 |
-| Cartes Bancaires | Europe | T+1–2 |
-| Co-badged cards (Visa/CB, MC/CB) | Europe | T+1–2 |
-
-See [Cards](/docs/payments/payment-methods/add-payment-methods/cards) for supported brands, co-badging, CIT/MIT rules, and card product codes.
-
-## Local payment methods
-
-Local payment methods let customers pay directly from their bank account via a secure hosted flow. They are popular across Europe and convert exceptionally well in their home markets. The customer authenticates in their banking app or online bank; funds settle near-instantly with strong finality.
-
-| Method | Country | Clearing Cycles |
-|---|---|---|
-| iDEAL | Netherlands | Instant |
-| BLIK | Poland | Instant |
-| Bancontact | Belgium | Instant |
-| EPS | Austria | Instant |
-| Przelewy24 | Poland | T+1 |
-| TWINT | Switzerland | Instant |
-
-See [Local methods](/docs/payments/payment-methods/add-payment-methods/local-methods) for redirect flow details, mandate handling, and region-specific requirements.
-
-## Bank transfers
-
-Bank transfers move funds directly between bank accounts. SEPA Credit Transfer and Faster Payments are push-payment rails with strong finality — effectively irreversible once confirmed. Common for high-value B2B payments and EU consumer flows.
-
-| Type | Region / Country |
-|---|---|
-| SEPA Credit Transfer | Europe |
-| SEPA Direct Debit | Europe |
-| Faster Payments | United Kingdom |
-| BACS Direct Debit | United Kingdom |
-
-See [Bank transfers](/docs/payments/payment-methods/add-payment-methods/bank-transfers) for mandate setup, settlement timing, and recall windows.
-
-## Instalments
-
-Instalments let customers pay over time while you receive the full amount upfront. They increase average order value and conversion, particularly for higher-ticket purchases.
-
-| Global | Europe |
-|---|---|
-| Mastercard Installments | VINR flexible instalment plans |
-
-See [Instalments](/docs/payments/payment-methods/add-payment-methods/instalments) for plan configuration, eligibility rules, and Mastercard Installments onboarding.
-
-## Meal vouchers
-
-Meal vouchers are closed-loop payment rails issued by employee benefit providers. They are widely used in France and other EU markets for food and restaurant purchases, and are required by law to be accepted by qualifying merchants in some regions.
-
-| Type | Country |
-|---|---|
-| Sodexo | France |
-| Up (Edenred) | France |
-| Swile | France |
-| Ticket Restaurant | France |
-
-See [Meal vouchers](/docs/payments/payment-methods/add-payment-methods/meal-vouchers) for accepted providers, merchant eligibility, and integration details.
-
-## Wallets
-
-Wallets provide a fast, secure checkout using a saved card or stored balance. They reduce checkout friction and can improve conversion by removing manual card entry. Apple Pay and Google Pay are available wherever the customer's device and browser support them.
-
-| Type | Region / Country |
-|---|---|
-| Apple Pay | Global |
-| Google Pay | Global |
-| Revolut Pay | Europe |
-
-See [Wallets](/docs/payments/payment-methods/add-payment-methods/wallets) for domain verification, button placement, and testing requirements.
-
-## Stablecoins
-
-Stablecoins offer final, cross-border settlement with no FX spread. Funds are settled to your VINR balance once the required on-chain confirmations land. Ideal for crypto-native customers and cross-border B2B flows where traditional correspondent banking is slow or expensive.
-
-| Global |
-|---|
-| USDC |
-| EURC |
-
-See [Stablecoins](/docs/payments/payment-methods/add-payment-methods/stablecoins) for network confirmation thresholds, wallet compatibility, and sandbox testing.
-
-## Next steps
+You switch wallets on per checkout configuration (`enableGooglePay`, `enableApplePay`,
+`enableClickToPay`). Ask your account manager to do this. See
+[Customize hosted checkout](/docs/payments/checkout/customize).
 
 <Cards>
-  <Card title="Add payment methods" href="/docs/payments/payment-methods/add-payment-methods" description="Enable cards, wallets, local methods, instalments, stablecoins, and more." />
-  <Card title="Manage payment methods" href="/docs/payments/payment-methods/manage-payment-methods" description="Save, update, and tokenise payment methods for future use." />
-  <Card title="How payments work" href="/docs/payments/how-payments-work" description="The core payment object and flow shared by every rail." />
-  <Card title="Accept a payment" href="/docs/guides/accept-a-payment" description="A runnable end-to-end integration guide." />
+<Card title="Cards" href="/docs/payments/payment-methods/cards">How the card payload differs by integration, the PCI boundary each one draws, and the schemes.</Card>
+<Card title="Google Pay" href="/docs/payments/payment-methods/google-pay">Enable it on hosted checkout, build your own button for Elements with VINR's gateway id, or decrypt the token yourself for the Payments API.</Card>
+<Card title="Apple Pay" href="/docs/payments/payment-methods/apple-pay">Domain verification and merchant validation on each integration, and submitting the Apple Pay token.</Card>
+<Card title="Click to Pay" href="/docs/payments/payment-methods/click-to-pay">Mastercard's network-token wallet on hosted checkout, and the Direct API path for your own integration.</Card>
 </Cards>
+
+## Methods VINR does not offer
+
+VINR accepts cards, Google Pay, Apple Pay and Click to Pay. VINR doesn't offer these methods:
+
+- Local bank methods
+- Bank transfers
+- Meal vouchers
+- Buy-now-pay-later
+- Instalments
+- Crypto
+- Gift cards
+
+## Related
+
+- [Payment methods — API reference](/api-reference/payment-methods)

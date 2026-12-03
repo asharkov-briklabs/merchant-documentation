@@ -2,7 +2,7 @@ import type * as PageTree from "fumadocs-core/page-tree";
 
 /**
  * Extracts the first path segment under /docs from a pathname.
- * "/docs/payments/payment-operations/refund" → "payments"
+ * "/docs/payments/operations/refunds" → "payments"
  * "/docs" or "/" → null (no drill-in at the root)
  */
 export function getSectionSlug(pathname: string): string | null {

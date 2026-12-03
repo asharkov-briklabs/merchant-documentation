@@ -1,0 +1,53 @@
+---
+title: Accept donations
+description: Take donations with custom-amount payment links, offer a round-up donation at checkout, set up the recipient, and see how donations appear in reports and settlement.
+status: confirmed
+questions: ["Q-PAY-ADV-06"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+VINR supports three ways to take a donation: a **payment link** with a customer-chosen amount, a
+**round-up** prompt at checkout, and a fixed-amount donation prompt. All settle like any other card
+payment to the account that took them.
+
+## Custom-amount payment links
+
+A [payment link](/docs/payments/payment-links) can be set up with a
+customer-chosen amount: a `minimumAmount` and `maximumAmount` bound what the donor may enter, and
+`presetAmounts` offers suggested values (for example 5, 10, 25). The donor opens the link, picks or
+types an amount, and pays on the hosted page. Set `afterPaymentBehavior` to `confirmation` with an
+`afterPaymentImageUrl` for a thank-you screen, or to `redirect` to return to your site.
+
+Links are created by VINR support today — ask for one per campaign so each campaign reports
+separately.
+
+## Round-up and fixed-amount prompts at checkout
+
+On hosted checkout the page can ask the customer, before payment, whether to **round up** the total
+to the next whole unit for a chosen cause, or add a fixed amount. If the customer accepts, the
+donation is added as its own line item and the session total is increased server-side; the customer
+sees both the purchase and the donation on the page and on your confirmation.
+
+VINR engineering is confirming the configuration fields for the prompt (the recipient, the rounding
+rule, the fixed amounts) on the checkout configuration and on `POST /checkout/session`, and whether
+the prompt is available in Elements; this page will carry the exact fields once confirmed.
+
+## Who receives the money
+
+Donations are collected in **your** name and settle to **your** account, with the purchase they were
+added to. Passing the money to the charity, and any receipt the donor needs for tax purposes, is your
+responsibility under your agreement with the charity. VINR does not pay charities directly.
+
+## Reports and settlement
+
+A donation appears as a separate line item on the session result and as its own amount on the
+transaction's purchase data, so the [Transactions](/docs/operations/reports) and Settlement
+reports can total donations per campaign. Refund a donation the way you refund any part of a
+payment — see [Refunds](/docs/payments/operations/refunds).
+
+## Related
+
+- [Payment links](/docs/payments/payment-links)
+- [Online tips](/docs/payments/online-tipping)
+- [Customize hosted checkout](/docs/payments/checkout/customize)

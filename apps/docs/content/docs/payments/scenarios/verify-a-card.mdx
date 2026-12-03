@@ -1,0 +1,257 @@
+---
+title: "Verify a card"
+description: "Check that a card is valid without charging it."
+status: verified
+source: "https://docs.vinr.com/docs/payments/scenarios/verify-a-card"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+**Available with the [Direct API](/docs/payments/direct-api). To verify a card in
+[Elements](/docs/payments/elements), see [Verify a card with
+Elements](/docs/payments/scenarios/verify-a-card-with-elements).**
+
+Check that a card exists and is in good standing before you rely on it. Do this when a customer
+first adds a card to their account, or before you put it on file for later charges. VINR
+runs this as a zero-amount authorization. Nothing is reserved or charged. The issuer still
+validates the card and, if you ask for them, its address and security code.
+
+A verification doesn't save the card. To save a card without charging it, send a zero-amount
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization) with
+`processing.saveCard: true`. See [Save a card without charging
+it](/docs/payments/scenarios/save-a-card#save-a-card-without-charging-it).
+
+## Verify a card
+
+Call [`verifyCardholderData`](/api-reference/verification#verify-cardholder-data) with the
+card. `amount` is normally omitted — verification runs as a zero-amount check regardless of
+what you send.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/verification \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "method": {
+      "card": { "pan": "4761739001011133", "expiry": "2712", "cvv2": "737" }
+    },
+    "billingAddress": { "country": "US", "postCode": "10001" },
+    "cardholder": { "firstName": "John", "lastName": "Smith" }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/verification', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    },
+    "billingAddress": {
+      "country": "US",
+      "postCode": "10001"
+    },
+    "cardholder": {
+      "firstName": "John",
+      "lastName": "Smith"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/verification",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "billingAddress": {
+            "country": "US",
+            "postCode": "10001",
+        },
+        "cardholder": {
+            "firstName": "John",
+            "lastName": "Smith",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/verification');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'billingAddress' => [
+      'country' => 'US',
+      'postCode' => '10001'
+    ],
+    'cardholder' => [
+      'firstName' => 'John',
+      'lastName' => 'Smith'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/verification"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "billingAddress": {
+        "country": "US",
+        "postCode": "10001"
+      },
+      "cardholder": {
+        "firstName": "John",
+        "lastName": "Smith"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/verification")
+{
+    Content = new StringContent("""
+{
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "billingAddress": {
+        "country": "US",
+        "postCode": "10001"
+      },
+      "cardholder": {
+        "firstName": "John",
+        "lastName": "Smith"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+A stored token can't be used here — verification only accepts `method.card` or
+`method.remote` (a network token).
+
+## What gets checked
+
+By default, verification only confirms the card itself is valid. Send more fields to run
+additional checks in the same call:
+
+- **`billingAddress`** — runs the scheme's address verification service (AVS).
+- **`card.cvv2`** — checks the card's security code.
+- **`cardholder.firstName` and `cardholder.lastName`** — check the name on the account, sent to
+  the issuer in exactly these parts. Without them, `cardholder.cardholderName` is split on
+  spaces and checked instead. This account name inquiry works for Visa and Mastercard cards.
+
+## Reading the result
+
+Inspect `code` first — a non-`2xxx` code means the card itself failed (see [Response
+codes](/docs/developers/response-codes)). For the checks you asked for, read `details`:
+
+```json
+{
+  "code": "2000",
+  "message": "Approved",
+  "details": {
+    "authIdentCode": "123456",
+    "avsResultCode": "Y",
+    "cvv2ResultCode": "M",
+    "aniResultCode": "M"
+  }
+}
+```
+
+`avsResultCode`, `cvv2ResultCode` and `aniResultCode` are only present when you sent the matching
+input field. VINR passes the AVS and CVV2 values through as the scheme returned them.
+`aniResultCode` is VINR's own combined value. It combines Mastercard's sender name validation and
+Visa's account name request result.
+[Verification results](/docs/developers/response-codes/verification-results) lists every value.
+
+Treat a mismatch as a signal to ask the customer to re-check their details, not as a hard decline
+on its own. AVS and CVV mismatches are common with genuine cardholders. Causes include a slightly
+different billing address format, or a card issued in another country.
+
+## Next steps
+
+<Cards>
+<Card title="Find a payment" href="/docs/payments/operations/find-a-payment">Look up a transaction once you've charged the card you verified.</Card>
+<Card title="Response codes" href="/docs/developers/response-codes">What a non-`2xxx` `code` on the verification call means.</Card>
+<Card title="Declines and retries" href="/docs/payments/operations/declines">For how to read a failed verification.</Card>
+</Cards>
+

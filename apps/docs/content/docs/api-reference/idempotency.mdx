@@ -1,136 +1,121 @@
 ---
-title: Idempotent requests
-description: Retry safely with idempotency keys.
-priority: "P1"
-lastUpdated: "2026-05-30"
+title: Idempotency
+description: Which VINR calls are safe to retry after a timeout, which are not, and how to recover when you can't tell whether a request went through.
+priority: "P0"
+lastUpdated: "2026-10-08"
 ---
 
-Networks fail mid-flight. A timeout, a dropped connection, or an over-eager retry can leave you unsure whether a `POST /payments` actually charged a customer. Idempotency keys let you retry any mutating request safely: VINR remembers the first response and replays it instead of performing the operation twice.
+A network timeout doesn't tell you whether the request reached VINR. Whether you can safely retry it
+depends entirely on which call you're retrying. Unlike Stripe, there is no single `Idempotency-Key`
+behaviour that applies everywhere — each API handles it differently.
 
-## When to use idempotency keys
+| Call | Safe to retry? | How |
+|---|---|---|
+| Hosted checkout payment | Yes, handled for you | The hosted page generates and deduplicates its own key |
+| `POST /checkout/intent/{id}/process` (Elements) | **No** | No guard at all — prevent double submits in your page |
+| Payments API (`/payments/*`) | **No** | `Idempotency-Key` is accepted but not enforced today |
+| `POST /transactions/{txRef}/refund` and `/reverse` | Yes | Key derived from transaction + amount + currency |
+| `POST /pos-transactions` (In-person) | Yes | Your own `requestId` is the key |
 
-Send an idempotency key on every `POST` that creates or mutates a resource — payments, refunds, subscriptions, redemptions, payouts. `GET`, `PUT`, and `DELETE` requests are already idempotent by definition and ignore the header.
+## Hosted checkout — handled for you
 
-The SDK generates a key automatically for create calls, so the safe path is the default path. Supply your own key when you want a single business action (one checkout, one order) to map to exactly one VINR resource even across process restarts and retries.
+The hosted checkout page submits the payment itself, with an `Idempotency-Key` it generates and
+genuinely deduplicates on: a doubled click or a page retry replays the first attempt's outcome instead
+of authorizing twice. This happens entirely inside VINR's page — there's nothing for you to build. Your
+server only ever sees the final result, from [`GET /checkout/session/{id}/result`](/api-reference/sessions#get-the-outcome-of-a-completed-session).
 
-## Idempotency-Key header
+## Elements — no guard on process
 
-Pass a unique value (we recommend a UUID v4) in the `Idempotency-Key` request header. Keys are scoped to your account and to the endpoint, and may be up to 255 characters.
+[`POST /checkout/intent/{id}/process`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent)
+has no `Idempotency-Key` and no deduplication of any kind. If your page calls it twice for the same
+intent — a network timeout you retried, a doubled click — VINR processes both as independent attempts,
+which can authorize the card twice. Guard against this on your own page: disable the pay button once
+`submit()` has fired, and don't call process again until you have a result or the customer explicitly
+retries. The SDK helps — a second `sdk.submit()` while one is in flight returns the same promise.
 
-<Tabs items={["SDK", "cURL"]}>
-<Tab value="SDK">
+## Payments API — no deduplication today
 
-```ts
-import { Vinr } from '@vinr/sdk';
-import { randomUUID } from 'node:crypto';
+The Payments API accepts an `Idempotency-Key` header, but sending one does **not** currently guard
+against a duplicate submission: an identical retry is processed as a new attempt, not replayed. Treat
+every [authorization](/api-reference/authorizations), capture, [refund](/api-reference/refunds) and
+similar call as **not safely retryable** on a timeout or a dropped connection.
 
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
+Because there is also no way to look up a payment on this API after the fact (no
+`GET /payments/{transactionRef}`), recover deliberately rather than retrying blind:
 
-// Derive a stable key from your own order so retries collapse to one payment.
-const key = `order-${order.id}`; // or randomUUID()
+- **You received a `transactionRef`** before the failure (the connection dropped after the response
+  started, or you're unsure whether a later call such as an increment or a capture went through) —
+  check the record with the [Transactions API](/api-reference/transactions), and for an authorization
+  you no longer want, release it explicitly with [cancel or reverse](/api-reference/authorizations#cancel-fully-reverse-an-authorization)
+  rather than authorizing again.
+- **You never received a `transactionRef`** — you can't tell whether the card was charged. Search the
+  [Transactions API](/api-reference/transactions) by amount, currency and time, or contact
+  [support](https://support.vinr.com) with the `Brik-Trace-Id` from the failed request, rather than
+  resubmitting the same charge speculatively.
 
-const payment = await vinr.payments.create(
-  {
-    amount: 4500,
-    currency: 'EUR',
-    description: 'Order #1042',
-    returnUrl: 'https://shop.example.com/return',
-  },
-  { idempotencyKey: key },
-);
+## Transactions API — safe to retry
 
-console.log(payment.id); // pay_... — identical on every retry
-```
+[Refund](/api-reference/transaction-operations#refund-a-transaction) and
+[reverse](/api-reference/transaction-operations#reverse-a-transaction) derive their downstream
+idempotency key from the transaction, the amount and the currency. An identical retry after a network
+failure reaches the same outcome rather than a second money movement; a retry with a *different*
+amount is a new attempt.
 
-</Tab>
-<Tab value="cURL">
+## In-person API — your `requestId` is the key
 
-```bash
-curl -X POST https://api.vinr.com/v1/payments \
-  -H "X-Api-Key: $VINR_SECRET_KEY" \
-  -H "Idempotency-Key: order-1042" \
-  -H "Content-Type: application/json" \
+On [`POST /pos-transactions`](/api-reference/pos-transactions#run-a-card-operation-on-a-terminal-canonical-dialect)
+you supply `requestId`, unique within your account. Resend the same key with the same payload and you
+get back the existing request in whatever state it is in — never a second charge. The same key with a
+different payload is refused with `409 IDEMPOTENCY_MISMATCH`. "Same payload" compares `operation`,
+`amountMinor`, `tipMinor`, `currency`, `parentOrderCode`, `chargingSessionId` and the resolved
+terminal.
+
+<ApiExample
+  id="idempotency-pos"
+  title="Safe retry with requestId"
+  method="POST"
+  path="/pos-transactions"
+  request={{
+    curl: `# Send the same requestId and payload again after a timeout.
+curl -X POST "https://api.vinr.com/pos-transactions" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
   -d '{
-    "amount": 4500,
-    "currency": "EUR",
-    "description": "Order #1042",
-    "returnUrl": "https://shop.example.com/return"
-  }'
-```
-
-</Tab>
-</Tabs>
-
-<Callout type="info">
-Use one key per logical action, not per HTTP attempt. Generate the key once before the first request and reuse the same value for every retry of that action.
-</Callout>
-
-## Behavior on replay
-
-The first request for a given key executes normally. VINR stores the resulting status code and response body keyed by the request. Any subsequent request that presents the same key returns the stored response without re-running the operation — so a network retry never produces a second charge.
-
-Replayed responses carry an `Idempotent-Replayed: true` header so you can distinguish a fresh result from a cached one in logs.
-
-<Steps>
-
-### First request
-
-`POST /payments` with `Idempotency-Key: order-1042` creates `pay_3Nf...` and returns `201 Created`. VINR records the key, the request fingerprint, and the response.
-
-### Retry after a timeout
-
-Your client never saw the first response and retries with the same key. VINR recognizes the key, skips creation, and replays the original `201` body with `Idempotent-Replayed: true`. No second payment exists.
-
-### Concurrent retries
-
-If a second request with the same key arrives while the first is still in flight, VINR returns `409 Conflict` with code `idempotency_in_progress`. Back off and retry; the completed result will be replayed once the original finishes.
-
-</Steps>
-
-## Key lifetime
-
-VINR retains idempotency keys for **24 hours** after the first request. Within that window, reusing a key replays the stored response. After it expires the key is forgotten, and reusing it will execute the operation again as if new.
-
-<TypeTable
-  type={{
-    "Idempotency-Key": { type: "string", description: "Client-supplied unique key, up to 255 chars. UUID v4 recommended.", default: "SDK auto-generates" },
-    retention: { type: "duration", description: "How long a key and its response are cached", default: "24 hours" },
-    scope: { type: "string", description: "Keys are unique per account + endpoint" },
-    "Idempotent-Replayed": { type: "boolean (response header)", description: "Present and true when the response was served from cache" },
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 1999,
+    "currency": "EUR"
+  }'`,
+    node: `// A retry with the same requestId returns the existing row — never a second sale.
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: { 'X-Api-Key': process.env.VINR_API_KEY, 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    terminalId: '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    requestId: \`order-\${order.id}-sale-1\`,
+    operation: 'SALE',
+    amountMinor: 1999,
+    currency: 'EUR',
+  }),
+});`,
   }}
+  response={`{
+  "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "requestId": "order-40218-sale-1",
+  "status": "ANSWERED",
+  "operation": "SALE",
+  "amountMinor": 1999,
+  "currencyCode": "EUR",
+  "result": { "responseCode": "00", "orderCode": "1069120310000201" }
+}`}
 />
 
-<Callout type="warn">
-Choose keys that you do not need to reuse within 24 hours for a *different* payload. If a key from yesterday's order collides with today's request body, you will get a `409 idempotency_key_reuse` error (see below).
-</Callout>
+Remember that an `UNKNOWN` outcome on a POS transaction means a card **may** have been charged —
+never retry it as if it had failed. See [POS transactions](/api-reference/pos-transactions).
 
-## Conflicts
+## Related
 
-VINR fingerprints the request body the first time it sees a key. If the same key arrives later with a **different** payload, the request is rejected — this protects you from accidentally charging a new amount under a stale key.
-
-```json
-{
-  "error": {
-    "type": "invalid_request_error",
-    "code": "idempotency_key_reuse",
-    "message": "This Idempotency-Key was already used with a different request body.",
-    "status": 409
-  }
-}
-```
-
-| Code | Status | Meaning | What to do |
-|---|---|---|---|
-| `idempotency_in_progress` | 409 | A request with this key is still processing | Back off and retry; the original result will be replayed |
-| `idempotency_key_reuse` | 409 | Key reused with a different request body | Use a fresh key for the new action |
-| `idempotency_key_too_long` | 400 | Key exceeds 255 characters | Shorten the key (use a UUID or hashed order id) |
-
-When you receive `idempotency_in_progress`, retry with exponential backoff (for example 1s, 2s, 4s) using the **same** key. Never switch keys to escape the conflict — that is exactly how duplicate charges happen.
-
-## Next steps
-
-<Cards>
-<Card title="API Reference" href="/docs/api-reference" description="Base URLs, authentication, resources, and error codes." />
-<Card title="Errors & retries" href="/docs/troubleshooting" description="Error shapes, HTTP status codes, and safe retry strategies." />
-<Card title="Webhooks" href="/docs/integration" description="Verify and de-duplicate event deliveries alongside idempotent writes." />
-</Cards>
+- [Errors](/api-reference/errors) — what each API returns when a request fails.
+- [Cancel and reverse](/docs/payments/operations/cancel-and-reverse) — releasing a hold you're not sure
+  you meant to create.

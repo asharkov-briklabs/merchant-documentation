@@ -1,142 +1,160 @@
 ---
 title: Authentication
-description: Authenticate API requests with secret and publishable keys.
-priority: "P1"
-lastUpdated: "2026-05-30"
+description: Authenticate every server call with your API key, and understand roles, surfaces and which calls take no key at all.
+priority: "P0"
+lastUpdated: "2026-10-08"
 ---
 
-Every VINR API request is authenticated with an API key tied to your account and environment. This page covers the two key types, how to send them, how to rotate them safely, and how to scope restricted keys so a leaked credential can do as little damage as possible.
+Every server call to VINR — the Payments and Checkout APIs on `edge.vinr.com`, the Transactions and
+In-person APIs on `api.vinr.com` — carries your API key in an `X-Api-Key` header. There is no
+separate publishable key, no bearer token exchange and no per-request signing: the header alone is
+your credential.
 
-## Key types
-
-VINR issues three kinds of keys. They are not interchangeable — using the wrong type returns `401 Unauthorized`.
-
-| Key | Prefix | Where it lives | Can do |
-|---|---|---|---|
-| Secret key | `sk_live_` / `sk_test_` | Your server only | Full read/write on every resource |
-| Publishable key | `pk_live_` / `pk_test_` | Browser / mobile client | Tokenize cards, create client sessions |
-| Restricted key | `rk_live_` / `rk_test_` | Your server only | A scoped subset you define |
-
-The `_live_` and `_test_` infixes select the environment. A `_test_` key only works against `https://sandbox.api.vinr.com` and never touches real money or real settlements.
-
-<Callout type="error">
-The secret key grants full account access. Never embed it in client-side code, mobile apps, public repositories, or analytics tools. If a secret key is exposed, roll it immediately (see [Key rotation](#key-rotation)).
-</Callout>
-
-## Sending the key
-
-Authenticate by passing the secret key as a Bearer token in the `Authorization` header, or as `X-Api-Key` — both are accepted. The SDK reads the key from your constructor and attaches the header on every call.
-
-<Tabs items={["SDK", "cURL", "Bearer"]}>
-<Tab value="SDK">
-```ts
-import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({
-  secretKey: process.env.VINR_SECRET_KEY, // sk_live_... or sk_test_...
-});
-
-const payment = await vinr.payments.create({
-  amount: 1000, // EUR 10.00 in minor units
-  currency: 'EUR',
-  returnUrl: 'https://shop.example.com/return',
-});
+```http
+X-Api-Key: api_5f2b9c7a1e4d8036aa19c7e2b4f1d0a3
 ```
-</Tab>
-<Tab value="cURL">
-```bash
-curl https://api.vinr.com/v1/payments \
-  -H "X-Api-Key: $VINR_SECRET_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{ "amount": 1000, "currency": "EUR", "returnUrl": "https://shop.example.com/return" }'
-```
-</Tab>
-<Tab value="Bearer">
-```bash
-curl https://api.vinr.com/v1/payments \
-  -H "Authorization: Bearer $VINR_SECRET_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{ "amount": 1000, "currency": "EUR", "returnUrl": "https://shop.example.com/return" }'
-```
-</Tab>
-</Tabs>
 
-All requests must use HTTPS. Calls over plain HTTP are refused before the key is read, so the credential is never transmitted in the clear. Keep keys in environment variables or a secrets manager — never hard-code them.
+A key is the string `api_` followed by 32 lowercase hex characters. It identifies exactly one
+merchant account.
 
-## Publishable keys in the client
-
-The publishable key is safe to ship to browsers and mobile apps. It can only create short-lived client sessions and tokenize payment details; it cannot read customers, list payments, or issue refunds.
-
-```ts
-// Browser bundle — publishable key only.
-const session = await fetch('https://api.vinr.com/v1/client_sessions', {
+<ApiExample
+  id="auth-example"
+  title="Authenticated request"
+  method="POST"
+  path="/payments/authorization"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/authorization" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "amount": { "value": 1999, "currency": "EUR" }, "method": { "token": { "value": "dx5jaAk333Akom" } } }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/authorization', {
   method: 'POST',
-  headers: { 'X-Api-Key': 'pk_live_your_publishable_key' },
-}).then((r) => r.json());
-// session.clientSecret is handed to the VINR payment element.
-```
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: { value: 1999, currency: 'EUR' },
+    method: { token: { value: 'dx5jaAk333Akom' } },
+  }),
+});`,
+    python: `import os, requests
 
-## Key rotation
-
-Rotate keys on a schedule and immediately on any suspected exposure. VINR supports overlapping keys so you can roll without downtime: the new key is live the moment it is created, and the old key keeps working until you revoke it.
-
-<Steps>
-
-### Create a replacement key
-
-In the Dashboard under **Developers -> API keys**, click **Roll key**. VINR generates a new secret and marks the old one for deprecation. You now have two valid keys.
-
-### Deploy the new key
-
-Update `VINR_SECRET_KEY` in your secrets store and redeploy every service that calls the API. Confirm traffic is flowing on the new key — the key list shows a **Last used** timestamp per key.
-
-### Revoke the old key
-
-Once no service has used the old key for at least one deploy cycle, click **Revoke**. From that instant any request bearing the old key returns `401`.
-
-</Steps>
-
-<Callout type="warn">
-Revoking a key is immediate and irreversible. Confirm the new key is serving all production traffic before you revoke — there is no grace period after revocation.
-</Callout>
-
-## Restricted keys
-
-Restricted keys (`rk_`) let you grant the minimum access a workload needs. A reporting job that only reads settlements should never hold a full secret key. You define per-resource permissions of `none`, `read`, or `write` when creating the key.
-
-<TypeTable
-  type={{
-    name: { type: "string", description: "Human-readable label shown in the Dashboard" },
-    permissions: { type: "Record<string, 'none' | 'read' | 'write'>", description: "Per-resource access map; 'write' implies 'read'", default: "all none" },
-    environment: { type: "'live' | 'test'", description: "Which environment the key operates in", default: "live" },
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={"amount": {"value": 1999, "currency": "EUR"}, "method": {"token": {"value": "dx5jaAk333Akom"}}},
+)`,
+    java: `HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+        { "amount": { "value": 1999, "currency": "EUR" }, "method": { "token": { "value": "dx5jaAk333Akom" } } }
+        """))
+    .build();
+HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var response = await client.PostAsync("https://edge.vinr.com/payments/authorization",
+    new StringContent("""{ "amount": { "value": 1999, "currency": "EUR" }, "method": { "token": { "value": "dx5jaAk333Akom" } } }""",
+        Encoding.UTF8, "application/json"));`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_POST => true,
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode(['amount' => ['value' => 1999, 'currency' => 'EUR'], 'method' => ['token' => ['value' => 'dx5jaAk333Akom']]]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
   }}
+  response={`HTTP/1.1 200 OK
+Brik-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736
+
+{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved"
+}`}
 />
 
-```ts
-// Create a read-only reporting key scoped to settlements and payouts.
-const key = await vinr.apiKeys.create({
-  name: 'finance-reporting',
-  permissions: {
-    settlements: 'read',
-    payouts: 'read',
-    payments: 'read',
-  },
-});
-
-console.log(key.id);     // rk_...
-console.log(key.secret); // shown once — store it now
-```
-
-The full `secret` is returned only at creation time and is never retrievable again. If you lose it, roll the key. A request that exceeds a restricted key's scope — for example calling `POST /refunds` with a key that has `refunds: read` — returns `403 Forbidden` rather than `401`, so you can distinguish a missing key from an under-scoped one.
-
-<Callout type="info">
-Restricted keys cannot create or modify other API keys, and they cannot read your account's billing details. Use them freely for CI, cron jobs, and third-party integrations.
+<Callout type="warn" title="Keep the key on your server">
+Your API key must never reach a browser, a mobile app, or any client you don't control. Every call
+that needs it — creating a session, an intent, or a Payments API authorization — is made from your
+own backend. Everything downstream (the hosted checkout page, an Elements form, the browser driving
+a session to completion) is authenticated by the session or intent id instead and takes no key.
 </Callout>
 
-## Next steps
+## One key, two hosts
 
-<Cards>
-<Card title="API Reference" href="/docs/api-reference" description="Endpoints, parameters, and the response format your keys unlock." />
-<Card title="Webhooks" href="/docs/integration/webhooks" description="Verify event signatures with the x-vinr-signature header." />
-<Card title="Operations & security" href="/docs/operations" description="Secrets management, key hygiene, and incident response." />
-</Cards>
+The same key authenticates on both hosts: `edge.vinr.com` for online payments (Payments and
+Checkout APIs) and `api.vinr.com` for the Transactions and In-person APIs. Switching environments is
+a configuration change, not a code change — live and sandbox are separate deployments with their
+own keys, and a key from one never authenticates against the other.
+
+## Calls that take no key
+
+The Checkout API has two credential models on one API. `POST /checkout/session` and
+`POST /checkout/intent` are made from your backend and carry your key. **Every other `/checkout/*`
+call is made by the browser** — from the hosted checkout page or from an Elements form — and carries
+no API key at all: the session id or payment-intent id in the path identifies what the call acts on.
+
+That makes the id a bearer credential. Keep it between your server and the customer's browser, don't
+log it, and never put it anywhere a third party could read it. Each endpoint in this reference states
+whether it requires the key.
+
+## Create a key
+
+Open **Settings → API Keys → Add API Key** in the VINR dashboard (the VINR Dashboard), give the key a name and
+a role, and save. The key is shown **once**; copy it to your secret store immediately. If you lose it,
+create a new one — the dashboard never displays it again. Only a dashboard user with the **Admin** or
+**Developer** role can manage keys.
+
+## Roles
+
+A key's role limits what it can call, independently of which host it's used on. Pick the narrowest
+role that covers what your integration actually does.
+
+| Role | Covers |
+|---|---|
+| **Developer** | Online payments — creating checkout sessions, intents and Payments API authorizations — plus read access to payments, customers and terminals. |
+| **Operations** | Everything Developer covers, plus cloud POS payments, refunds, customers, payment links, and location and terminal setup. |
+| **Admin** | Everything the account allows, including managing API keys themselves. |
+| **Finance** | Report exports and refunds. |
+| **Risk** | Risk rules and transaction review. |
+| **Analyst** | Read-only reporting. |
+
+Each Transactions and In-person endpoint names the roles it needs. A key that authenticates but
+lacks the role gets `403` with a plain-text body.
+
+## Surfaces and scope
+
+Behind the role, a key carries one or two **surfaces**:
+
+- **`TRANSACT`** — the card-acceptance edge (Payments and Checkout APIs). Bound to a single account.
+- **`MANAGE`** — the management APIs (Transactions and In-person). A key minted at **Account** level sees
+  that account; one minted at Merchant, Organization, Partner, Platform or Acquirer level sees every
+  account beneath it, and can narrow a call with `accountId`.
+
+A key used on the wrong surface gets `401` with an empty body — the same response as a missing or
+unrecognized key.
+
+## Rotate or revoke a key
+
+There is no rotation endpoint. Create the replacement key first, switch your configuration to it, then
+delete the old one from **Settings → API Keys**. Deletion is immediate and permanent.
+
+## Storing keys
+
+- Keep the key in your server's secret store or environment configuration — never in source control,
+  a client bundle or a log line.
+- Use a different key per environment (live, sandbox, staging), so a leak in one never exposes another.
+- Create one key per system that calls VINR, each with the narrowest role, so you can revoke one
+  without touching the others.
+
+## Related
+
+- [Environments](/api-reference/environments) — hosts, sandbox status and test cards.
+- [API keys and environments](/docs/developers/api-keys) — the guide version of this page.
+- [Security](/docs/developers/security) — keeping card data out of your systems.

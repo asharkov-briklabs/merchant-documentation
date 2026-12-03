@@ -1,0 +1,198 @@
+---
+title: "Apple Pay merchant validation"
+description: "Obtain the Apple Pay merchant session your own Apple Pay button needs, using VINR's merchant identity."
+api: "Checkout API"
+generated: true
+priority: "P0"
+---
+
+When you build your own Apple Pay button on top of [Elements](/docs/payments/elements), Apple Pay JS asks
+your page to validate the merchant. This endpoint proxies that request to Apple using **VINR's** Apple Pay merchant
+identity and certificate, and returns the merchant session you pass to `session.completeMerchantValidation()`.
+
+Your domain must be registered under VINR's merchant identity first — ask support. Hosted checkout calls this
+endpoint itself; you never call it for that integration. See [Apple Pay](/docs/payments/payment-methods/apple-pay).
+
+<EndpointList base="https://edge.vinr.com">
+
+- <code>POST</code> [`/checkout/apple-pay/validate-merchant`](#validate-an-apple-pay-merchant-session) — Validate an Apple Pay merchant session
+
+</EndpointList>
+
+## The merchant session object
+
+Apple's merchant session, passed straight to Apple Pay JS.
+
+Apple's merchant session, passed straight to Apple Pay JS's `session.completeMerchantValidation()`.
+
+<Attributes>
+<Attribute name="epochTimestamp" type="integer">
+
+Epoch timestamp in milliseconds.
+
+</Attribute>
+<Attribute name="expiresAt" type="integer">
+
+Epoch timestamp at which the session expires.
+
+</Attribute>
+<Attribute name="merchantSessionIdentifier" type="string">
+
+</Attribute>
+<Attribute name="nonce" type="string">
+
+</Attribute>
+<Attribute name="merchantIdentifier" type="string">
+
+VINR's own Apple Pay merchant identifier, not yours.
+
+</Attribute>
+<Attribute name="domainName" type="string">
+
+</Attribute>
+<Attribute name="displayName" type="string">
+
+</Attribute>
+<Attribute name="signature" type="string">
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-apple-pay-applepaymerchantsession"
+  title="The merchant session object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Validate an Apple Pay merchant session
+
+<Endpoint method="POST" path="/checkout/apple-pay/validate-merchant" auth={false} />
+
+<p className="api-guide-link">Guide: [Apple Pay](/docs/payments/payment-methods/apple-pay)</p>
+
+Called by your own page when you build the Apple Pay button yourself for Elements.
+Proxies the request to Apple using VINR's own Apple Pay merchant identity and certificate,
+and returns the merchant session Apple Pay JS needs for
+`session.completeMerchantValidation()`.
+
+`domain` must be the domain your page is served from, and VINR must have that domain
+registered under its Apple Pay merchant identity first — see
+[Apple Pay](/docs/payments/payment-methods/apple-pay). Hosted checkout calls this
+endpoint itself; you never call it for that integration.
+
+### Parameters
+
+**Request body**
+
+Requests an Apple Pay merchant session for your own Elements-embedded button.
+
+<Attributes>
+<Attribute name="domain" type="string">
+
+The domain your page is served from. VINR must have it registered under its own Apple Pay merchant identity — ask VINR support.
+
+</Attribute>
+<Attribute name="displayName" type="string">
+
+Store name shown on the Apple Pay payment sheet.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [ApplePayMerchantSession](/api-reference/apple-pay#the-merchant-session-object)
+
+Apple's merchant session, ready to pass to `session.completeMerchantValidation()`.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request was invalid, or (on `GET .../result`) the session has not completed yet. |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-validateapplepaymerchant"
+  title="Validate an Apple Pay merchant session"
+  method="POST"
+  path="/checkout/apple-pay/validate-merchant"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/checkout/apple-pay/validate-merchant" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "domain": "shop.example.com",
+    "displayName": "Your Store"
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/apple-pay/validate-merchant', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    domain: 'shop.example.com',
+    displayName: 'Your Store'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/apple-pay/validate-merchant",
+    json={
+        "domain": "shop.example.com",
+        "displayName": "Your Store",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/apple-pay/validate-merchant');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'domain' => 'shop.example.com',
+    'displayName' => 'Your Store'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/apple-pay/validate-merchant"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "domain": "shop.example.com",
+      "displayName": "Your Store"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/apple-pay/validate-merchant")
+{
+    Content = new StringContent("""
+{
+      "domain": "shop.example.com",
+      "displayName": "Your Store"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "epochTimestamp": 1,
+  "expiresAt": 1,
+  "merchantSessionIdentifier": "string",
+  "nonce": "string",
+  "merchantIdentifier": "string",
+  "domainName": "string",
+  "displayName": "string",
+  "signature": "string"
+}`}
+/>
+

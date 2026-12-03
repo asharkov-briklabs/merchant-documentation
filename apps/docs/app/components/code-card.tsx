@@ -7,61 +7,75 @@ type T = ReturnType<typeof getTranslations>;
 
 interface Tab {
   key: string;
-  labelKey: keyof T;
+  label: string;
   file: string;
   code: string;
   status: string;
   ms: string;
 }
 
+// Real calls against the VINR APIs (no server SDK — plain fetch).
 const TABS: Tab[] = [
   {
-    key: "payment",
-    labelKey: "codeTabPayment",
-    file: "create-payment.ts",
-    code: `const payment = await vinr.payments.create({
-  amount: 2500,
-  currency: "EUR",
-  method: "card",
-  description: "Order #4821",
-  returnUrl: "https://shop.co/complete",
+    key: "checkout",
+    label: "Hosted checkout",
+    file: "create-session.ts",
+    code: `const res = await fetch("https://edge.vinr.com/checkout/session", {
+  method: "POST",
+  headers: { "X-Api-Key": process.env.VINR_API_KEY, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    amount: 2500, currency: "EUR",
+    successUrl: "https://shop.example.com/success",
+    cancelUrl: "https://shop.example.com/cancel",
+  }),
 });
+const session = await res.json();
 
-// Redirect to checkout
-redirect(payment.checkoutUrl);`,
-    status: 'payment.status: "authorized"',
+// Send the customer to the hosted page
+redirect("https://checkout.vinr.com/checkout/" + session.id);`,
+    status: 'session.status: "created"',
     ms: "142 ms",
   },
   {
-    key: "points",
-    labelKey: "codeTabPoints",
-    file: "issue-points.ts",
-    code: `const result = await vinr.loyalty.points.issue({
-  customer: "cus_8Kd92",
-  points: 150,
-  reason: "purchase",
-  reference: "order_4821",
+    key: "authorize",
+    label: "Payments API",
+    file: "authorize.ts",
+    code: `const res = await fetch("https://edge.vinr.com/payments/authorization", {
+  method: "POST",
+  headers: { "X-Api-Key": process.env.VINR_API_KEY, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    amount: { value: 2500, currency: "EUR" },
+    method: { token: { value: savedCard.token } },
+    processing: { capture: false },
+  }),
 });
+const auth = await res.json();
 
-// New balance returned
-console.log(result.balance);`,
-    status: "points.balance: 1850",
-    ms: "88 ms",
+// 2xxx = approved, capture later with auth.transactionRef
+console.log(auth.code, auth.transactionRef);`,
+    status: 'auth.code: "2000"',
+    ms: "188 ms",
   },
   {
-    key: "reward",
-    labelKey: "codeTabReward",
-    file: "redeem-reward.ts",
-    code: `const redemption = await vinr.rewards.redeem({
-  customer: "cus_8Kd92",
-  reward: "rwd_freeShip",
-  points: 500,
+    key: "pos",
+    label: "Cloud POS",
+    file: "terminal-sale.ts",
+    code: `const res = await fetch("https://api.vinr.com/pos-transactions", {
+  method: "POST",
+  headers: { "X-Api-Key": process.env.VINR_API_KEY, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    terminalId: till.terminalId,
+    requestId: "order-40218-sale-1",
+    operation: "SALE",
+    amountMinor: 1999, tipMinor: 200, currency: "EUR",
+  }),
 });
+const tx = await res.json();
 
-// Apply at checkout
-applyDiscount(redemption.code);`,
-    status: 'redemption.status: "applied"',
-    ms: "96 ms",
+// ANSWERED + "00" = the card was approved on the terminal
+console.log(tx.status, tx.result.responseCode);`,
+    status: 'tx.status: "ANSWERED"',
+    ms: "4.2 s",
   },
 ];
 
@@ -129,7 +143,7 @@ export function CodeCard({ t }: { t: T }) {
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.04] shadow-[0_24px_48px_-12px_rgba(0,0,0,0.5)]">
+    <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-vinr-800 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.5)]">
       {/* Tabs */}
       <div className="flex items-center gap-1 border-b border-white/[0.07] px-3 pt-2.5">
         {TABS.map((tb, i) => (
@@ -144,7 +158,7 @@ export function CodeCard({ t }: { t: T }) {
                 : "text-white/40 hover:text-white/70",
             ].join(" ")}
           >
-            {t[tb.labelKey]}
+            {tb.label}
           </button>
         ))}
       </div>

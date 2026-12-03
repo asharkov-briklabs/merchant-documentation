@@ -2,8 +2,25 @@ import { createMDX } from "fumadocs-mdx/next";
 import { withSentryConfig } from "@sentry/nextjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
 
 const withMDX = createMDX();
+
+/** operationId → new reference URL, written by scripts/generate-api-reference.mjs */
+const apiOpMap = JSON.parse(
+  readFileSync(new URL("./lib/api-op-map.json", import.meta.url), "utf8"),
+);
+
+/** Old URL → new URL after the Stripe-style restructure (scripts/apply-restructure.py). */
+const restructure = JSON.parse(
+  readFileSync(new URL("./lib/restructure-redirects.json", import.meta.url), "utf8"),
+);
+/** Follow the restructure map so no redirect points at another redirect. */
+const final = (url) => {
+  const [path, hash] = url.split("#");
+  const to = restructure[path] ?? path;
+  return hash ? `${to}#${hash}` : to;
+};
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -46,10 +63,15 @@ const config = {
     "/api/ask": ["./content/**/*", "./.embeddings/index.json"],
     // The /api/md/* raw-Markdown endpoint reads .mdx from disk too.
     "/api/md/[[...slug]]": ["./content/**/*"],
+    // The docs MCP server reads the .mdx files and the OpenAPI documents.
+    "/api/mcp": ["./content/**/*", "./public/openapi/*"],
+    "/llms-full.txt": ["./content/**/*"],
   },
 
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // SITE_NOINDEX=true (preview deployments): tell search engines not to index any page.
+    const noindex = process.env.SITE_NOINDEX === "true" ? [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] : [];
+    return [{ source: "/:path*", headers: [...securityHeaders, ...noindex] }];
   },
 
   async redirects() {
@@ -57,22 +79,53 @@ const config = {
     // screen at /api-reference (the docs.stripe.com/api equivalent — the literal
     // /api path is reserved for route handlers like /api/ask). Keep the old
     // /docs/api-reference URLs (inbound links / SEO) working.
-    return [
+    const legacy = [
       { source: "/docs/api-reference", destination: "/api-reference", permanent: true },
       { source: "/docs/api-reference/:path*", destination: "/api-reference/:path*", permanent: true },
-      // fumadocs-openapi generates no index page for /api, so redirect root to the
-      // first operation. Keep permanent:false — if listPayments is ever renamed in
-      // the OpenAPI spec, update this destination to match (and update all inbound
-      // links at the same time, since the operation URL itself changes too).
-      { source: "/api", destination: "/api/listPayments", permanent: false },
+      // fumadocs-openapi generates no index page for /api (the raw spec browser),
+      // so send the root to the curated Stripe-style reference instead.
+      { source: "/api", destination: "/api-reference", permanent: false },
+      // docs.vinr.com's original reference URLs (/api-reference/<api>-api/<operationId>)
+      // → the resource page + anchor that now documents that operation.
+      ...Object.entries(apiOpMap).map(([from, to]) => ({
+        source: `/api-reference/${from}`,
+        destination: to,
+        permanent: true,
+      })),
       // Payments restructure: flat pages moved into subfolders or renamed.
-      { source: "/docs/payments/online-payments", destination: "/docs/payments/payment-page", permanent: true },
-      { source: "/docs/payments/advanced-integrations", destination: "/docs/payments/elements", permanent: true },
-      { source: "/docs/payments/advanced-integrations/:path*", destination: "/docs/payments/elements/:path*", permanent: true },
-      { source: "/docs/payments/refunds", destination: "/docs/payments/payment-operations/refund", permanent: true },
-      { source: "/docs/payments/disputes", destination: "/docs/payments/payment-operations/disputes", permanent: true },
-      { source: "/docs/payments/fraud-prevention", destination: "/docs/payments/payment-operations/radar", permanent: true },
+      { source: "/docs/payments/online-payments", destination: "/docs/payments/online", permanent: true },
+      { source: "/docs/payments/refunds", destination: "/docs/payments/operations/refunds", permanent: true },
+      { source: "/docs/payments/disputes", destination: "/docs/operations/disputes", permanent: true },
+      // Pages removed after the 2026-10-09 questionnaire answers.
+      { source: "/docs/payments/in-app/:path*", destination: "/docs/payments/mobile-apps", permanent: true },
+      { source: "/docs/integration/mobile-sdks", destination: "/docs/payments/mobile-apps", permanent: true },
+      { source: "/docs/payments/checkout-studio/:path*", destination: "/docs/operations/reports", permanent: true },
+      { source: "/docs/payments/payment-operations/radar", destination: "/docs/operations/risk/fraud", permanent: true },
+      { source: "/docs/operations/risk-management", destination: "/docs/operations/risk/fraud", permanent: true },
+      { source: "/docs/payments/payment-operations/disputes", destination: "/docs/operations/disputes", permanent: true },
+      { source: "/docs/getting-started/glossary", destination: "/docs/get-started/glossary", permanent: true },
+      // "Coming soon" stubs removed 2026-10-09 — each duplicated a verified page.
+      { source: "/docs/payments/payment-page/:path*", destination: "/docs/payments/checkout/customize", permanent: true },
+      { source: "/docs/payments/find-your-use-case", destination: "/docs/get-started/choose-integration", permanent: true },
+      { source: "/docs/payments/payment-operations/payouts", destination: "/docs/operations/payouts", permanent: true },
+      { source: "/docs/troubleshooting/result-codes", destination: "/docs/developers/response-codes", permanent: true },
+      { source: "/docs/troubleshooting/error-codes", destination: "/docs/developers/errors", permanent: true },
+      { source: "/docs/troubleshooting/declines-and-failures", destination: "/docs/payments/operations/declines", permanent: true },
+      // Removed after the round-2 answers (2026-10-23): no virtual terminal, no unreferenced refunds.
+      { source: "/docs/payments/omnichannel/moto", destination: "/docs/payments/direct-api/phone-and-mail-orders", permanent: true },
+      { source: "/docs/payments/in-person/refunds", destination: "/docs/payments/in-person/cloud-pos/refunds", permanent: true },
     ];
+    // Restructure: every moved, merged or parked page redirects to its new home.
+    // Exact pages first, then the older wildcard rules with their targets brought up to date.
+    const moved = Object.entries(restructure).map(([source, destination]) => ({ source, destination, permanent: true }));
+    const seen = new Set(moved.map((r) => r.source));
+    const head = legacy.slice(0, 3);
+    const rest = legacy
+      .slice(3)
+      .filter((r) => !seen.has(r.source))
+      .map((r) => ({ ...r, destination: final(r.destination) }))
+      .filter((r) => r.source !== r.destination);
+    return [...head, ...moved, ...rest];
   },
 };
 

@@ -1,0 +1,73 @@
+---
+title: "Drop-in vs individual fields"
+description: "Choose between one drop-in card form and separately placed card fields."
+status: verified
+source: "https://docs.vinr.com/docs/payments/elements/drop-in-vs-fields"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Every Elements form is built from the same encrypted card fields. The choice is how much layout
+VINR owns versus how much you build yourself. A drop-in form is one iframe with a complete,
+pre-built form inside it. An individual field is one iframe per input, so you place each one
+wherever your own markup needs it.
+
+## Drop-in forms
+
+Each is mounted with its own `sdk.create*Element()` call and fills the container you give it.
+
+| Form     | Method                         | Contains                                                                                                                                                                                                                  |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standard | `createStandardPaymentElement` | Card number, expiry date, CVC, cardholder name.                                                                                                                                                                           |
+| Two-step | `createTwoStepPaymentElement`  | Step 1: the same four card fields, with a "Next" button. Step 2: a billing address field.                                                                                                                                 |
+| Full     | `createFullPaymentElement`     | Email, card number, expiry date, CVC, cardholder name, and a structured billing address (country, address line, apartment/suite, city, state, postal code). Pass `showBillingAddress: false` to drop the address section. |
+
+Reach for a drop-in when you want a complete card form with no layout work. Mount one container
+and you're done. Full is the closest match to a typical hosted checkout form. Standard and
+Two-step are lighter-weight card-only variants.
+
+<Callout type="info">
+These drop-ins and fields are for cards only. Elements has no wallet element to mount. Google Pay
+and Apple Pay are still available alongside Elements. You build the wallet button yourself with
+Google's or Apple's own JS. Then submit the resulting token to the same intent your card fields use.
+See [Google Pay](/docs/payments/payment-methods/google-pay) and
+[Apple Pay](/docs/payments/payment-methods/apple-pay). Click to Pay isn't offered on
+Elements. Use [hosted checkout](/docs/payments/checkout) for that.
+</Callout>
+
+## Individual fields
+
+Each field is its own iframe, mounted with its own `sdk.create*Element()` call. You can place it
+inside your own form layout, next to your own labels and validation messages:
+
+| Field             | Method                         |
+| ----------------- | ------------------------------ |
+| Card number       | `createCardNumberElement`      |
+| Expiry date       | `createExpiryDateElement`      |
+| CVV               | `createCVVElement`             |
+| Cardholder name   | `createCardHolderElement`      |
+| Billing address   | `createBillingAddressElement`  |
+| Shipping address  | `createShippingAddressElement` |
+| ZIP / postal code | `createZipCodeElement`         |
+| Email             | `createEmailElement`           |
+| Phone number      | `createPhoneNumberElement`     |
+
+Billing and shipping address are each a single address-line input, without autocomplete. Only the
+Full drop-in collects a structured address. If you need the ZIP/postal code collected separately,
+pair them with that field.
+
+There's no saved-card element. To let a customer pay with a saved card, use
+[hosted checkout](/docs/payments/scenarios/save-a-card#pay-with-a-saved-card-at-checkout).
+
+You still call `sdk.submit(amount, currency)` exactly once, no matter how many individual fields
+you've mounted. The SDK posts the submit signal to every mounted iframe at once. The fields
+coordinate with each other in the background, so you receive one combined `token_received` event.
+See [Elements](/docs/payments/elements) for the full submit/receive sequence.
+
+## Next steps
+
+<Cards>
+<Card title="Appearance" href="/docs/payments/elements/appearance">Style whichever form or fields you mount.</Card>
+<Card title="Elements JS SDK reference" href="/docs/developers/sdks/elements">Every create\*Element method and its options.</Card>
+</Cards>

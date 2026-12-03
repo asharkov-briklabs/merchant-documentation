@@ -51,9 +51,11 @@ export default function ApiReferenceLayout({ children }: { children: ReactNode }
           <ApiTopBar />
           <div className="mx-auto flex w-full max-w-[1680px]">
             <ApiSidebar nav={nav} />
-            <div className="flex min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col lg:flex-row">
               <main className="min-w-0 flex-1 px-5 py-8 md:px-10">{children}</main>
-              <aside className="hidden w-[400px] shrink-0 lg:block xl:w-[440px]">
+              {/* Desktop: sticky right rail. Below lg: the same samples, stacked
+                  under the prose so phones and tablets still get the code. */}
+              <aside className="w-full shrink-0 border-t border-white/[0.08] px-5 md:px-10 lg:w-[400px] lg:border-t-0 lg:px-0 xl:w-[440px]">
                 <ApiCodeRail />
               </aside>
             </div>

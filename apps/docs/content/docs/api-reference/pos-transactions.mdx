@@ -1,0 +1,992 @@
+---
+title: "POS transactions"
+description: "Run a sale, pre-authorization, capture, refund or reversal on a terminal from your point-of-sale system."
+api: "In-person API"
+generated: true
+priority: "P0"
+---
+
+A **POS transaction** is a request from your point-of-sale system to run one card operation on a terminal you cannot
+reach directly. You call VINR; VINR reaches the terminal over the management channel it already holds open; the
+terminal's answer comes back to you — held open on the same HTTP reply, by polling, or by a signed callback.
+
+Two rules hold for every request:
+
+- **A request is deliverable for three minutes and no longer.** A sale is not safely replayable hours later.
+- **One in-flight request per terminal.** A second request while one is open is refused (`TERMINAL_BUSY`), not queued.
+
+`status` is the *delivery* lifecycle, not the card outcome: an approved and a declined sale both land in
+`ANSWERED`, and the card outcome is `result.responseCode` (`"00"` is approved). Treat `EXPIRED` (certainly no card
+operation) and `UNKNOWN` (a card **may** have been charged) as different outcomes — never retry an `UNKNOWN` as a
+failure. No money moves through this API; reconcile against clearing via the [Transactions API](/api-reference/transactions).
+
+Guides: [Take a payment from your POS](/docs/payments/in-person/cloud-pos), [Get the result](/docs/payments/in-person/cloud-pos/results),
+[Idempotency and retries](/docs/payments/in-person/cloud-pos/idempotency), [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>POST</code> [`/pos-transactions`](#run-a-card-operation-on-a-terminal-canonical-dialect) — Run a card operation on a terminal (canonical dialect)
+- <code>GET</code> [`/pos-transactions/{id}`](#get-a-pos-transaction-request) — Get a POS transaction request
+- <code>GET</code> [`/pos-transactions`](#list-pos-transaction-requests) — List POS transaction requests
+- <code>POST</code> [`/pos-transactions/viva`](#run-a-card-operation-on-a-terminal-viva-ecr-dialect) — Run a card operation on a terminal (Viva ECR dialect)
+
+</EndpointList>
+
+## The POS transaction object
+
+A POS transaction request and, once available, its outcome.
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+This row's own id. Use it on `GET /pos-transactions/{id}` — not `requestId`, your own idempotency key.
+
+</Attribute>
+<Attribute name="requestId" type="string">
+
+Your idempotency key, echoed back unchanged.
+
+</Attribute>
+<Attribute name="terminalEntityId" type="string (UUID)">
+
+The terminal this request was resolved to.
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+The delivery lifecycle — not the card outcome. See the create operation's description for what each value means.
+
+Possible values: `DISPATCHED`, `IN_PROGRESS`, `ANSWERED`, `EXPIRED`, `UNKNOWN`.
+
+</Attribute>
+<Attribute name="operation" type="enum">
+
+`SALE` and `PREAUTH` require `amountMinor`. `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and
+`REFUND` require both `amountMinor` and `parentOrderCode` — the `orderCode` the terminal
+returned on the transaction being acted on. `BALANCE_INQUIRY` and `VERIFICATION` take
+neither.
+
+Possible values: `SALE`, `PREAUTH`, `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL`, `REFUND`, `BALANCE_INQUIRY`, `VERIFICATION`.
+
+</Attribute>
+<Attribute name="amountMinor" type="integer">
+
+The amount requested, in minor units.
+
+</Attribute>
+<Attribute name="tipMinor" type="integer">
+
+The tip requested, in minor units.
+
+</Attribute>
+<Attribute name="currencyCode" type="string">
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+<Attribute name="parentOrderCode" type="string">
+
+The prior transaction's order code this request acted on, when applicable.
+
+</Attribute>
+<Attribute name="chargingSessionId" type="string">
+
+The EV charging session this request belongs to, when supplied.
+
+</Attribute>
+<Attribute name="refusalReason" type="string">
+
+Why the terminal declined to run this request, when it declined. Null when nothing refused it.
+
+</Attribute>
+<Attribute name="dialect" type="enum">
+
+Which wire format the requestor used — the callback (and, for `VIVA`, the held-open reply) is rendered back in this same dialect.
+
+Possible values: `CANONICAL`, `VIVA`.
+
+</Attribute>
+<Attribute name="result" type="object" expandable>
+
+The terminal's own outcome document, stored and returned exactly as reported. `null` until the request reaches `ANSWERED`.
+
+<Attributes>
+<Attribute name="responseCode" type="string">
+
+The card outcome — `"00"` is approved, anything else is the terminal's decline or abort code.
+
+</Attribute>
+<Attribute name="responseMessage" type="string">
+
+Human-readable detail from the terminal, often including the card entry method and the RRN.
+
+</Attribute>
+<Attribute name="orderCode" type="string">
+
+This transaction's own order code. Save it — it is what you pass as `parentOrderCode` on a later capture, reversal, increment or refund.
+
+</Attribute>
+<Attribute name="authCode" type="string">
+
+Issuer authorization (approval) code.
+
+</Attribute>
+<Attribute name="refNum" type="string">
+
+The terminal's own reference number for this operation.
+
+</Attribute>
+<Attribute name="transactionId" type="string">
+
+The terminal's transaction reference.
+
+</Attribute>
+<Attribute name="transactionDateTime" type="string">
+
+The terminal's own local timestamp for the operation, passed through exactly as reported (unlike every other timestamp on this document, which is UTC).
+
+</Attribute>
+<Attribute name="amountMinor" type="integer">
+
+The amount actually processed, in minor units — echoed back from the request, or set by the terminal on a partial outcome.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="created" type="string">
+
+When this request was recorded, as a UTC timestamp with no offset.
+
+</Attribute>
+<Attribute name="expiresAt" type="string">
+
+When the delivery window (three minutes from `created`) closes, as a UTC timestamp with no offset.
+
+</Attribute>
+<Attribute name="answeredAt" type="string">
+
+When the terminal reported an outcome, as a UTC timestamp with no offset. Null until then.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="in-person-pos-transactions-postransactiondocument"
+  title="The POS transaction object"
+  request={{}}
+  response={`{
+  "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "requestId": "order-40218-sale-1",
+  "terminalEntityId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+  "status": "ANSWERED",
+  "operation": "SALE",
+  "amountMinor": 1999,
+  "tipMinor": 200,
+  "currencyCode": "EUR",
+  "dialect": "CANONICAL",
+  "result": {
+    "responseCode": "00",
+    "responseMessage": "CHIP/PIN~RRN:000123456789",
+    "orderCode": "1069120310000201",
+    "authCode": "123456",
+    "refNum": "000045",
+    "transactionId": "TXNREF123",
+    "transactionDateTime": "2026-08-23T10:30:00+03:00",
+    "amountMinor": 1999
+  },
+  "created": "2026-08-23T10:29:41.221",
+  "expiresAt": "2026-08-23T10:32:41.221",
+  "answeredAt": "2026-08-23T10:30:02.118"
+}`}
+/>
+
+## The result object
+
+The terminal's own outcome document, stored exactly as reported. `null` until the request reaches `ANSWERED`.
+
+The terminal's own outcome document, stored and returned exactly as reported. `null` until the request reaches `ANSWERED`.
+
+<Attributes>
+<Attribute name="responseCode" type="string">
+
+The card outcome — `"00"` is approved, anything else is the terminal's decline or abort code.
+
+</Attribute>
+<Attribute name="responseMessage" type="string">
+
+Human-readable detail from the terminal, often including the card entry method and the RRN.
+
+</Attribute>
+<Attribute name="orderCode" type="string">
+
+This transaction's own order code. Save it — it is what you pass as `parentOrderCode` on a later capture, reversal, increment or refund.
+
+</Attribute>
+<Attribute name="authCode" type="string">
+
+Issuer authorization (approval) code.
+
+</Attribute>
+<Attribute name="refNum" type="string">
+
+The terminal's own reference number for this operation.
+
+</Attribute>
+<Attribute name="transactionId" type="string">
+
+The terminal's transaction reference.
+
+</Attribute>
+<Attribute name="transactionDateTime" type="string">
+
+The terminal's own local timestamp for the operation, passed through exactly as reported (unlike every other timestamp on this document, which is UTC).
+
+</Attribute>
+<Attribute name="amountMinor" type="integer">
+
+The amount actually processed, in minor units — echoed back from the request, or set by the terminal on a partial outcome.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="in-person-pos-transactions-postransactionresult"
+  title="The result object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Operations
+
+The card operations a terminal can run.
+
+`SALE` and `PREAUTH` require `amountMinor`. `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and
+`REFUND` require both `amountMinor` and `parentOrderCode` — the `orderCode` the terminal
+returned on the transaction being acted on. `BALANCE_INQUIRY` and `VERIFICATION` take
+neither.
+
+**Possible values**
+
+- `SALE`
+- `PREAUTH`
+- `INCREMENT_PREAUTH`
+- `CAPTURE`
+- `REVERSAL`
+- `REFUND`
+- `BALANCE_INQUIRY`
+- `VERIFICATION`
+
+## Run a card operation on a terminal (canonical dialect)
+
+<Endpoint method="POST" path="/pos-transactions" auth={true} />
+
+<p className="api-guide-link">Guides: [Get the result](/docs/payments/in-person/cloud-pos/results) · [Choose your in-person integration](/docs/payments/in-person/choose-integration)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in
+to the VINR Dashboard for one location, not an API key; use an Operations key. The terminal is
+resolved through the same scoped lookup every other route in this API uses, so a terminal
+outside your account's reach is a `404` — never a `403`, which would confirm it exists.
+
+**Addressing.** Supply exactly one of `terminalId` or `serialNumber`. The terminal must be
+activated, with an active device bound to it, and cloud POS must be turned on for it (see
+`PATCH .../external-pos` under **Terminals**) — an operator switch you cannot flip yourself
+from this API.
+
+**Idempotency.** `requestId` is your own idempotency key, unique to your account. Send the
+same key with the same payload to safely retry after a network failure — you get back the
+existing row in whatever state it is in, never a second charge. The same key with a
+*different* payload is refused as `IDEMPOTENCY_MISMATCH`. "Same payload" compares
+`operation`, `amountMinor`, `tipMinor`, `currency`, `parentOrderCode`, `chargingSessionId`
+and the resolved terminal.
+
+**How you get the answer — three modes, chosen per request:**
+
+| Mode | How | Reply |
+|---|---|---|
+| Hold open (default) | omit `waitSeconds`, or send a positive value | `200` with the outcome, as soon as the terminal reports it |
+| Poll | `waitSeconds: 0` | `202` immediately; call `GET /pos-transactions/{id}` |
+| Callback | supply `callbackUrl` | `202` immediately; VINR POSTs the outcome to your URL — see **Callbacks** |
+
+Holding open is the default and the cheapest mode for both sides. `waitSeconds` bounds
+**only how long the HTTP reply is held open** — the instruction itself always stays
+deliverable for the full three-minute window regardless of what you ask for. A hold-open
+reply that reaches its deadline is not a failure: you get a `200` carrying the row in
+whatever state it is actually in (`DISPATCHED` or `IN_PROGRESS`), and the transaction may
+still complete. Poll `GET /pos-transactions/{id}` until it settles. Supplying `callbackUrl`
+always switches to out-of-band delivery, even if `waitSeconds` is also sent.
+
+**Statuses.** `status` is the *delivery* lifecycle, not the card outcome — an approved and a
+declined authorization both land in `ANSWERED`; the card outcome is `result.responseCode`.
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `DISPATCHED` | Committed; no device has claimed it yet | Keep waiting or polling |
+| `IN_PROGRESS` | A device has claimed it — a card is being presented right now | Keep waiting; do not retry |
+| `ANSWERED` | The terminal reported an outcome; `result` is populated | Read `result.responseCode` |
+| `EXPIRED` | Nothing happened to a card — no device ever took the instruction, or a device took it and refused | Safe to start a new transaction |
+| `UNKNOWN` | A device took the instruction and never answered | A card **may** have been charged — see below |
+
+`EXPIRED` and `UNKNOWN` are not two spellings of "it failed", and collapsing them is the
+single most damaging mistake an integration here can make. `EXPIRED` means VINR can say with
+certainty that no card operation took place. `UNKNOWN` means the terminal claimed the
+instruction and went silent before answering — it may have completed the operation before
+losing connectivity, and VINR genuinely cannot tell. Never silently retry an `UNKNOWN` as a
+failure; surface it to the cashier and reconcile against clearing. If the terminal
+eventually reports back, the row resolves to `ANSWERED` with the real result, and — in
+callback mode — you are sent that correction as a second callback for the same
+`requestId`. `EXPIRED` is never revisited.
+
+**`chargingSessionId`** correlates several card operations belonging to one EV charging
+session (a `PREAUTH` when the cable is plugged in, an `INCREMENT_PREAUTH` as the session
+runs long, a `CAPTURE` when it ends). It is required only when the terminal itself is
+configured as an EV charge point — this API never decides that. Omitting it on a deployment
+that needs one is not a `400`: the request is accepted and dispatched, and the terminal
+declines it, which reaches you as an ordinary `ANSWERED` reply carrying the terminal's own
+decline. A retail terminal ignores the field entirely.
+
+**Refusals** (before any card interaction — no HTTP body other than the reason):
+
+| `message` | HTTP status | When |
+|---|---|---|
+| `TERMINAL_NOT_FOUND` | `404` | Unknown terminal, or one outside your account |
+| `TERMINAL_NOT_ACTIVATED` | `409` | No active device bound to the terminal |
+| `EXTERNAL_POS_DISABLED` | `409` | The terminal is activated, but cloud POS has not been turned on for it |
+| `TERMINAL_BUSY` | `409` | Another request is already open on this terminal |
+| `IDEMPOTENCY_MISMATCH` | `409` | Your `requestId` was reused with a different payload |
+| `UNKNOWN_OPERATION` | `400` | `operation` is not one of the values below |
+| `MALFORMED_REQUEST` | `400` | Bad addressing, missing `requestId`, a missing/negative amount, an unusable currency, a missing `parentOrderCode`, or a rejected `callbackUrl` |
+| `CALLBACKS_NOT_CONFIGURED` | `503` | `callbackUrl` was supplied, but this environment has no callback delivery configured — retrying the same request against an environment with callbacks enabled would succeed |
+
+### Parameters
+
+**Request body**
+
+Exactly one of `terminalId`/`serialNumber` must be set — neither is a fallback for the other.
+
+<Attributes>
+<Attribute name="terminalId" type="string (UUID)">
+
+Our terminal id. Exactly one of `terminalId`/`serialNumber` is required.
+
+</Attribute>
+<Attribute name="serialNumber" type="string">
+
+The serial number printed on the terminal. Exactly one of `terminalId`/`serialNumber` is required.
+
+</Attribute>
+<Attribute name="requestId" type="string" required>
+
+Your own idempotency key, unique to your account.
+
+</Attribute>
+<Attribute name="operation" type="enum" required>
+
+`SALE` and `PREAUTH` require `amountMinor`. `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and
+`REFUND` require both `amountMinor` and `parentOrderCode` — the `orderCode` the terminal
+returned on the transaction being acted on. `BALANCE_INQUIRY` and `VERIFICATION` take
+neither.
+
+Possible values: `SALE`, `PREAUTH`, `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL`, `REFUND`, `BALANCE_INQUIRY`, `VERIFICATION`.
+
+</Attribute>
+<Attribute name="amountMinor" type="integer">
+
+The amount in minor units (e.g. `1999` is €19.99). Required by every operation except `BALANCE_INQUIRY` and `VERIFICATION`.
+
+</Attribute>
+<Attribute name="tipMinor" type="integer">
+
+Tip amount in minor units, added on top of `amountMinor`.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+ISO 4217 3-letter currency code. Required alongside `amountMinor`.
+
+</Attribute>
+<Attribute name="parentOrderCode" type="string">
+
+The `result.orderCode` of the transaction being acted on. Required by `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and `REFUND`.
+
+</Attribute>
+<Attribute name="chargingSessionId" type="string">
+
+Correlates several card operations in one EV charging session. Optional on every operation; required only by a terminal configured as a charge point, which enforces this itself.
+
+</Attribute>
+<Attribute name="waitSeconds" type="integer">
+
+How long to hold the HTTP reply open. Omit to hold for the deployment's configured maximum; send `0` to get an immediate `202` and poll instead. Never shortens the request's own three-minute delivery window.
+
+</Attribute>
+<Attribute name="callbackUrl" type="string (URL)">
+
+A public HTTPS URL to receive the outcome instead of holding the connection open. Overrides `waitSeconds` when both are sent.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [PosTransactionDocument](/api-reference/pos-transactions#the-pos-transaction-object)
+
+The terminal answered before `waitSeconds` elapsed, or the hold reached its deadline
+with the row still `DISPATCHED`/`IN_PROGRESS` — inspect `status`.
+
+**`202`** — [PosTransactionDocument](/api-reference/pos-transactions#the-pos-transaction-object)
+
+Accepted for out-of-band delivery — `waitSeconds: 0` was sent, or a `callbackUrl` was
+supplied. `status` is usually `DISPATCHED` with `result: null`; on an idempotent repeat
+it may already be `ANSWERED`, `EXPIRED` or `UNKNOWN`.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request itself could not be attempted — bad addressing, a missing/negative amount, an unusable currency, or a rejected `callbackUrl`. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | The terminal does not exist, or exists outside your account's reach. |
+| `409` | The terminal cannot take this request right now. |
+| `503` | A `callbackUrl` was supplied, but this environment has no callback delivery configured. Retry the identical request without `callbackUrl`, or against an environment with callbacks enabled. |
+
+<ApiExample
+  id="in-person-createpostransaction"
+  title="Run a card operation on a terminal (canonical dialect)"
+  method="POST"
+  path="/pos-transactions"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/pos-transactions" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 1999,
+    "tipMinor": 200,
+    "currency": "EUR",
+    "waitSeconds": 60
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    terminalId: '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    requestId: 'order-40218-sale-1',
+    operation: 'SALE',
+    amountMinor: 1999,
+    tipMinor: 200,
+    currency: 'EUR',
+    waitSeconds: 60
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "order-40218-sale-1",
+        "operation": "SALE",
+        "amountMinor": 1999,
+        "tipMinor": 200,
+        "currency": "EUR",
+        "waitSeconds": 60,
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'order-40218-sale-1',
+    'operation' => 'SALE',
+    'amountMinor' => 1999,
+    'tipMinor' => 200,
+    'currency' => 'EUR',
+    'waitSeconds' => 60
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 1999,
+      "tipMinor": 200,
+      "currency": "EUR",
+      "waitSeconds": 60
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 1999,
+      "tipMinor": 200,
+      "currency": "EUR",
+      "waitSeconds": 60
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "requestId": "order-40218-sale-1",
+  "terminalEntityId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+  "status": "ANSWERED",
+  "operation": "SALE",
+  "amountMinor": 1999,
+  "tipMinor": 200,
+  "currencyCode": "EUR",
+  "dialect": "CANONICAL",
+  "result": {
+    "responseCode": "00",
+    "responseMessage": "CHIP/PIN~RRN:000123456789",
+    "orderCode": "1069120310000201",
+    "authCode": "123456",
+    "refNum": "000045",
+    "transactionId": "TXNREF123",
+    "transactionDateTime": "2026-08-23T10:30:00+03:00",
+    "amountMinor": 1999
+  },
+  "created": "2026-08-23T10:29:41.221",
+  "expiresAt": "2026-08-23T10:32:41.221",
+  "answeredAt": "2026-08-23T10:30:02.118"
+}`}
+/>
+
+## Get a POS transaction request
+
+<Endpoint method="GET" path="/pos-transactions/{id}" auth={true} />
+
+<p className="api-guide-link">Guide: [Get the result](/docs/payments/in-person/cloud-pos/results)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means
+a person signed in to the VINR Dashboard for one location, not an API key; use an Operations key.
+`{id}` is the `id` this row was created with — not `requestId`, your own idempotency key.
+Visible to whoever could have initiated the request: your own account, or the account that
+owns the terminal, so you see card operations that ran on your own terminal even when they
+were initiated by an operator.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)" required>
+
+The `id` a POS transaction request was created with, not your own `requestId`.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `PosTransactionDocumentWithPermissions`
+
+The current state of the request.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-getpostransaction"
+  title="Get a POS transaction request"
+  method="GET"
+  path="/pos-transactions/{id}"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "requestId": "string",
+  "terminalEntityId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "DISPATCHED",
+  "operation": "SALE",
+  "amountMinor": 1,
+  "tipMinor": 1,
+  "currencyCode": "string",
+  "parentOrderCode": "string",
+  "chargingSessionId": "string",
+  "refusalReason": "string",
+  "dialect": "CANONICAL",
+  "result": {
+    "responseCode": "00",
+    "responseMessage": "string",
+    "orderCode": "string",
+    "authCode": "string",
+    "refNum": "string",
+    "transactionId": "string",
+    "transactionDateTime": "2026-08-23T10:30:00+03:00",
+    "amountMinor": 1
+  },
+  "created": "string",
+  "expiresAt": "string",
+  "answeredAt": "string",
+  "permissions": {}
+}`}
+/>
+
+## List POS transaction requests
+
+<Endpoint method="GET" path="/pos-transactions" auth={true} />
+
+<p className="api-guide-link">Guide: [Pagination](/docs/developers/pagination)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means
+a person signed in to the VINR Dashboard for one location, not an API key; use an Operations key.
+`status` narrows on the *stored* delivery status only — `IN_PROGRESS` is derived at read time
+from whether a device has claimed the request, so it is not accepted as a filter here (it
+still appears on an individual row's `status`).
+
+### Parameters
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="query" type="string">
+
+Free-text search, matched against the fields each list endpoint documents.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+Default: `0`.
+
+</Attribute>
+<Attribute name="size" type="integer">
+
+Default: `20`.
+
+</Attribute>
+<Attribute name="sortby" type="string">
+
+A sortable column key from this endpoint's response, optionally prefixed with `-` for descending.
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)">
+
+Narrow to one terminal.
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+Narrow to one stored status.
+
+Possible values: `DISPATCHED`, `ANSWERED`, `EXPIRED`, `UNKNOWN`.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `PosTransactionsPage`
+
+A page of POS transaction requests visible to you.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | `status` was set to a value that is not a recognized stored status. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+
+<ApiExample
+  id="in-person-listpostransactions"
+  title="List POS transaction requests"
+  method="GET"
+  path="/pos-transactions"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/pos-transactions?offset=0&size=20" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/pos-transactions?offset=0&size=20', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/pos-transactions?offset=0&size=20",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/pos-transactions?offset=0&size=20');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions?offset=0&size=20"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/pos-transactions?offset=0&size=20");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "results": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "requestId": "string",
+      "terminalEntityId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "status": "DISPATCHED",
+      "operation": "SALE",
+      "amountMinor": 1,
+      "tipMinor": 1,
+      "currencyCode": "string",
+      "parentOrderCode": "string",
+      "chargingSessionId": "string",
+      "refusalReason": "string",
+      "dialect": "CANONICAL",
+      "result": {
+        "responseCode": "00",
+        "responseMessage": "string",
+        "orderCode": "string",
+        "authCode": "string",
+        "refNum": "string",
+        "transactionId": "string",
+        "transactionDateTime": "2026-08-23T10:30:00+03:00",
+        "amountMinor": 1
+      },
+      "created": "string",
+      "expiresAt": "string",
+      "answeredAt": "string",
+      "permissions": {}
+    }
+  ],
+  "totalCount": 1,
+  "totalElements": 1,
+  "page": 1,
+  "pageSize": 1,
+  "totalPages": 1,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 1,
+  "facets": [],
+  "columns": [],
+  "permissions": {}
+}`}
+/>
+
+## Run a card operation on a terminal (Viva ECR dialect)
+
+<Endpoint method="POST" path="/pos-transactions/viva" auth={true} />
+
+<p className="api-guide-link">Guide: [Coming from Viva](/docs/payments/in-person/cloud-pos/viva)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the same permission as the
+canonical route; the last role means a person signed in to the VINR Dashboard for one location, not
+an API key — use an Operations key. For an integration that already speaks the Viva ECR
+wire protocol to a directly-connected terminal: send the same framed message, addressed by
+query string instead of by dialling a socket, and get a framed response back. Both
+directions are `text/plain`; the frame format — a 4-digit UTF-8 byte-length prefix, a leading `|`,
+pipe-delimited, positionally indexed fields — matches the Viva POS Integration Guide
+exactly.
+
+Addressing lives in the query string (`terminalId` or `serialNumber`, exactly one), because
+the frame itself carries no terminal field.
+
+Only three `(msgType, msgCode)` pairs are executed; anything else answers `UN`:
+
+| `msgType` | `msgCode` | Operation | Response `msgType` |
+|---|---|---|---|
+| `200` | `00` | Sale | `210` |
+| `100` | `00` | Preauth | `110` |
+| `200` | `04` | Reversal | `210` |
+
+Request fields read from the frame: `1` session id, `2` `msgType`, `3` `msgCode`, `4`
+request id (idempotency key), `5` amount in **major units**, `8` order code (reversal only),
+`11` tip. Field `12` (charging session id) is read only when field `15` carries the `EV1`
+marker; an unmarked frame's field 12 is ignored, matching the terminal's own rule.
+
+**Everything else works exactly as the canonical route** — idempotency, the three-minute
+window, `EXPIRED` vs `UNKNOWN` — with three deliberate limitations:
+
+- **No poll or callback mode.** A Viva connection has one request, one response, then the
+  socket closes; every request here holds open for the deployment's configured maximum.
+- **STAN-only reversals are refused (`NO`).** A reversal that names the original transaction
+  only by session id (field 8 absent) cannot be resolved in cloud mode — send the
+  `orderCode` from the original response at field 8.
+- **The Viva route always answers `200`.** Refusals are rendered as frames carrying a
+  response code in field 4, never as an HTTP error status — read field 4, not the status
+  line.
+
+**Currency has no field in the Viva frame.** It is resolved from the acceptance currencies
+configured on the terminal's account: exactly one configured currency is used; zero, or more
+than one, refuses the request (`IP`) — use the canonical JSON route instead if your account
+accepts more than one currency.
+
+### Parameters
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="terminalId" type="string (UUID)">
+
+Our terminal id. Exactly one of `terminalId`/`serialNumber` is required.
+
+</Attribute>
+<Attribute name="serialNumber" type="string">
+
+The serial number printed on the terminal. Exactly one of `terminalId`/`serialNumber` is required.
+
+</Attribute>
+</Attributes>
+
+**Request body** — `text/plain`
+
+A single framed Viva ECR request message.
+
+### Returns
+
+**`200`**
+
+Always `200`, whether the card operation was approved, declined, still in flight at the
+hold deadline, or refused. Read response field `4` for the outcome code.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+
+<ApiExample
+  id="in-person-createpostransactionviva"
+  title="Run a card operation on a terminal (Viva ECR dialect)"
+  method="POST"
+  path="/pos-transactions/viva"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/pos-transactions/viva" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: text/plain" \\
+  --data ''`,
+    node: `const response = await fetch('https://api.vinr.com/pos-transactions/viva', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'text/plain',
+  },
+  body: "",
+});
+const result = await response.text();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions/viva",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"], "Content-Type": "text/plain"},
+    data="",
+)
+result = response.text`,
+    php: `$ch = curl_init('https://api.vinr.com/pos-transactions/viva');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: text/plain'],
+  CURLOPT_POSTFIELDS => "",
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = curl_exec($ch);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions/viva"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "text/plain")
+    .POST(HttpRequest.BodyPublishers.ofString(""))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions/viva")
+{
+    Content = new StringContent("", Encoding.UTF8, "text/plain")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`0171|002690|210|00|00|CHIP/PIN~RRN:000123456789|||000045|123456||10.00|1010|00|00|00|00|00|00|16000001|1069120310000201|1069120310||||||||TXNREF123|2026-07-17T10:30:00+03:00|1`}
+/>
+

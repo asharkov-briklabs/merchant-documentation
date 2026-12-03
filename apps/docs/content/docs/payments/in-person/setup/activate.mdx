@@ -1,0 +1,149 @@
+---
+title: "Activate a terminal"
+description: "Pair a terminal with your account so it can take payments."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/setup/activate"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Activation pairs a physical device to a location, using a short code that expires quickly. Only one
+activation runs per location at a time.
+
+##### In the VINR Dashboard
+
+### Start the activation
+
+On the location, choose **Activate terminal** (or **Activate a terminal**, if it has no terminals
+yet). A **Terminal activation** dialog opens with a 6-character code (shown as `XXX XXX`) and a
+countdown.
+
+### Enter the code on the device
+
+The dialog reads: *"Enter this code on the terminal to complete activation."* Type the code into the
+new device.
+
+### Wait for the device
+
+The dialog shows **Waiting for device…** until the device redeems the code. If the code expires
+first, the VINR Dashboard mints a new one automatically.
+
+### Confirmation
+
+Once the device checks in, a toast confirms it: *"Device activated · \{'\{model\}'\} · \{'\{serial\}'\}"*.
+
+Only one activation can be in progress per location. Starting a second shows:
+
+<Callout type="info">
+An activation is already in progress. Wait for it to finish or expire, then try again.
+</Callout>
+
+Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`.
+
+##### With the API
+
+Mint a fresh code for the location:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/activate-device \
+  -X POST \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/activate-device', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/activate-device",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/activate-device');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/activate-device"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .POST(HttpRequest.BodyPublishers.ofString(""))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/activate-device");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "code": "246810",
+  "expiresAt": "2026-09-24T10:45:00"
+}
+```
+
+Give the code to the device being set up — it's entered on the terminal itself, not through this
+API. There's no code pool: every call mints a new code, and it expires 15 minutes after it's minted.
+Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in to the VINR Dashboard for
+one location, not an API key; use an Operations key. See
+[`activateDevice`](/api-reference/terminals#mint-an-activation-code-for-a-new-device-at-this-location).
+
+## Next steps
+
+<Cards>
+<Card title="Terminal settings" href="/docs/payments/in-person/setup/settings">Turn on cloud POS before your integration can drive the terminal.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Add and manage terminals" href="/docs/payments/in-person/setup/terminals">move, rename or remove a terminal.</Card>
+</Cards>

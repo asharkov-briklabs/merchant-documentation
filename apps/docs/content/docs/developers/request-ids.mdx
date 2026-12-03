@@ -1,0 +1,67 @@
+---
+title: Request IDs
+description: Every VINR response carries a Brik-Trace-Id header. Log it, and quote it when you contact support about a specific request.
+priority: "P1"
+lastUpdated: "2026-10-08"
+pageType: concept
+---
+
+Every response from every VINR API carries a **`Brik-Trace-Id`** header. This covers Payments,
+Checkout, Transactions and In-person, on success or error. The header is a correlation id. It
+identifies that exact request on VINR's side.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Brik-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736
+```
+
+Include it whenever you contact [VINR support](https://support.vinr.com) about a specific request. It
+is the fastest way for support to find exactly what happened. Support can see which issuer response
+came back and where a request was rejected. They can also see whether a timed-out call actually
+reached VINR.
+
+<ApiExample
+  id="request-ids-example"
+  title="Capture the trace id"
+  method="POST"
+  path="/payments/authorization"
+  request={{
+    curl: `curl -i -X POST "https://edge.vinr.com/payments/authorization" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "amount": { "value": 1999, "currency": "EUR" }, "method": { "token": { "value": "dx5jaAk333Akom" } } }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/authorization', { /* … */ });
+const traceId = response.headers.get('Brik-Trace-Id');
+logger.info({ traceId, status: response.status }, 'vinr authorization');`,
+    python: `response = requests.post("https://edge.vinr.com/payments/authorization", headers=headers, json=body)
+trace_id = response.headers.get("Brik-Trace-Id")
+log.info("vinr authorization", extra={"trace_id": trace_id, "status": response.status_code})`,
+  }}
+  response={`HTTP/1.1 200 OK
+Brik-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736
+
+{ "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f", "code": "2000", "message": "Approved" }`}
+/>
+
+## Where else the id appears
+
+- On a Payments API generic error, the body's `traceId` field carries the same value as the header.
+  Generic errors include malformed JSON, an invalid enum value and an unhandled server error. See
+  [Errors](/api-reference/errors).
+- On a Payments API timeout, you may never receive a `transactionRef`. Then the trace id from your own
+  request log lets support tell you whether the card was charged. See
+  [Idempotency](/api-reference/idempotency).
+
+## What to log
+
+Log the trace id alongside your own order or request identifier on every call, including successful
+ones. A support conversation about a dispute or a reconciliation gap months later starts from that
+pair. Never log the session or intent id of a Checkout API call next to it where a third party can
+read it. Those ids are bearer credentials while the session is live.
+
+## Related
+
+- [Troubleshooting](/docs/developers/troubleshooting)
+- [Support](/docs/support)
+- [Request IDs in the API reference](/api-reference/request-ids)

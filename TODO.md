@@ -1,4 +1,61 @@
-# VINR Docs — Roadmap to State-of-the-Art ("Better than Stripe")
+# VINR Docs — open work (updated 2026-12-03)
+
+Status after the rebuild on Stripe's structure. The older roadmap is kept below.
+
+## Docs team — can be done now
+
+- [x] **Rewrite the pages that show a non-existent SDK.** — done 2026-11-29 by parking Billing, Engagement, use cases and every other area docs.vinr.com does not document.
+- [x] **"Guide" link on every API operation** — done 2026-11-29: 54 of 57 operations link to the guide that teaches them.
+- [x] **Readability pass on the 40 most-used pages** — done 2026-11-29: the 40 pages went from 17–25 to 10–13 words per sentence with no sentence over 30 words; site average 13.8. Also repaired cut-off "Next steps" cards on 31 pages (`scripts/fix-split-cards.py`; importer fixed).
+- [x] **Diagrams for the eight core flows** — done 2026-11-29 (`<SequenceDiagram>`).
+- [x] **Six-language samples on every guide** — done 2026-11-29: 77 examples on 33 pages (`scripts/guide-samples.mjs`).
+- [x] **`pageType` on every page** — done 2026-11-29; the check now fails an untyped page.
+- [x] **Clean-ups** — importer folder titles fixed and it no longer overwrites curated sidebars. Two dev-only React key warnings from the sidebar library remain.
+- [x] **Refresh from docs.vinr.com** — checked 2026-11-29: no changes since 28 Nov. Check again the day before launch.
+  **Careful:** many verified pages now carry local edits (readability, answers). Don't overwrite them with the importer —
+  run it, then review `git diff` and keep the local edits, taking only real changes from docs.vinr.com.
+- [x] **Answers from the round-2 drafts** — done 2026-12-03: the Stripe-style drafts for the answered and partly answered
+  questions went into 55 pages' worth of answers; every sentence marked [confirm] was left out. Record:
+  `notes/verification/round2-stripe-drafts/applied-and-held-back.json` (what went where, what waits for engineering).
+- [x] **Placeholders removed** — done 2026-12-03: every "VINR is confirming / will publish / this page will carry" sentence
+  and the "to be published" rate-limit table are gone. Add the facts when engineering answers.
+- [x] **Pages aligned with the live Dashboard** (seen 29 Nov) — Dashboard basics page written (`operations/dashboard`);
+  Balances, Payouts, Disputes, Reports and terminal Account defaults now describe the screens that exist.
+- [x] **Readability** — 2026-12-03: every page under 10% long sentences; site average 12.6 words per sentence.
+- [x] **Developer tools** — 2026-12-03: docs MCP server at `/api/mcp` (search_docs, get_page, list_pages, get_openapi),
+  `/llms-full.txt`, "Build with AI tools" page with setup for Claude Code, Cursor, VS Code and Claude Desktop.
+- [x] **Anchor check** — `scripts/check-anchors.py`; fixed 13 API-reference links broken by apostrophes in headings.
+
+## Needs a business decision
+
+- [x] **Local payment methods** — decided 2026-11-29: VINR does not offer them. Pages parked in `notes/parked/2026-11-29-not-offered/`; only the methods on docs.vinr.com (cards, Apple Pay, Google Pay, Click to Pay) are documented.
+- [ ] **Legal document links** — on `/docs/operations/compliance/legal`. Approve the two links found on vinr.com
+  (Terms & Conditions, Privacy Policy) and say where the Data Processing Agreement, Acceptable Use Policy and
+  Apple Pay merchant terms are published. See `round_2/LEGAL-LINKS-FOR-APPROVAL.md`.
+
+## At launch
+
+- [ ] **Point vinr.com at the docs.** `https://www.vinr.com/en-gb/docs` (and the other locales) redirects to
+  `https://docs.vinr.com`, and the footer "Documentation" link goes there too. Do this the day the new site is live
+  on docs.vinr.com, not before. The current vinr.com page advertises SDKs and products that contradict the docs.
+
+## Needs engineering
+
+- [ ] **The 184 routed questions** — send `QUESTIONS-ROUND-2-ENGINEERING-stripe-drafts.xlsx` (every question has a Stripe-style draft answer; 540 values marked [confirm]; engineering marks Yes/No and corrects). Earlier file: `QUESTIONS-ROUND-2-ENGINEERING-prefilled.xlsx` (3 answered from docs.vinr.com, 70 partly, 111 for engineering). With the narrower scope, 24 pages stay "Confirmed" until answered.
+- [x] **Dashboard basics page** — written 2026-12-03 from the live Dashboard walkthrough (marked Confirmed).
+- [ ] **Tell engineering about two errors on docs.vinr.com**: (1) the in-person settings page says account defaults are
+  "Not available in Barracuda", but the Dashboard has Settings → Payments → In Store → Terminal Defaults; (2) the docs
+  contradict each other on `browserData.notificationURL` (Q-PAY-3DS-02).
+- [ ] **A git repository and deployment.** The site exists only locally (local git in `vinr-docs/`). Push to a
+  VINR repository, review as one pull request, deploy to docs.vinr.com (see `DEPLOYMENT.md`).
+- [ ] **The tooling gap** — webhooks for online payments, server libraries generated from the OpenAPI files,
+  request logs in the Dashboard, the in-person sandbox, a command-line tool. (The docs MCP server is built; an MCP
+  server that can act on a merchant's account needs engineering.) Details in
+  `DOCS-IMPROVEMENT-PLAN-2026-11-28.md`.
+
+---
+
+# Earlier roadmap — State-of-the-Art ("Better than Stripe")
 
 > **Thesis:** The API spec is the kernel; docs, SDKs, AI, and agents are all projections of it,
 > and CI proves every projection is true. Optimize for the AI agent that increasingly *reads the

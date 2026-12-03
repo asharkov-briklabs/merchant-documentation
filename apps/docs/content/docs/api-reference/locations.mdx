@@ -1,0 +1,1063 @@
+---
+title: "Locations"
+description: "The shops or sites under an account — where terminals stand."
+api: "In-person API"
+generated: true
+priority: "P0"
+---
+
+A **location** is a shop or site under your account. Terminals belong to a location, inherit its country, and
+compose their payment settings from the account defaults narrowed per location. Create at least one location before
+enrolling a terminal; the first location also seeds your account-level terminal settings.
+
+Guide: [Locations](/docs/payments/in-person/setup/locations).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>GET</code> [`/accounts/{accountId}/locations`](#list-locations-under-an-account) — List locations under an account
+- <code>POST</code> [`/accounts/{accountId}/locations`](#create-a-location) — Create a location
+- <code>GET</code> [`/accounts/{accountId}/locations/{locationId}`](#get-a-location) — Get a location
+- <code>PUT</code> [`/accounts/{accountId}/locations/{locationId}`](#update-a-location) — Update a location
+- <code>DELETE</code> [`/accounts/{accountId}/locations/{locationId}`](#delete-a-location) — Delete a location
+
+</EndpointList>
+
+## The location object
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="name" type="string" required>
+
+</Attribute>
+<Attribute name="status" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="acceptorName" type="string">
+
+The owning account's card-acceptor name, resolved for display; not settable here.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+</Attribute>
+<Attribute name="cityShort" type="string">
+
+Abbreviated city name for card-network messages with tighter length limits.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province, when the country uses one.
+
+</Attribute>
+<Attribute name="county" type="string">
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+</Attribute>
+<Attribute name="streetAddress" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="contactInfo" type="object" required expandable>
+
+<Attributes>
+<Attribute name="websiteUrl" type="string">
+
+</Attribute>
+<Attribute name="phoneNumber" type="string">
+
+</Attribute>
+<Attribute name="customerSupportPhoneNumber" type="string">
+
+</Attribute>
+<Attribute name="email" type="string">
+
+</Attribute>
+<Attribute name="additional" type="string">
+
+Free-text additional contact detail.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="in-person-locations-location"
+  title="The location object"
+  request={{}}
+  response={`{
+  "name": "Dublin — Grafton Street",
+  "address": {
+    "country": "IE",
+    "city": "Dublin",
+    "postCode": "D02 X285",
+    "streetAddress": "12 Grafton Street"
+  },
+  "contactInfo": {
+    "email": "grafton@example.com",
+    "phoneNumber": "+353871234567"
+  }
+}`}
+/>
+
+## List locations under an account
+
+<Endpoint method="GET" path="/accounts/{accountId}/locations" auth={true} />
+
+<p className="api-guide-link">Guides: [Pagination](/docs/developers/pagination) · [Locations](/docs/payments/in-person/setup/locations)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="query" type="string">
+
+Free-text search, matched against the fields each list endpoint documents.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+Default: `0`.
+
+</Attribute>
+<Attribute name="size" type="integer">
+
+Default: `20`.
+
+</Attribute>
+<Attribute name="sortby" type="string">
+
+A sortable column key from this endpoint's response, optionally prefixed with `-` for descending.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `LocationsPage`
+
+A page of locations under the account.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-listlocations"
+  title="List locations under an account"
+  method="GET"
+  path="/accounts/{accountId}/locations"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "results": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "name": "string",
+      "status": "string",
+      "acceptorName": "string",
+      "address": {
+        "country": "IE",
+        "city": "string",
+        "cityShort": "string",
+        "state": "string",
+        "county": "string",
+        "postCode": "string",
+        "streetAddress": "string"
+      },
+      "contactInfo": {
+        "websiteUrl": "string",
+        "phoneNumber": "string",
+        "customerSupportPhoneNumber": "string",
+        "email": "string",
+        "additional": "string"
+      },
+      "created": "string",
+      "updated": "string",
+      "permissions": {}
+    }
+  ],
+  "totalCount": 1,
+  "totalElements": 1,
+  "page": 1,
+  "pageSize": 1,
+  "totalPages": 1,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 1,
+  "facets": [],
+  "columns": [],
+  "permissions": {}
+}`}
+/>
+
+## Create a location
+
+<Endpoint method="POST" path="/accounts/{accountId}/locations" auth={true} />
+
+<p className="api-guide-link">Guide: [Locations](/docs/payments/in-person/setup/locations)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. `address.country` is required — it
+is what a terminal enrolled here inherits as its own country, and there is no account-level
+default for it.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="name" type="string" required>
+
+</Attribute>
+<Attribute name="status" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="acceptorName" type="string">
+
+The owning account's card-acceptor name, resolved for display; not settable here.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+</Attribute>
+<Attribute name="cityShort" type="string">
+
+Abbreviated city name for card-network messages with tighter length limits.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province, when the country uses one.
+
+</Attribute>
+<Attribute name="county" type="string">
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+</Attribute>
+<Attribute name="streetAddress" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="contactInfo" type="object" required expandable>
+
+<Attributes>
+<Attribute name="websiteUrl" type="string">
+
+</Attribute>
+<Attribute name="phoneNumber" type="string">
+
+</Attribute>
+<Attribute name="customerSupportPhoneNumber" type="string">
+
+</Attribute>
+<Attribute name="email" type="string">
+
+</Attribute>
+<Attribute name="additional" type="string">
+
+Free-text additional contact detail.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [Location](/api-reference/locations#the-location-object)
+
+The location was created.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-createlocation"
+  title="Create a location"
+  method="POST"
+  path="/accounts/{accountId}/locations"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "name": "Dublin — Grafton Street",
+    "address": {
+      "country": "IE",
+      "city": "Dublin",
+      "postCode": "D02 X285",
+      "streetAddress": "12 Grafton Street"
+    },
+    "contactInfo": {
+      "email": "grafton@example.com",
+      "phoneNumber": "+353871234567"
+    }
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: 'Dublin — Grafton Street',
+    address: {
+      country: 'IE',
+      city: 'Dublin',
+      postCode: 'D02 X285',
+      streetAddress: '12 Grafton Street'
+    },
+    contactInfo: {
+      email: 'grafton@example.com',
+      phoneNumber: '+353871234567'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "name": "Dublin — Grafton Street",
+        "address": {
+            "country": "IE",
+            "city": "Dublin",
+            "postCode": "D02 X285",
+            "streetAddress": "12 Grafton Street",
+        },
+        "contactInfo": {
+            "email": "grafton@example.com",
+            "phoneNumber": "+353871234567",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'name' => 'Dublin — Grafton Street',
+    'address' => [
+      'country' => 'IE',
+      'city' => 'Dublin',
+      'postCode' => 'D02 X285',
+      'streetAddress' => '12 Grafton Street'
+    ],
+    'contactInfo' => [
+      'email' => 'grafton@example.com',
+      'phoneNumber' => '+353871234567'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin",
+        "postCode": "D02 X285",
+        "streetAddress": "12 Grafton Street"
+      },
+      "contactInfo": {
+        "email": "grafton@example.com",
+        "phoneNumber": "+353871234567"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations")
+{
+    Content = new StringContent("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin",
+        "postCode": "D02 X285",
+        "streetAddress": "12 Grafton Street"
+      },
+      "contactInfo": {
+        "email": "grafton@example.com",
+        "phoneNumber": "+353871234567"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "name": "string",
+  "status": "string",
+  "acceptorName": "string",
+  "address": {
+    "country": "IE",
+    "city": "string",
+    "cityShort": "string",
+    "state": "string",
+    "county": "string",
+    "postCode": "string",
+    "streetAddress": "string"
+  },
+  "contactInfo": {
+    "websiteUrl": "string",
+    "phoneNumber": "string",
+    "customerSupportPhoneNumber": "string",
+    "email": "string",
+    "additional": "string"
+  },
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Get a location
+
+<Endpoint method="GET" path="/accounts/{accountId}/locations/{locationId}" auth={true} />
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `LocationWithPermissions`
+
+The location.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-getlocation"
+  title="Get a location"
+  method="GET"
+  path="/accounts/{accountId}/locations/{locationId}"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "name": "string",
+  "status": "string",
+  "acceptorName": "string",
+  "address": {
+    "country": "IE",
+    "city": "string",
+    "cityShort": "string",
+    "state": "string",
+    "county": "string",
+    "postCode": "string",
+    "streetAddress": "string"
+  },
+  "contactInfo": {
+    "websiteUrl": "string",
+    "phoneNumber": "string",
+    "customerSupportPhoneNumber": "string",
+    "email": "string",
+    "additional": "string"
+  },
+  "created": "string",
+  "updated": "string",
+  "permissions": {}
+}`}
+/>
+
+## Update a location
+
+<Endpoint method="PUT" path="/accounts/{accountId}/locations/{locationId}" auth={true} />
+
+<p className="api-guide-link">Guide: [Locations](/docs/payments/in-person/setup/locations)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Full replacement of the address and
+contact info. Changing `address.country` reaches every terminal at this location — VINR
+re-composes and re-syncs their payment settings so the change takes effect promptly rather
+than waiting for a device's cache to expire.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="name" type="string" required>
+
+</Attribute>
+<Attribute name="status" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="acceptorName" type="string">
+
+The owning account's card-acceptor name, resolved for display; not settable here.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+</Attribute>
+<Attribute name="cityShort" type="string">
+
+Abbreviated city name for card-network messages with tighter length limits.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province, when the country uses one.
+
+</Attribute>
+<Attribute name="county" type="string">
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+</Attribute>
+<Attribute name="streetAddress" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="contactInfo" type="object" required expandable>
+
+<Attributes>
+<Attribute name="websiteUrl" type="string">
+
+</Attribute>
+<Attribute name="phoneNumber" type="string">
+
+</Attribute>
+<Attribute name="customerSupportPhoneNumber" type="string">
+
+</Attribute>
+<Attribute name="email" type="string">
+
+</Attribute>
+<Attribute name="additional" type="string">
+
+Free-text additional contact detail.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [Location](/api-reference/locations#the-location-object)
+
+The updated location.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-updatelocation"
+  title="Update a location"
+  method="PUT"
+  path="/accounts/{accountId}/locations/{locationId}"
+  request={{
+    curl: `curl -X PUT "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "name": "Dublin — Grafton Street",
+    "address": {
+      "country": "IE",
+      "city": "Dublin",
+      "postCode": "D02 X285",
+      "streetAddress": "14 Grafton Street"
+    },
+    "contactInfo": {
+      "email": "grafton@example.com",
+      "phoneNumber": "+353871234567"
+    }
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: 'Dublin — Grafton Street',
+    address: {
+      country: 'IE',
+      city: 'Dublin',
+      postCode: 'D02 X285',
+      streetAddress: '14 Grafton Street'
+    },
+    contactInfo: {
+      email: 'grafton@example.com',
+      phoneNumber: '+353871234567'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.put(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "name": "Dublin — Grafton Street",
+        "address": {
+            "country": "IE",
+            "city": "Dublin",
+            "postCode": "D02 X285",
+            "streetAddress": "14 Grafton Street",
+        },
+        "contactInfo": {
+            "email": "grafton@example.com",
+            "phoneNumber": "+353871234567",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'name' => 'Dublin — Grafton Street',
+    'address' => [
+      'country' => 'IE',
+      'city' => 'Dublin',
+      'postCode' => 'D02 X285',
+      'streetAddress' => '14 Grafton Street'
+    ],
+    'contactInfo' => [
+      'email' => 'grafton@example.com',
+      'phoneNumber' => '+353871234567'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin",
+        "postCode": "D02 X285",
+        "streetAddress": "14 Grafton Street"
+      },
+      "contactInfo": {
+        "email": "grafton@example.com",
+        "phoneNumber": "+353871234567"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3")
+{
+    Content = new StringContent("""
+{
+      "name": "Dublin — Grafton Street",
+      "address": {
+        "country": "IE",
+        "city": "Dublin",
+        "postCode": "D02 X285",
+        "streetAddress": "14 Grafton Street"
+      },
+      "contactInfo": {
+        "email": "grafton@example.com",
+        "phoneNumber": "+353871234567"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "name": "string",
+  "status": "string",
+  "acceptorName": "string",
+  "address": {
+    "country": "IE",
+    "city": "string",
+    "cityShort": "string",
+    "state": "string",
+    "county": "string",
+    "postCode": "string",
+    "streetAddress": "string"
+  },
+  "contactInfo": {
+    "websiteUrl": "string",
+    "phoneNumber": "string",
+    "customerSupportPhoneNumber": "string",
+    "email": "string",
+    "additional": "string"
+  },
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Delete a location
+
+<Endpoint method="DELETE" path="/accounts/{accountId}/locations/{locationId}" auth={true} />
+
+<p className="api-guide-link">Guide: [Locations](/docs/payments/in-person/setup/locations)</p>
+
+Requires role `ADMIN` only. Refused with `409` while the location still has active
+terminals; pass `moveTerminalsToLocationId` to move them to another location under the same
+account before deleting, in the same call.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="moveTerminalsToLocationId" type="string (UUID)">
+
+Another location under the same account to move active terminals to before deleting this one.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`204`**
+
+The location was deleted (and its active terminals moved, if requested).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `409` | The location still has active terminals and no destination was given to move them to. |
+
+<ApiExample
+  id="in-person-deletelocation"
+  title="Delete a location"
+  method="DELETE"
+  path="/accounts/{accountId}/locations/{locationId}"
+  request={{
+    curl: `curl -X DELETE "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.delete(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+/>
+

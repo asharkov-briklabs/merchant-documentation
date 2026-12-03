@@ -1,0 +1,2103 @@
+---
+title: "Authorizations"
+description: "Reserve funds on a card from your server, then capture, resize, extend, reverse or cancel the authorization."
+api: "Payments API"
+generated: true
+priority: "P0"
+---
+
+An **authorization** is the first and most important call in the Payments API: it reserves the
+payment amount on the cardholder's account and returns a `transactionRef` that every later call
+(capture, refund, reversal, 3-D Secure continuation) refers back to.
+
+By default an authorization is captured automatically in VINR's normal processing cycle, so a single
+`POST /payments/authorization` is a complete sale. Set `processing.capture` to `false` to hold the
+funds and capture later, or `processing.preauth` to `true` when you don't yet know the final amount
+(hotels, rentals, EV charging) and want to increment or resize it before capturing.
+
+**Every processed call returns HTTP 200**, whether the issuer approved or declined. The outcome is the
+numeric `code` in the body — `2xxx` approved, everything else a decline or error. See
+[Response codes](/api-reference/response-codes). A `code` of `6000` means the body is a
+[3-D Secure challenge](/api-reference/3d-secure) instead of an authorization response.
+
+Call this API only from your own backend; every request carries your secret
+[API key](/api-reference/authentication). If you are building a browser checkout, use the
+[Checkout API](/api-reference/sessions) instead.
+
+<EndpointList base="https://edge.vinr.com">
+
+- <code>POST</code> [`/payments/authorization`](#create-an-authorization) — Create an authorization
+- <code>POST</code> [`/payments/{transactionRef}/capture`](#capture-an-authorization) — Capture an authorization
+- <code>POST</code> [`/payments/{transactionRef}/cancel`](#cancel-fully-reverse-an-authorization) — Cancel (fully reverse) an authorization
+- <code>POST</code> [`/payments/{transactionRef}/reversal`](#reverse-partially-or-fully-an-authorization) — Reverse (partially or fully) an authorization
+- <code>POST</code> [`/payments/{transactionRef}/update`](#update-resize-a-preauthorization) — Update (resize) a preauthorization
+- <code>POST</code> [`/payments/{transactionRef}/increment`](#increment-an-authorization) — Increment an authorization
+- <code>POST</code> [`/payments/{transactionRef}/reauthorize`](#reauthorize-chargeback-protection-period-extension) — Reauthorize (chargeback-protection period extension)
+
+</EndpointList>
+
+## The authorization response object
+
+Returned by every Payments API call that processes a transaction. `code` carries the real result; `transactionRef` is the handle for every follow-up call.
+
+The outcome of a processed transaction. `code` carries the real result — see the Response codes reference.
+
+<Attributes>
+<Attribute name="responseTime" type="string">
+
+When VINR produced this response, as a local timestamp with no timezone offset (matches Java's `LocalDateTime`, not RFC 3339).
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+Reference for this transaction; use it on every follow-up call (capture, refund, reversal, continue, etc.).
+
+</Attribute>
+<Attribute name="code" type="string">
+
+Numeric response code as a string. `2xxx` approved, `3xxx` soft decline, `4xxx` risk
+decline, `5xxx` hard decline, `6xxx` strong customer authentication, `7xxx`
+processor/format error, `8xxx` terminal/EMV kernel outcome. See the Response codes
+reference for the full table.
+
+</Attribute>
+<Attribute name="message" type="string">
+
+Human-readable text for `code`.
+
+</Attribute>
+<Attribute name="rrn" type="string">
+
+Retrieval reference number assigned to the transaction.
+
+</Attribute>
+<Attribute name="amount" type="object" expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingAmount" type="object" expandable>
+
+Amount in the cardholder's billing currency, when it differs from the transaction currency.
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="details" type="object" expandable>
+
+<Attributes>
+<Attribute name="authIdentCode" type="string">
+
+Authorization identification (approval) code.
+
+</Attribute>
+<Attribute name="avsResultCode" type="string">
+
+Address verification service result code, present when `billingAddress` was sent.
+
+</Attribute>
+<Attribute name="cvv2ResultCode" type="string">
+
+CVV2 verification result code, present when `card.cvv2` was sent.
+
+</Attribute>
+<Attribute name="aniResultCode" type="string">
+
+Account name inquiry (account-name verification) result code.
+
+</Attribute>
+<Attribute name="cardholderInfoMessage" type="string">
+
+Free-text message returned by the issuer for display to the cardholder, when present.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="fraudScore" type="object" expandable>
+
+<Attributes>
+<Attribute name="score" type="string">
+
+Merchant fraud score / ASI probability indicator.
+
+</Attribute>
+<Attribute name="reasonCode" type="string">
+
+Reason code accompanying the fraud score.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="additionalDetails" type="string">
+
+Free-text detail on a decline or error, when VINR has one to add.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)">
+
+Present when this transaction went through 3DS authentication.
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+Present on the response when `processing.saveCard` was `true` on the original authorization.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The token value; store it and send it back as `method.token.value` on later requests.
+
+</Attribute>
+<Attribute name="panLast4" type="string">
+
+Last 4 digits of the underlying card.
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Card/token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="scheme" type="string">
+
+Card scheme (e.g. `VISA`, `MASTERCARD`) the token was created against.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="scheme" type="object" expandable>
+
+Raw scheme-level response detail, useful when reconciling with issuer/scheme reporting.
+
+<Attributes>
+<Attribute name="rc" type="string">
+
+The scheme's own response code.
+
+</Attribute>
+<Attribute name="mac" type="string">
+
+Merchant advice code from the scheme, when present.
+
+</Attribute>
+<Attribute name="authIdentCode" type="string">
+
+Authorization identification (approval) code from the scheme.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="payments-authorizations-authorizationresponse"
+  title="The authorization response object"
+  request={{}}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "rrn": "123456789012",
+  "amount": {
+    "value": 1999,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "123456"
+  }
+}`}
+/>
+
+## The capture success object
+
+Returned by a successful capture (`code` `2001`). A capture that could not be performed returns an authorization-response-shaped error with a `7xxx` code instead.
+
+Returned by a successful capture (`code` `2001`).
+
+<Attributes>
+<Attribute name="responseTime" type="string">
+
+When VINR produced this response, as a local timestamp with no timezone offset (matches Java's `LocalDateTime`, not RFC 3339).
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+</Attribute>
+<Attribute name="code" type="string">
+
+</Attribute>
+<Attribute name="message" type="string">
+
+</Attribute>
+<Attribute name="amount" type="object" expandable>
+
+The amount cleared by this capture call (and every prior capture on the same authorization).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="availableAmount" type="object" expandable>
+
+Amount still available to capture; present only for a multi-clearing (partial-shipment) authorization.
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="payments-authorizations-capturesuccessresponse"
+  title="The capture success object"
+  request={{}}
+  response={`{
+  "responseTime": "2026-09-24T10:20:00",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2001",
+  "message": "Capture Approved",
+  "amount": {
+    "value": 1999,
+    "currency": "USD"
+  }
+}`}
+/>
+
+## Create an authorization
+
+<Endpoint method="POST" path="/payments/authorization" auth={true} />
+
+<p className="api-guide-link">Guides: [How 3DS works](/docs/payments/3d-secure) · [Direct API quickstart](/docs/payments/direct-api)</p>
+
+The entry point for most payments. Reserves the payment amount on the cardholder's
+account. By default the authorization is captured automatically in VINR's normal
+processing cycle — set `processing.capture` to `false` to capture it yourself later
+(see **Capture**), or `processing.preauth` to `true` if you don't yet know the final
+amount and want to increment it before capturing.
+
+If the issuer or scheme requires 3-D Secure, this call returns a
+`ThreeDSChallengeResponse` (`code` `6000`) instead of the usual outcome. Run the
+challenge in the cardholder's browser and then call
+`POST /payments/{transactionRef}/continue` with the result.
+
+Set `processing.saveCard` to `true` to save the card as a token for later use — see
+**Stored credentials & recurring**.
+
+### Parameters
+
+**Request body**
+
+<Attributes>
+<Attribute name="processing" type="object" expandable>
+
+Controls capture timing and the interaction model. `extended` cannot be combined with
+`capture` or `preauth`, and `capture` and `preauth` are mutually exclusive with each
+other.
+
+<Attributes>
+<Attribute name="capture" type="boolean">
+
+Auto-capture this authorization in VINR's normal processing cycle. Set `false` to capture it yourself later.
+
+Default: `true`.
+
+</Attribute>
+<Attribute name="preauth" type="boolean">
+
+Open (estimated-amount) authorization that can be incremented before capture — for hotels, rentals and similar use cases.
+
+Default: `false`.
+
+</Attribute>
+<Attribute name="extended" type="boolean">
+
+Extended authorization with a 30-day extended clearing window; only valid for a cardholder-initiated interaction.
+
+Default: `false`.
+
+</Attribute>
+<Attribute name="datetime" type="string">
+
+ISO-8601 local transaction date/time to submit to the scheme, if different from now.
+
+</Attribute>
+<Attribute name="interaction" type="enum">
+
+How the transaction was initiated: `Customer` is the default cardholder-present or
+card-not-present flow; `CardOnFile` is a cardholder-initiated stored-credential charge;
+`Phone`/`Mail` are MOTO; `BrickMortar`, `Recurring` and `Other` are scheme-specific test
+or edge cases.
+
+Default: `Customer`.
+
+Possible values: `Customer`, `CardOnFile`, `Phone`, `Mail`, `BrickMortar`, `Recurring`, `Other`.
+
+</Attribute>
+<Attribute name="saveCard" type="boolean">
+
+Cardholder has asked to save this card; only valid alongside `method.card` (not `method.token`).
+
+Default: `false`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="amount" type="object" required expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingAddress" type="object" expandable>
+
+A postal address, used for address verification and 3DS.
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code. For `US` and `CA`, `state` must be a valid state/province code for that country.
+
+</Attribute>
+<Attribute name="city" type="string">
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province code; required in practice for `US`/`CA` addresses.
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+<Attribute name="line1" type="string">
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="line3" type="string">
+
+Address line 3.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="shippingAddress" type="object" expandable>
+
+When omitted, VINR tells the issuer the shipping address matches billing but does
+not copy `billingAddress` field values across. Send it explicitly whenever it's
+known and different, for a more accurate 3DS risk assessment on a card-not-present
+transaction.
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code. For `US` and `CA`, `state` must be a valid state/province code for that country.
+
+</Attribute>
+<Attribute name="city" type="string">
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province code; required in practice for `US`/`CA` addresses.
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+<Attribute name="line1" type="string">
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="line3" type="string">
+
+Address line 3.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="cardholder" type="object" expandable>
+
+Optional cardholder identity fields. On a verification, `firstName` and `lastName`, or
+else `cardholderName`, are the name the issuer's name check compares. On an
+authorization the name only goes into the 3-D Secure request.
+
+<Attributes>
+<Attribute name="cardholderName" type="string">
+
+Name on the card. On a verification and without `lastName`, it is split on spaces and
+the parts are checked against the issuer's account-name verification. Given
+`lastName`, it is not split.
+
+</Attribute>
+<Attribute name="firstName" type="string">
+
+First name for the issuer's name check, at most 35 characters and not blank. Needs
+`lastName`.
+
+</Attribute>
+<Attribute name="lastName" type="string">
+
+Last name for the issuer's name check, at most 35 characters and not blank, sent
+whole however many words it has. With `lastName`, the name is sent in these parts and
+`cardholderName` is not split; without `firstName`, the name is `lastName` alone. On
+an authorization, `firstName` and `lastName` joined (at most 45 characters) form the
+3-D Secure cardholder name.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Cardholder email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Cardholder phone number, in E.164-like free text (not validated server-side today).
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="method" type="object" required expandable>
+
+Exactly one of `card`, `token` or `remote` must be set — there is no `type`
+discriminator field. VINR identifies the payment method by which of these three objects
+is present.
+
+<Attributes>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code. Omit only when you already verified it out of band.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
+
+<Attributes>
+<Attribute name="value" type="string">
+
+The token value to charge.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code for this charge, if the cardholder is present and re-entering it.
+Sending it without `value` is rejected.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="remote" type="object" expandable>
+
+A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+the raw PAN. `token` and `expiry` are both required together when this method initiates a
+new transaction; they can be omitted only on a subsequent transaction that references a
+prior one by `transactionRef`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The network token (DPAN), in place of a PAN.
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+
+</Attribute>
+<Attribute name="walletId" type="string">
+
+Identifier for the wallet or token requestor program.
+
+</Attribute>
+<Attribute name="requestorId" type="string">
+
+Token requestor ID assigned by the network.
+
+</Attribute>
+<Attribute name="acceptorIdentifier" type="string">
+
+Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+
+</Attribute>
+<Attribute name="assuranceMethod" type="string">
+
+The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+
+</Attribute>
+<Attribute name="deviceType" type="string">
+
+The type of device the token is provisioned to.
+
+</Attribute>
+<Attribute name="storageTechnology" type="string">
+
+How the token is stored on the consumer's device.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="purchaseDetails" type="object" expandable>
+
+<Attributes>
+<Attribute name="identifier" type="string">
+
+Identifier shown to the cardholder at their issuing bank — a recognizable reference to the merchant or the order. Alphanumeric only.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Free-text order description, visible only in the VINR Dashboard.
+
+</Attribute>
+<Attribute name="goodsType" type="enum">
+
+Whether the goods purchased are digital or physical.
+
+Possible values: `digital`, `physical`.
+
+</Attribute>
+<Attribute name="digitalCurrency" type="enum">
+
+Set only when the purchase itself is of a digital currency asset.
+
+Possible values: `cbdc`, `stablecoin`, `nativeToken`, `cryptocurrency`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="authentication" type="one of" expandable>
+
+3DS authentication data, either performed by VINR (`internal`) or performed by you and
+passed through (`external`). The `type` property is Jackson's own polymorphism
+discriminator and must be sent alongside whichever shape you use.
+
+**InternalAuthentication**
+
+<Attributes>
+<Attribute name="type" type="enum" required>
+
+Possible values: `internal`.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)" required>
+
+The 3DS server transaction id from the original challenge response.
+
+</Attribute>
+<Attribute name="exemption" type="enum">
+
+PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+Possible values: `lowValue`, `scp`, `trusted`, `tra`, `delegated`.
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+every card-not-present authorization; VINR falls back to conservative defaults (and logs
+a warning) for any field left out, which can reduce approval rates.
+
+<Attributes>
+<Attribute name="acceptHeader" type="string">
+
+The browser's `Accept` header value.
+
+</Attribute>
+<Attribute name="notificationURL" type="string">
+
+URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+
+</Attribute>
+<Attribute name="browserLanguage" type="string">
+
+Browser's configured language, e.g. `en-US`.
+
+</Attribute>
+<Attribute name="screenHeight" type="string">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="string">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="colorDepth" type="string">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="timeZone" type="string">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="ipAddress" type="string">
+
+Cardholder's IP address as seen by your own server.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+**ExternalAuthentication**
+
+<Attributes>
+<Attribute name="type" type="enum" required>
+
+Possible values: `external`.
+
+</Attribute>
+<Attribute name="eci" type="string">
+
+Electronic Commerce Indicator from the scheme's authentication response.
+
+</Attribute>
+<Attribute name="authenticationValue" type="string">
+
+CAVV/AAV authentication value from the scheme's authentication response.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)">
+
+</Attribute>
+<Attribute name="dsTransID" type="string (UUID)">
+
+Directory Server transaction id.
+
+</Attribute>
+<Attribute name="protocolVersion" type="string">
+
+3DS protocol version used for the authentication.
+
+</Attribute>
+<Attribute name="status" type="string">
+
+3DS transaction status code returned by the ACS/directory server.
+
+</Attribute>
+<Attribute name="statusReason" type="string">
+
+Reason code accompanying `status` when authentication was not fully successful.
+
+</Attribute>
+<Attribute name="exemption" type="enum">
+
+PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+Possible values: `lowValue`, `scp`, `trusted`, `tra`, `delegated`.
+
+</Attribute>
+<Attribute name="tokenCryptogram" type="string">
+
+UCAF (Mastercard, base64, up to 32 chars) or TAVV (Visa, base64, 40 chars) cryptogram.
+
+</Attribute>
+<Attribute name="tokenEMV" type="string">
+
+ICC data (Mastercard only), hex-encoded, up to 512 characters.
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+every card-not-present authorization; VINR falls back to conservative defaults (and logs
+a warning) for any field left out, which can reduce approval rates.
+
+<Attributes>
+<Attribute name="acceptHeader" type="string">
+
+The browser's `Accept` header value.
+
+</Attribute>
+<Attribute name="notificationURL" type="string">
+
+URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+
+</Attribute>
+<Attribute name="browserLanguage" type="string">
+
+Browser's configured language, e.g. `en-US`.
+
+</Attribute>
+<Attribute name="screenHeight" type="string">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="string">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="colorDepth" type="string">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="timeZone" type="string">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="ipAddress" type="string">
+
+Cardholder's IP address as seen by your own server.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="mcc" type="string">
+
+Merchant category code to submit for this transaction, if different from your account's default.
+
+</Attribute>
+<Attribute name="customer" type="object" expandable>
+
+Links this transaction to one of your own customer records.
+
+<Attributes>
+<Attribute name="customerId" type="string (UUID)">
+
+Your customer identifier, echoed back on the transaction record.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object) or [ThreeDSChallengeResponse](/api-reference/3d-secure#the-3ds-challenge-object)
+
+The transaction was processed. Inspect `code`: `2xxx` is approved, anything else is a
+decline or an error the issuer/scheme returned. A `code` of `6000` means the response
+body is a `ThreeDSChallengeResponse` instead of an `AuthorizationResponse`.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-createauthorization"
+  title="Create an authorization"
+  method="POST"
+  path="/payments/authorization"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/authorization" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 1999,
+      "currency": "USD"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    },
+    "purchaseDetails": {
+      "description": "Order #10293"
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 1999,
+      currency: 'USD'
+    },
+    method: {
+      card: {
+        pan: '4761739001011133',
+        expiry: '2712',
+        cvv2: '737'
+      }
+    },
+    purchaseDetails: {
+      description: 'Order #10293'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1999,
+            "currency": "USD",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "purchaseDetails": {
+            "description": "Order #10293",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1999,
+      'currency' => 'USD'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'purchaseDetails' => [
+      'description' => 'Order #10293'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1999,
+        "currency": "USD"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #10293"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1999,
+        "currency": "USD"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #10293"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "rrn": "123456789012",
+  "amount": {
+    "value": 1999,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "123456"
+  }
+}`}
+/>
+
+## Capture an authorization
+
+<Endpoint method="POST" path="/payments/{transactionRef}/capture" auth={true} />
+
+<p className="api-guide-link">Guides: [Hosted checkout quickstart](/docs/payments/checkout) · [Authorize now, capture later](/docs/payments/scenarios/capture)</p>
+
+Only valid after `POST /payments/authorization` with `processing.capture: false`.
+Captures the full authorized amount when no `amount` is given, or a partial amount
+otherwise — partial capture is supported. Send `options` with a
+`sequenceNumber`/`totalCount` when the amount is captured across several shipments; every
+capture request after the first multi-clearing one must keep using `options`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+**Request body** (optional)
+
+Omit entirely (or send `{}`) to capture the full authorized amount.
+
+<Attributes>
+<Attribute name="amount" type="object" expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="options" type="object" expandable>
+
+Required only when capturing the same authorization across several shipments (multi-clearing).
+
+<Attributes>
+<Attribute name="sequenceNumber" type="integer" required>
+
+This capture's position in the sequence, starting at 1 and incrementing by exactly 1 on each subsequent capture.
+
+</Attribute>
+<Attribute name="totalCount" type="integer" required>
+
+Total number of captures you expect to make; must be greater than or equal to `sequenceNumber`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [CaptureSuccessResponse](/api-reference/authorizations#the-capture-success-object) or [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The capture was processed. A successful capture returns a `CaptureSuccessResponse`
+(`code` `2001`); a capture that could not be performed (wrong state, invalid amount,
+capture already in progress) returns an `AuthorizationResponse`-shaped error instead,
+with a `7xxx` code and a human-readable `additionalDetails`.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-captureauthorization"
+  title="Capture an authorization"
+  method="POST"
+  path="/payments/{transactionRef}/capture"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{}'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({}),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+    ,
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+  
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{}
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture")
+{
+    Content = new StringContent("""
+{}
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:20:00",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2001",
+  "message": "Capture Approved",
+  "amount": {
+    "value": 1999,
+    "currency": "USD"
+  }
+}`}
+/>
+
+## Cancel (fully reverse) an authorization
+
+<Endpoint method="POST" path="/payments/{transactionRef}/cancel" auth={true} />
+
+<p className="api-guide-link">Guide: [Cancel and reverse](/docs/payments/operations/cancel-and-reverse)</p>
+
+Fully reverses an authorization for its entire outstanding amount — a shorthand for a
+full `POST /payments/{transactionRef}/reversal` that takes no body. Not valid once
+capture has started, and not valid for a multi-clearing (partial-shipment) authorization,
+which must be reversed via `POST /payments/{transactionRef}/reversal` for the exact
+remaining amount instead.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The cancellation was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-cancelauthorization"
+  title="Cancel (fully reverse) an authorization"
+  method="POST"
+  path="/payments/{transactionRef}/cancel"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .POST(HttpRequest.BodyPublishers.ofString(""))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
+}`}
+/>
+
+## Reverse (partially or fully) an authorization
+
+<Endpoint method="POST" path="/payments/{transactionRef}/reversal" auth={true} />
+
+<p className="api-guide-link">Guide: [Cancel and reverse](/docs/payments/operations/cancel-and-reverse)</p>
+
+Only valid before the authorization has been cleared. If `amount` is less than the
+currently authorized amount, the authorization is partially reversed, leaving an
+authorization open for the difference; if it matches the full amount, the authorization
+is fully reversed.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The reversal was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-reverseauthorization"
+  title="Reverse (partially or fully) an authorization"
+  method="POST"
+  path="/payments/{transactionRef}/reversal"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 500,
+      "currency": "USD"
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 500,
+      currency: 'USD'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 500,
+            "currency": "USD",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 500,
+      'currency' => 'USD'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "USD"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "USD"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
+}`}
+/>
+
+## Update (resize) a preauthorization
+
+<Endpoint method="POST" path="/payments/{transactionRef}/update" auth={true} />
+
+<p className="api-guide-link">Guide: [Adjust an authorization](/docs/payments/scenarios/adjust-authorization)</p>
+
+Resizes an open preauthorization to a new total amount in one call: send the full new
+amount and VINR submits an increment (if it's larger than the original) or a partial
+reversal (if it's smaller) for you. The new amount must differ from the original.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+The new total authorized amount; must differ from the current one.
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The update was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-updateauthorization"
+  title="Update (resize) a preauthorization"
+  method="POST"
+  path="/payments/{transactionRef}/update"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 2500,
+      "currency": "USD"
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 2500,
+      currency: 'USD'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 2500,
+            "currency": "USD",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 2500,
+      'currency' => 'USD'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 2500,
+        "currency": "USD"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 2500,
+        "currency": "USD"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
+}`}
+/>
+
+## Increment an authorization
+
+<Endpoint method="POST" path="/payments/{transactionRef}/increment" auth={true} />
+
+<p className="api-guide-link">Guide: [Adjust an authorization](/docs/payments/scenarios/adjust-authorization)</p>
+
+Increases the authorized amount of a preauthorization (`processing.preauth: true` on the
+original `POST /payments/authorization` call). Only valid while the authorization is
+still open — before it has been captured or reversed.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+An amount in the smallest unit of the given currency (e.g. cents for USD).
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The increment was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-incrementauthorization"
+  title="Increment an authorization"
+  method="POST"
+  path="/payments/{transactionRef}/increment"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 500,
+      "currency": "USD"
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 500,
+      currency: 'USD'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 500,
+            "currency": "USD",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 500,
+      'currency' => 'USD'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "USD"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "USD"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
+}`}
+/>
+
+## Reauthorize (chargeback-protection period extension)
+
+<Endpoint method="POST" path="/payments/{transactionRef}/reauthorize" auth={true} />
+
+<p className="api-guide-link">Guide: [Adjust an authorization](/docs/payments/scenarios/adjust-authorization)</p>
+
+Use when fulfillment of the order extends beyond the authorization validity window the
+scheme allows, so the authorization stays valid for chargeback protection. Valid for any
+open authorization, including a preauthorization not yet incremented; not valid for a
+non-payment transaction or an increment itself.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)" required>
+
+The `transactionRef` returned by the call that created the original transaction.
+
+</Attribute>
+</Attributes>
+
+**Request body** (optional)
+
+Currently carries no fields; send an empty JSON object.
+
+### Returns
+
+**`200`** — [AuthorizationResponse](/api-reference/authorizations#the-authorization-response-object)
+
+The reauthorization was processed; inspect `code` for the outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request could not be validated or parsed. No transaction was attempted. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. The response body is empty. |
+
+<ApiExample
+  id="payments-reauthorizetransaction"
+  title="Reauthorize (chargeback-protection period extension)"
+  method="POST"
+  path="/payments/{transactionRef}/reauthorize"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{}'`,
+    node: `const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({}),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+    ,
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+  
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{}
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize")
+{
+    Content = new StringContent("""
+{}
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "string",
+  "rrn": "string",
+  "amount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "billingAmount": {
+    "value": 1099,
+    "currency": "USD"
+  },
+  "details": {
+    "authIdentCode": "string",
+    "avsResultCode": "string",
+    "cvv2ResultCode": "string",
+    "aniResultCode": "string",
+    "cardholderInfoMessage": "string"
+  },
+  "fraudScore": {
+    "score": "string",
+    "reasonCode": "string"
+  },
+  "additionalDetails": "string",
+  "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "scheme": {
+    "rc": "string",
+    "mac": "string",
+    "authIdentCode": "string"
+  }
+}`}
+/>
+

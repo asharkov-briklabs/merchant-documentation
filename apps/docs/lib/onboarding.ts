@@ -4,11 +4,11 @@ import { trackEvent } from "./analytics";
 // Must match pages that have `quickstartStep: true` in their frontmatter.
 // Step index is derived from position in this array.
 export const QUICKSTART_STEPS = [
-  "/docs/getting-started/quick-start",
-  "/docs/getting-started/account-setup",
-  "/docs/getting-started/authentication",
-  "/docs/getting-started/integration-overview",
-  "/docs/getting-started/test-mode",
+  "/docs/get-started/quickstarts",
+  "/docs/get-started/account",
+  "/docs/developers/api-keys",
+  "/docs/get-started",
+  "/docs/developers/testing",
 ] as const;
 
 const STORAGE_KEY = "vinr-onboarding";

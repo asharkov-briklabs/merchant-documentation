@@ -1,0 +1,245 @@
+---
+title: "Response codes"
+description: "What each numeric result code means, range by range, and what to do about it."
+status: verified
+source: "https://docs.vinr.com/docs/developers/response-codes"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+Every [Payments API](/docs/payments/direct-api) call that processes a transaction
+returns **HTTP 200**. This is true whether the issuer approved it or declined it. A decline is
+not an HTTP error. The real outcome is the numeric `code` in the response body. The Checkout API
+works differently. It maps the same underlying outcomes onto its own `status` values and real HTTP
+statuses. See [Errors](/docs/developers/errors).
+
+The first digit of `code` tells you the category before you even read the rest:
+
+| Range  | Category                       | What it means                                                                                                                                                  |
+| ------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2xxx` | Approved                       | The transaction went through.                                                                                                                                  |
+| `3xxx` | Soft decline                   | The issuer declined this attempt, but a retry, a corrected detail or stronger authentication can succeed — see [Declines and retries](/docs/payments/operations/declines). |
+| `4xxx` | Risk decline                   | VINR's own risk engine declined the transaction before it reached the issuer.                                                                                  |
+| `5xxx` | Hard decline                   | The issuer declined for a reason a retry won't fix — a closed account, a lost or stolen card.                                                                  |
+| `6xxx` | Strong customer authentication | 3DS outcome; `6000` is a challenge — see [How 3DS works](/docs/payments/3d-secure).                                                                           |
+| `7xxx` | Processor / format error       | Something about the request or the transaction's state was wrong, not a card decision.                                                                         |
+| `8xxx` | Terminal / EMV kernel outcome  | In-person outcomes reported by a physical terminal's card kernel. Never returned by the Payments or Checkout API.                                              |
+
+## How to read a result
+
+- `code` and `message` are VINR's own. Branch on `code`, not on `message`.
+- The scheme's raw answer rides alongside in `schemeResponse`. `rc` is the Visa or Mastercard response
+  code. `mac` is the Mastercard merchant advice code, when there is one. Transaction records carry the raw
+  code as `schemeResponseCode` ([`getTransaction`](/api-reference/transactions#get-a-transaction)).
+  [Visa and Mastercard codes](/docs/developers/response-codes/scheme-codes) maps each scheme answer to its
+  VINR code.
+- **The range decides whether a retry can help — branch on the first digit.** Some soft and hard
+  declines mean the same thing. Each such pair shares its last two digits and its message:
+  `3013`/`5013`, `3051`/`5051`, `3054`/`5054`, `3057`/`5057` and `3059`/`5059`. The issuer's advice
+  on the same scheme code picks the twin. So one issuer answer can be soft today and hard tomorrow.
+  Never keep your own list of which codes to retry.
+- `What to do` is the advice for that code. The soft range means another attempt is *allowed*, not
+  that it will work. `3063`, `3093` and `3105` say not to retry, so don't loop on them.
+
+## 2xxx — Approved
+
+| Code   | Message                                    | What to do                                                                                                                                                                        |
+| ------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2000` | Approved                                   | Standard approval. Fulfil the order.                                                                                                                                              |
+| `2001` | Capture Approved                           | A [capture](/docs/payments/scenarios/capture) succeeded.                                                                                                                           |
+| `2008` | Honor with ID                              | Approved; the issuer asked for the cardholder's ID to be checked (card-present only).                                                                                             |
+| `2010` | Partial approval                           | The issuer approved less than the requested amount. Check `amount` on the response for what actually went through, and collect the rest another way.                              |
+| `2057` | Approved, Token request not approved       | The payment succeeded but `processing.saveCard` couldn't create a token — treat the payment as successful, don't save the card and don't expect a `token` object on the response. |
+| `2087` | Purchase Amount Only, No Cash Back Allowed | Approved for the purchase only; the cashback was not approved (card-present only).                                                                                                |
+
+## 3xxx — Soft decline
+
+These aren't a dead end. They're worth another attempt with a corrected detail or a different card.
+You can also ask the customer to try again. See [Declines and
+retries](/docs/payments/operations/declines) for what to tell the customer and how to retry safely.
+
+| Code   | Message                                                   | What to do                                                                                                                                                                                       |
+| ------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `3001` | Refer to card issuer                                      | Ask the customer to contact their issuer, or use another card.                                                                                                                                   |
+| `3003` | Invalid merchant                                          | The issuer restricts this card at your business type. Don't retry straight away, and don't change the merchant category or other data to get round it.                                           |
+| `3005` | Declined - Do not honor                                   | A generic decline with no reason given. Ask the customer to try again or use another card.                                                                                                       |
+| `3006` | Error                                                     | Retry.                                                                                                                                                                                           |
+| `3013` | Invalid amount                                            | Correct the amount, then retry.                                                                                                                                                                  |
+| `3019` | Re-enter transaction                                      | Check the card and address details, then retry.                                                                                                                                                  |
+| `3039` | Invalid/nonexistent account specified                     | Retry with the correct account type, or another card.                                                                                                                                            |
+| `3051` | Insufficient funds                                        | Retry later or for a lower amount, or ask for another card.                                                                                                                                      |
+| `3054` | Expired card or expiration date missing                   | Get the new expiry date from the customer, then retry.                                                                                                                                           |
+| `3055` | PIN incorrect or missing                                  | The cardholder re-enters the PIN (card-present only).                                                                                                                                            |
+| `3057` | Transaction not permitted to cardholder                   | The issuer may approve later. Retry after 24 hours; the customer may need to lift a restriction with the issuer first.                                                                           |
+| `3058` | Transaction not allowed at terminal                       | Don't retry as it is. Check the terminal and the card entry mode.                                                                                                                                |
+| `3059` | Suspected fraud                                           | Ask the customer to contact their issuer and retry only once they confirm. For a charge you initiated, stop retrying.                                                                            |
+| `3061` | Exceeds approval amount limit                             | Retry later, not the same day.                                                                                                                                                                   |
+| `3062` | Restricted card (card invalid in region or country)       | Use another card.                                                                                                                                                                                |
+| `3063` | Security violation                                        | Don't retry.                                                                                                                                                                                     |
+| `3064` | Transaction does not fulfill AML requirement              | Use another card, or the customer contacts the issuer.                                                                                                                                           |
+| `3065` | Exceeds Withdrawal Frequency Limit                        | Retry another day.                                                                                                                                                                               |
+| `3070` | PIN data required                                         | Repeat the transaction with the PIN (card-present only).                                                                                                                                         |
+| `3075` | PIN Tries Exceeded                                        | Retry another day, or without a PIN.                                                                                                                                                             |
+| `3078` | Blocked, first used or special condition                  | Retry once the cardholder confirms the card is activated or unblocked.                                                                                                                           |
+| `3079` | Lifecycle                                                 | Get updated card details from the customer, then retry.                                                                                                                                          |
+| `3082` | Policy                                                    | Get updated card details from the customer, then retry.                                                                                                                                          |
+| `3086` | PIN or Cryptographic error                                | Retry, re-enter the PIN, or use another card.                                                                                                                                                    |
+| `3091` | Issuer unavailable or switch inoperative                  | Retry later.                                                                                                                                                                                     |
+| `3092` | Unable to route transaction                               | Retry later.                                                                                                                                                                                     |
+| `3093` | Transaction cannot be completed - violation of law        | Don't retry.                                                                                                                                                                                     |
+| `3096` | System malfunction                                        | Retry later.                                                                                                                                                                                     |
+| `3100` | Additional customer authentication required               | Online: resubmit with 3DS — VINR does this for you, see below. At a terminal: insert the card for chip and PIN.                                                                                  |
+| `3101` | Force STIP                                                | Retry later.                                                                                                                                                                                     |
+| `3102` | Cash service not available                                | Retry without cashback.                                                                                                                                                                          |
+| `3103` | Cash request exceeds issuer or approved limit             | Retry with less cashback, or the purchase only.                                                                                                                                                  |
+| `3104` | Resubmit with different CVV2                              | Correct the CVV2, then retry.                                                                                                                                                                    |
+| `3105` | Transaction amount exceeds pre-authorized approval amount | Don't retry.                                                                                                                                                                                     |
+| `3106` | Verification data failed                                  | Correct the data, then retry; use chip and PIN at a terminal or 3DS online.                                                                                                                      |
+| `3107` | Blocked by cardholder                                     | Retry once the cardholder lifts the block.                                                                                                                                                       |
+| `3108` | Valid account, Anticipated amount not supported           | Only on a [card verification](/docs/payments/scenarios/verify-a-card) that carries an expected amount: the account is valid but the available balance is below it. Retry with a different amount. |
+
+<Callout type="info">
+`3100` (additional customer authentication required) doesn't normally reach you as a final
+result. If the first attempt didn't go through 3DS, VINR automatically retries once with
+3DS forced. This happens inside the same call. You only see `3100` if that forced retry also failed.
+See [How 3DS works](/docs/payments/3d-secure).
+</Callout>
+
+## 4xxx — Risk decline
+
+| Code   | Message                 | What to do                                                                                                                                                                                     |
+| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `4001` | Declined by risk engine | VINR's risk engine declined before submitting to the issuer. Retrying the same request gets the same answer. See [Declines and retries](/docs/payments/operations/declines) for what to tell the customer. |
+
+## 5xxx — Hard decline
+
+Don't retry these. The issuer has made a decision that a retry won't reverse. See
+[Declines and retries](/docs/payments/operations/declines).
+
+| Code   | Message                                 | What to do                                                                                             |
+| ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `5004` | Pick up card                            | Don't retry this card.                                                                                 |
+| `5007` | Pick up card, fraud                     | Don't retry this card.                                                                                 |
+| `5012` | Invalid transaction                     | Don't retry; check the request.                                                                        |
+| `5013` | Invalid amount                          | Don't retry.                                                                                           |
+| `5014` | Invalid account number (no such number) | Don't retry with this card.                                                                            |
+| `5015` | No such issuer                          | Don't retry.                                                                                           |
+| `5041` | Lost card, pick up                      | Don't retry this card.                                                                                 |
+| `5043` | Stolen card, pick up                    | Don't retry this card.                                                                                 |
+| `5046` | Closed account                          | Don't retry; ask for another card.                                                                     |
+| `5051` | Insufficient funds                      | Don't retry. Take it out of automated retries and ask for another payment method.                      |
+| `5054` | Expired card                            | Don't retry with this expiry date; get a new card or expiry date.                                      |
+| `5057` | Transaction not permitted to cardholder | Don't retry.                                                                                           |
+| `5059` | Suspected fraud                         | Don't retry.                                                                                           |
+| `5100` | Stop this payment                       | The cardholder stopped this one recurring payment. Don't retry.                                        |
+| `5101` | Stop all future payments                | The cardholder stopped every recurring payment to you. Stop the series and contact the customer.       |
+| `5103` | Stop all merchants                      | Every recurring payment on the card is stopped. Don't retry; stop the series and contact the customer. |
+
+## 6xxx — Strong customer authentication
+
+| Code   | Message                          | What to do                                                                                                                                                           |
+| ------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `6000` | Challenge Required by 3DS server | The response body is a `ThreeDSChallengeResponse`. Send the customer through the challenge — see [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge). |
+| `6001` | Rejected from 3DS server         | The 3DS server rejected the authentication attempt outright. The payment is declined.                                                                                |
+| `6002` | 3DS authentication error         | A technical failure in the 3DS authentication itself, distinct from the issuer declining. Try again later.                                                           |
+| `6003` | 3DS challenge expired            | The challenge window (30 minutes) ended before the payment was continued. The payment is declined and nothing was sent to the card scheme.                           |
+
+## 7xxx — Processor / format error
+
+These describe a problem with the request, with VINR or with the referenced transaction's
+state. They aren't a card decision. Examples:
+
+- A capture that's already in progress.
+- An amount that doesn't match.
+- A `transactionRef` that doesn't exist.
+
+`additionalDetails` on the response usually names the specific problem.
+
+`7010` and `7012` mean the outcome was **not decided**. If the request reached the scheme,
+VINR reverses it automatically. The customer isn't left holding an authorization. Read
+[Idempotency](/docs/developers/idempotency) before you repeat the call.
+
+A response code from Visa or Mastercard that VINR doesn't recognise lands on `7000`. A code it
+knows but doesn't map lands on `7010`. [Visa and Mastercard
+codes](/docs/developers/response-codes/scheme-codes#codes-vinr-does-not-map) lists them.
+
+| Code   | Message                               | What to do                                                                                                                      |
+| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `7000` | Format error                          | The scheme rejected a data element, or VINR met a scheme code it doesn't recognise. Fix the request; don't repeat it unchanged. |
+| `7001` | No action taken                       | Not returned today.                                                                                                             |
+| `7002` | Unsolicited reversal                  | A reversal that matched no original transaction. Don't repeat it.                                                               |
+| `7003` | Reversed (by switch)                  | The scheme reversed the transaction; it did not go through.                                                                     |
+| `7004` | Invalid Authorization Life Cycle      | The authorization's state doesn't allow this operation. Check its state before trying again.                                    |
+| `7005` | Duplicate transmission detected       | The scheme saw the same message twice. Don't repeat it; send a new transaction if you need one.                                 |
+| `7006` | Unable to go online; offline-declined | Declined at the terminal, which couldn't reach the issuer (card-present only).                                                  |
+| `7007` | Tokenization error - token not found  | Check the token you sent; it isn't one VINR holds.                                                                              |
+| `7008` | Card not supported                    | The card number isn't one VINR can process. Ask for another card.                                                               |
+| `7009` | PIN re-encryption error               | A PIN could not be processed. Retry; contact support if it repeats.                                                             |
+| `7010` | Internal processing error             | VINR failed or timed out; the outcome was not decided.                                                                          |
+| `7011` | Authorization data not found for RRN  | The transaction you referred to isn't on record. Check the reference.                                                           |
+| `7012` | Scheme currently unavailable          | VINR couldn't reach the scheme; the outcome was not decided. Retry later.                                                       |
+| `7013` | Validation error                      | The request failed validation. Fix it before retrying.                                                                          |
+| `7014` | No such transaction                   | Check the `transactionRef`.                                                                                                     |
+| `7015` | Unsupported scheme                    | VINR has no scheme connection for this card. Ask for another card.                                                              |
+| `7016` | Transaction declined                  | Set by the terminal: the card's final decision (card-present only).                                                             |
+| `7017` | Merchant or terminal deactivated      | The merchant or terminal can't take payments. Contact support.                                                                  |
+| `7018` | Terminal serial number mismatch       | The terminal's serial number doesn't match its registration (card-present only).                                                |
+| `7019` | HSM not available                     | A PIN couldn't be re-encrypted because the security module was unreachable. Retry later. PIN transactions only.                 |
+| `7020` | Terminal not allowed on this route    | The terminal may not use this route (card-present only).                                                                        |
+| `7021` | Offline transaction closed            | VINR closed a sale the card approved offline. It counts as completed, not declined (card-present only).                         |
+| `7090` | Duplicate transmission                | The idempotency key was already used. See [Idempotency](/docs/developers/idempotency).                                             |
+| `7099` | Transaction in progress               | The final state isn't known yet. Wait; don't send it again.                                                                     |
+
+## 8xxx — Terminal / EMV kernel outcome
+
+These come from the terminal's EMV kernel or from the card, not from a scheme message. So they
+only arise on in-person payments. The Payments and Checkout APIs never return them.
+
+On [Cloud POS](/docs/payments/in-person/cloud-pos), `result.responseCode` is the terminal's own card
+outcome. `"00"` is approved. Anything else is a decline or abort code. These pages don't map it
+onto this table. Where a transaction record carries one of these outcomes, its
+`responseCodeDescription` reads from this range ([`getTransaction`](/api-reference/transactions#get-a-transaction)).
+
+| Code   | Message                                              | What to do                                             |
+| ------ | ---------------------------------------------------- | ------------------------------------------------------ |
+| `8001` | Try contact interface                                | Insert the card.                                       |
+| `8002` | Contactless transactions offline approved            | Approved offline.                                      |
+| `8003` | Contactless union pay online transaction             | Outcome reported by the terminal.                      |
+| `8007` | Contact transaction offline approved                 | Approved offline.                                      |
+| `8008` | Card was removed                                     | Retry.                                                 |
+| `8009` | Reader failed                                        | Retry.                                                 |
+| `8010` | Card is blocked                                      | Use another card.                                      |
+| `8011` | Parameters wrong                                     | Check the terminal's set-up.                           |
+| `8012` | No common application / candidate list empty         | Use another card.                                      |
+| `8013` | Application locked                                   | Use another card.                                      |
+| `8014` | Transaction fallback, swipe the card                 | Swipe the card.                                        |
+| `8015` | Data authentication has failed                       | Declined.                                              |
+| `8016` | Application has not yet entered into force           | Use another card.                                      |
+| `8017` | Application has expired                              | Use another card.                                      |
+| `8018` | Cardholder verification failed                       | Declined.                                              |
+| `8020` | Transaction canceled                                 | Cancelled at the terminal.                             |
+| `8021` | Transaction declined by the card                     | The card declined.                                     |
+| `8022` | Issuer authentication failed                         | Outcome reported by the terminal.                      |
+| `8023` | Issuer script execution failed                       | Outcome reported by the terminal.                      |
+| `8024` | Application not accepted; can re-select              | Select another application on the card.                |
+| `8025` | Electronic cash offline declined                     | Declined.                                              |
+| `8026` | Successful transaction; issuer authentication failed | Outcome reported by the terminal.                      |
+| `8027` | Please see phone                                     | The cardholder confirms on the phone, then taps again. |
+| `8028` | Transaction terminated                               | Retry.                                                 |
+| `8029` | Transaction communication timeout                    | Retry.                                                 |
+| `8030` | Use other card                                       | Use another card.                                      |
+| `8032` | Kernel end the application                           | Retry.                                                 |
+| `8033` | Torn                                                 | The card was removed mid-transaction. Retry.           |
+| `8034` | Please try again                                     | Retry.                                                 |
+| `8035` | Card exception                                       | Use another card.                                      |
+
+## Next steps
+
+<Cards>
+<Card title="Visa and Mastercard codes" href="/docs/developers/response-codes/scheme-codes">Which scheme answer produces which VINR code.</Card>
+<Card title="Verification results" href="/docs/developers/response-codes/verification-results">The AVS, CVV2 and account-name values on a response.</Card>
+<Card title="Declines and retries" href="/docs/payments/operations/declines">What's safe to retry and what to tell the customer.</Card>
+<Card title="Errors" href="/docs/developers/errors">HTTP-level failures, as opposed to a processed transaction's `code`.</Card>
+</Cards>
+

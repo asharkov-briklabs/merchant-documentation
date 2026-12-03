@@ -1,0 +1,42 @@
+---
+title: "Callbacks and events"
+description: "What VINR sends to your server on its own, and what your server reads: POS callbacks for terminals, and result calls for online payments."
+pageType: concept
+status: verified
+lastUpdated: "2026-11-29"
+priority: "P0"
+---
+
+VINR tells your server about an outcome in one of two ways, depending on the channel.
+
+| Channel | How you learn the outcome | Pushed by VINR? |
+|---|---|---|
+| Checkout | Your server calls the session result | No |
+| Elements | The process call returns it; your server can read the intent | No |
+| Direct API | The authorization call returns it | No |
+| Cloud POS | The request returns it, or you poll, or VINR calls your callback URL | Optional |
+
+## Online payments: your server reads the result
+
+There are no webhooks for online payments today. The outcome is in the response to the call that processes the payment, and Checkout has a result call for your server:
+
+- **Checkout:** `GET /checkout/session/{id}/result`. See [Checkout](/docs/payments/checkout).
+- **Elements:** the response to `POST /checkout/intent/{id}/process`. See [Elements](/docs/payments/elements).
+- **Direct API:** the response to `POST /payments/authorization`. See [Read the response](/docs/payments/direct-api/response).
+
+For anything that changes later, such as a refund settling or a dispute, read the payment from the [Transactions API](/api-reference/transactions) or the Dashboard. See [Find a payment](/docs/payments/operations/find-a-payment).
+
+## In-person payments: POS callbacks
+
+A Cloud POS request can name a callback URL. VINR then posts the outcome to your server, signed with `X-Brik-Signature`. Delivery is at-least-once, so make your endpoint idempotent.
+
+<Cards>
+<Card title="POS callbacks" href="/docs/payments/in-person/cloud-pos/callbacks">The body, the signature, retries and the URL rules.</Card>
+<Card title="Get the result" href="/docs/payments/in-person/cloud-pos/results">Held-open calls, polling and callbacks compared.</Card>
+<Card title="POS callbacks in the API reference" href="/api-reference/pos-callbacks">The exact payload.</Card>
+</Cards>
+
+## Related
+
+- [Idempotency](/docs/developers/idempotency)
+- [Security](/docs/developers/security)

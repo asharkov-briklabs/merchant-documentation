@@ -11,6 +11,7 @@ import { TypeTable } from "fumadocs-ui/components/type-table";
 import { File, Files, Folder } from "fumadocs-ui/components/files";
 import { ImageZoom } from "fumadocs-ui/components/image-zoom";
 import { ApiExample } from "../_components/api-example";
+import { Endpoint, EndpointList } from "../_components/endpoint";
 import { PageActions } from "../../components/page-actions";
 import { Attributes, Attribute } from "../../components/attributes";
 import { PageFeedback } from "../../components/page-feedback";
@@ -42,8 +43,8 @@ export default async function ApiReferencePage(props: {
         suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <header className="mb-8 flex items-start justify-between gap-4 border-b border-white/[0.08] pb-6">
-        <div className="min-w-0">
+      <header className="mb-8 flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-6">
+        <div className="min-w-[260px] flex-1">
           <h1 className="text-[30px] font-bold tracking-[-0.02em] text-vinr-50">
             {page.data.title}
           </h1>
@@ -73,6 +74,8 @@ export default async function ApiReferencePage(props: {
             Folder,
             ImageZoom,
             ApiExample,
+            Endpoint,
+            EndpointList,
             Attributes,
             Attribute,
             h2: ({ id, children }: { id?: string; children?: ReactNode }) => (

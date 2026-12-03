@@ -1,0 +1,59 @@
+---
+title: Support
+description: How to reach VINR support, what to include so a request can be traced immediately, and how incidents and planned maintenance are communicated.
+status: verified
+questions: ["Q-GEN-04", "Q-GEN-05", "Q-INT-03"]
+lastUpdated: "2026-10-23"
+priority: "P0"
+pageType: guide
+---
+
+Support is at [support.vinr.com](https://support.vinr.com). Your account manager is the contact
+for commercial questions and for features that require enablement on your account.
+
+## What to include
+
+A request VINR can trace on the first reply contains:
+
+- **`Brik-Trace-Id`** — the response header of the failing call. It identifies the exact request on
+  VINR's side. See [Request IDs](/api-reference/request-ids).
+- **The reference** — `transactionRef` for a Payments or Transactions API call, the session or
+  intent id for hosted checkout and Elements, the `requestId` and `id` for a POS transaction.
+- **The time** of the call, with time zone.
+- **Request and response bodies** with card data removed. Never send a PAN, CVV or your API key.
+- For terminals: the terminal id (TID) or serial number and the location.
+
+If you are reporting a decline, include the `code` and `message` from the response, not the
+message you showed the customer.
+
+## Incidents and planned maintenance
+
+Incidents are emailed to the **technical contact** on your merchant account, and planned maintenance
+is announced the same way at least **five business days** ahead. The technical contact is set in
+the VINR Dashboard's account settings; keep it up to date so the right person receives these
+notices.
+
+A public status page is not available yet; this page and the API reference will link to it when it
+is.
+
+## Before you write
+
+Many questions are answered by the response itself:
+
+- A processed Payments API call always returns HTTP 200; the outcome is the `code`. See
+  [Response codes](/docs/developers/response-codes) and [Declines and retries](/docs/payments/operations/declines).
+- The Checkout, Transactions and In-person APIs return a real HTTP status and an error envelope. See
+  [Errors](/api-reference/errors).
+- The ten most common integration problems, with fixes, are on the
+  [Troubleshooting](/docs/developers/troubleshooting) page.
+
+## Security disclosures
+
+Report a suspected vulnerability or a leaked API key to support immediately. Revoke a leaked key
+yourself first from **Settings → API Keys** in the VINR Dashboard — deletion is immediate.
+
+## Related
+
+- [Troubleshooting](/docs/developers/troubleshooting)
+- [Request IDs](/docs/developers/request-ids)
+- [Response codes](/docs/developers/response-codes)

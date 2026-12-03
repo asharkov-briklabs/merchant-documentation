@@ -1,0 +1,250 @@
+---
+title: "Phone and mail orders"
+description: "Tell VINR how a transaction was initiated — MOTO, card-on-file and the scheme's other interaction types."
+status: verified
+source: "https://docs.vinr.com/docs/payments/direct-api/phone-and-mail-orders"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+<Callout type="info" title="Requires enablement">
+MOTO (`interaction: Phone` or `Mail`) is switched on per merchant after a risk review. Contact your VINR account manager to enable it on your account.
+</Callout>
+
+Not every card-not-present order comes from a customer typing their own card details into a
+form. `processing.interaction` on
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization) tells VINR how this
+transaction actually came in. Through VINR, it also tells the scheme. This changes how the
+transaction is coded for interchange and authentication.
+
+- **processing.interaction** `string` — `Customer` (default), `CardOnFile`, `Phone`, `Mail`, `BrickMortar`, `Recurring` or `Other`.
+
+## Phone and mail orders (MOTO)
+
+Set `interaction` to `Phone` or `Mail` when your staff key in a card number taken over the phone
+or from a mail/fax order. The cardholder isn't present and didn't type the details themselves.
+Both values apply to `method.card` only. A network token (`method.remote`) doesn't support MOTO.
+See [Network and wallet tokens](/docs/payments/direct-api/network-tokens).
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 4500, "currency": "EUR" },
+    "processing": { "interaction": "Phone" },
+    "method": {
+      "card": { "pan": "4761739001011133", "expiry": "2712", "cvv2": "737" }
+    },
+    "purchaseDetails": { "description": "Phone order #7734" }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 4500,
+      "currency": "EUR"
+    },
+    "processing": {
+      "interaction": "Phone"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712",
+        "cvv2": "737"
+      }
+    },
+    "purchaseDetails": {
+      "description": "Phone order #7734"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 4500,
+            "currency": "EUR",
+        },
+        "processing": {
+            "interaction": "Phone",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "purchaseDetails": {
+            "description": "Phone order #7734",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 4500,
+      'currency' => 'EUR'
+    ],
+    'processing' => [
+      'interaction' => 'Phone'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'purchaseDetails' => [
+      'description' => 'Phone order #7734'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 4500,
+        "currency": "EUR"
+      },
+      "processing": {
+        "interaction": "Phone"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Phone order #7734"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 4500,
+        "currency": "EUR"
+      },
+      "processing": {
+        "interaction": "Phone"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Phone order #7734"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+A MOTO transaction is still submitted for 3DS authentication. It goes as a requestor-initiated
+(3RI) message tagged Mail Order or Telephone Order, not as a browser-based challenge. There is no
+cardholder browser to run a challenge in. Beyond what [How 3DS works](/docs/payments/3d-secure)
+already describes, you don't need to build any challenge handling for a `Phone` or `Mail`
+authorization.
+
+## Card-on-file
+
+Set `interaction` to `CardOnFile` when the cardholder is choosing to reuse a card they already
+gave you. In this case, you're resubmitting the card data you hold yourself, not charging a
+VINR-issued token. This is distinct from [Save a card](/docs/payments/scenarios/save-a-card). Use
+`CardOnFile` only if your own systems, not VINR, hold the card details between orders.
+`CardOnFile` is valid for both `method.card` and `method.remote`.
+
+## Other interaction values
+
+`BrickMortar`, `Recurring` and `Other` exist for scheme-specific test and edge cases. They are
+accepted only when paying with `method.token`. A card or network token payment must use
+`Customer` or `CardOnFile`. For `method.card` only, it can also use `Phone`/`Mail`. An everyday
+integration has no reason to send them.
+
+## Next steps
+
+<Cards>
+<Card title="Network and wallet tokens" href="/docs/payments/direct-api/network-tokens">Submit a token you decrypted or obtained yourself.</Card>
+<Card title="How 3DS works" href="/docs/payments/3d-secure">Frictionless, challenge and 3RI flows.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Save a card" href="/docs/payments/scenarios/save-a-card">store a card as a VINR token instead of holding it yourself.</Card>
+</Cards>

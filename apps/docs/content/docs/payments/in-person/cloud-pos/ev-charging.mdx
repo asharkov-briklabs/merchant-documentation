@@ -1,0 +1,184 @@
+---
+title: "EV charging sessions"
+description: "Take payments for EV charging sessions."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/ev-charging"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+A charging session usually spans several card operations. There's a `PREAUTH` when the cable is plugged
+in, an `INCREMENT_PREAUTH` as the session runs long, and a `CAPTURE` when it ends. `chargingSessionId`
+correlates all of them as belonging to the same session. It's echoed back on every reply.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "session-99201-preauth-1",
+    "operation": "PREAUTH",
+    "amountMinor": 2000,
+    "currency": "EUR",
+    "chargingSessionId": "session-99201"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "session-99201-preauth-1",
+    "operation": "PREAUTH",
+    "amountMinor": 2000,
+    "currency": "EUR",
+    "chargingSessionId": "session-99201"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "session-99201-preauth-1",
+        "operation": "PREAUTH",
+        "amountMinor": 2000,
+        "currency": "EUR",
+        "chargingSessionId": "session-99201",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'session-99201-preauth-1',
+    'operation' => 'PREAUTH',
+    'amountMinor' => 2000,
+    'currency' => 'EUR',
+    'chargingSessionId' => 'session-99201'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "session-99201-preauth-1",
+      "operation": "PREAUTH",
+      "amountMinor": 2000,
+      "currency": "EUR",
+      "chargingSessionId": "session-99201"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "session-99201-preauth-1",
+      "operation": "PREAUTH",
+      "amountMinor": 2000,
+      "currency": "EUR",
+      "chargingSessionId": "session-99201"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`chargingSessionId` is at most 128 printable ASCII characters. It can't contain `|`, a carriage
+return or a line feed. A violation is `MALFORMED_REQUEST`. A blank value is treated as absent, not
+rejected.
+
+## The terminal decides whether it's required, not the API
+
+Whether a charging session id is required at all comes from the terminal's own **acceptance
+profile**, not from this field. A profile of `EV_CHARGING` marks a terminal as a charge point. You set it per location or per terminal (see
+[Terminal settings](/docs/payments/in-person/setup/settings)). A retail
+terminal ignores `chargingSessionId` entirely.
+
+<Callout type="warn">
+If the terminal needs a `chargingSessionId` and you don't send one, the request is still accepted
+and dispatched. It's the terminal that declines it. That decline reaches you as an ordinary
+`ANSWERED` reply carrying the terminal's own declining `result`, not as a validation error. Check
+`result.responseCode` the same way you would for a declined card.
+</Callout>
+
+Setting the acceptance profile to `EV_CHARGING` on its own isn't enough to run the lifecycle above
+either. `PREAUTH`, `INCREMENT_PREAUTH` and `CAPTURE` each need to be explicitly enabled for the
+terminal (or its location) in [Terminal settings](/docs/payments/in-person/setup/settings). A charge point
+with only the profile set still declines the whole sequence.
+
+## Next steps
+
+<Cards>
+<Card title="Coming from Viva" href="/docs/payments/in-person/cloud-pos/viva">If your POS already speaks the Viva ECR wire dialect, the same operations are available in that framing too.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">Reading a terminal decline.</Card>
+<Card title="Pre-authorize and capture" href="/docs/payments/in-person/cloud-pos/preauth">The preauth → increment → capture chain a charging session runs through.</Card>
+</Cards>
+

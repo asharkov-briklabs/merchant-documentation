@@ -21,7 +21,7 @@ export function EnterpriseBadge() {
 
 function withBadge(name: ReactNode): ReactNode {
   return (
-    <span className="inline-flex items-center">
+    <span key="enterprise-badge" className="inline-flex items-center">
       {name}
       <EnterpriseBadge />
     </span>

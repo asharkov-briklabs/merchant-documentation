@@ -1,0 +1,429 @@
+---
+title: "Get the result"
+description: "Wait for the outcome of a POS transaction or look it up afterwards."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/results"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+`POST /pos-transactions` (see
+[`createPosTransaction`](/api-reference/pos-transactions#run-a-card-operation-on-a-terminal-canonical-dialect)) never blocks on the
+card interaction internally. The instruction is delivered to the terminal asynchronously either
+way. The three modes below differ only in how *you* find out what happened. You choose the mode
+per request.
+
+## The three modes
+
+| Mode                    | How                                          | Reply                                                      | Use it when                                                                                                                                                                              |
+| ----------------------- | -------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Hold open** (default) | omit `waitSeconds`, or send a positive value | `200` with the outcome, as soon as the terminal reports it | Your POS is waiting synchronously for the answer — the common case. Cheapest on both sides: a held-open request costs no thread and no database connection on VINR's side.               |
+| **Poll**                | `waitSeconds: 0`                             | `202` immediately; call `GET /pos-transactions/{id}`       | Your architecture is already asynchronous — a queue worker, a function with a short execution budget — and you'd rather not hold an HTTP connection open at all.                         |
+| **Callback**            | supply `callbackUrl`                         | `202` immediately; VINR POSTs the outcome to your URL      | You're not waiting on this request synchronously — a back-office system firing off a charge and expecting to be told later. See [Verify callbacks](/docs/payments/in-person/cloud-pos/callbacks). |
+
+Supplying `callbackUrl` always switches to out-of-band delivery, even if you also send
+`waitSeconds`. You've already chosen how you want to be told.
+
+## Hold open
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR",
+    "waitSeconds": 60
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR",
+    "waitSeconds": 60
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "order-40218-sale-1",
+        "operation": "SALE",
+        "amountMinor": 2450,
+        "currency": "EUR",
+        "waitSeconds": 60,
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'order-40218-sale-1',
+    'operation' => 'SALE',
+    'amountMinor' => 2450,
+    'currency' => 'EUR',
+    'waitSeconds' => 60
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR",
+      "waitSeconds": 60
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR",
+      "waitSeconds": 60
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`waitSeconds` bounds **only how long the HTTP reply stays open**. It never shortens the
+instruction's own delivery window. That window is three minutes regardless of what you ask for.
+
+If you ask for more, `waitSeconds` is clamped to the deployment's configured ceiling (120 seconds by
+default) rather than refused. Otherwise, asking for more patience than the ingress in front of the
+API allows would turn into a connection error instead of a longer wait.
+
+If the deadline arrives before the terminal has answered, you still get a `200`. It carries the row
+`DISPATCHED` (no device has claimed it yet) or `IN_PROGRESS` (a card is being presented right now).
+**Neither is a failure.** The transaction may still complete. Fall back to polling from there:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122 \
+  -H "X-Api-Key: api_<your_operations_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/pos-transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/pos-transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Keep polling `GET /pos-transactions/{id}` (see
+[`getPosTransaction`](/api-reference/pos-transactions#get-a-pos-transaction-request)) until `status` settles.
+Or poll until `expiresAt` has passed and the status is one of the terminal ones below.
+
+## Poll
+
+Send `waitSeconds: 0` and you get a `202` back immediately. It's usually `DISPATCHED` with
+`result: null`, because nothing has had the chance to claim the instruction yet:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR",
+    "waitSeconds": 0
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR",
+    "waitSeconds": 0
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "order-40218-sale-1",
+        "operation": "SALE",
+        "amountMinor": 2450,
+        "currency": "EUR",
+        "waitSeconds": 0,
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'order-40218-sale-1',
+    'operation' => 'SALE',
+    'amountMinor' => 2450,
+    'currency' => 'EUR',
+    'waitSeconds' => 0
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR",
+      "waitSeconds": 0
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR",
+      "waitSeconds": 0
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Then poll the id the response returned, on your own interval, until it reaches `ANSWERED`,
+`EXPIRED` or `UNKNOWN`. An idempotent repeat of a request that's already settled skips straight to
+the stored outcome, `202` or not. So a retried `waitSeconds: 0` call can itself come back already
+`ANSWERED`.
+
+## Callback
+
+Supply `callbackUrl` and skip polling entirely. VINR POSTs the same document your `GET` would
+return, signed, as soon as the request reaches a final state. See
+[Verify callbacks](/docs/payments/in-person/cloud-pos/callbacks) for the signature, retries, and the URL
+rules your endpoint has to satisfy.
+
+<Callout type="warn">
+Supplying `callbackUrl` on a deployment with no callback delivery configured is refused outright
+with `503` (`CALLBACKS_NOT_CONFIGURED`). It is not accepted and then silently never delivered.
+Before you build against this mode, confirm with your integration contact that callbacks are
+enabled on the environment you're targeting. Hold-open and polling work regardless.
+</Callout>
+
+## Timeouts vs. your own HTTP client
+
+Set your own HTTP client's request timeout **above** whatever `waitSeconds` you send, not equal to
+it. A client-side timeout can fire while VINR is still legitimately holding the connection open.
+From your code's point of view, that looks identical to a network failure. But the instruction is
+still live and may still complete.
+
+Your infrastructure may not tolerate a connection held open for up to the configured ceiling (a
+serverless function with a short execution budget, for example). In that case, use poll or callback
+mode. Don't fight the hold-open default with a short client timeout.
+
+## Next steps
+
+<Cards>
+<Card title="Idempotency and retries" href="/docs/payments/in-person/cloud-pos/idempotency">Retrying a request safely, in any of the three modes.</Card>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">What each `status` means and what to do about it.</Card>
+<Card title="Verify callbacks" href="/docs/payments/in-person/cloud-pos/callbacks">Signature and retry details for callback mode.</Card>
+</Cards>
+

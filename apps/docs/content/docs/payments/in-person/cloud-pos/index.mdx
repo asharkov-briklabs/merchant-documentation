@@ -1,0 +1,274 @@
+---
+title: "Take a payment from your POS"
+description: "Send a payment request from your POS to a terminal through the Cloud POS API."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Your point-of-sale system usually isn't on the same network as the terminal it's driving. It's a
+web application, and the terminal sits behind your own store's connection. Cloud POS inverts the
+usual local pairing. Your server calls VINR, and VINR reaches the terminal over the management
+channel it already holds open. The terminal's answer comes back to you. See
+[Choose your in-person integration](/docs/payments/in-person/choose-integration) if you haven't already
+picked this over the [local (LAN) integration](/docs/payments/in-person/local).
+
+<SequenceDiagram
+  title="A Cloud POS sale"
+  actors={["Your POS", "VINR", "Terminal"]}
+  steps={[
+    { from: 0, to: 1, label: "POST /pos-transactions (operation: SALE)" },
+    { from: 1, to: 2, label: "Instruction over the terminal's management channel" },
+    { at: 2, note: "Customer presents the card" },
+    { from: 2, to: 1, label: "Outcome", dashed: true },
+    { from: 1, to: 0, label: "status + result (held-open call, poll, or callback)", dashed: true },
+  ]}
+/>
+
+## Prerequisites
+
+- A terminal that's been [activated](/docs/payments/in-person/setup/activate), with an active device bound
+  to it.
+- [External POS control turned on](/docs/payments/in-person/setup/settings) for that terminal — an operator
+  switch, off by default. A request against a terminal without it comes back `EXTERNAL_POS_DISABLED`.
+- A VINR API key with the management surface enabled, at role **Operations** or **Admin**. Create
+  one in the VINR Dashboard: **Settings → API Keys → Add API Key**, with a Name and a Role. The key is shown
+  once — copy it immediately. A **Developer**-role key can read POS transactions back but can't
+  create one; see [API keys and environments](/docs/developers/api-keys) for what the key itself
+  looks like.
+
+## Steps
+
+### Address the terminal
+
+Supply exactly one of `terminalId` (VINR's own id for it) or `serialNumber` (printed on the box) —
+never both, never neither. Either one that doesn't resolve to a terminal you can reach comes back
+`404`, the same response an unknown terminal would give, so a request can't be used to probe for a
+terminal outside your account.
+
+### Send the sale request
+
+`POST /pos-transactions` with the operation, the amount in minor units, and your own idempotency
+key (`requestId`). Left at its default, the call holds open and answers once the terminal reports
+the outcome.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-sale-1",
+    "operation": "SALE",
+    "amountMinor": 2450,
+    "currency": "EUR"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+// routes/till.js
+const VINR_API_URL = "https://api.vinr.com";
+const VINR_API_KEY = process.env.VINR_OPERATIONS_KEY; // Operations or Admin role
+
+app.post("/api/till/charge", async (req, res) => {
+  const { terminalId, orderId, amountMinor } = req.body;
+
+  const response = await fetch(`${VINR_API_URL}/pos-transactions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Api-Key": VINR_API_KEY,
+    },
+    body: JSON.stringify({
+      terminalId,
+      requestId: `${orderId}-sale-1`,
+      operation: "SALE",
+      amountMinor,
+      currency: "EUR",
+    }),
+  });
+
+  const posTransaction = await response.json();
+  res.json(posTransaction);
+});
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "order-40218-sale-1",
+        "operation": "SALE",
+        "amountMinor": 2450,
+        "currency": "EUR",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'order-40218-sale-1',
+    'operation' => 'SALE',
+    'amountMinor' => 2450,
+    'currency' => 'EUR'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-sale-1",
+      "operation": "SALE",
+      "amountMinor": 2450,
+      "currency": "EUR"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`requestId` is your idempotency key, scoped to your account. Reuse it to retry the same sale safely
+after a network failure, instead of risking a second charge. See
+[Idempotency and retries](/docs/payments/in-person/cloud-pos/idempotency).
+
+### The terminal takes the card
+
+Nothing more happens on your side yet. The instruction reaches the terminal, and the cashier tells
+the customer to present a card, exactly as they would for a locally-connected till. A held-open
+request costs you nothing while this runs. See
+[Get the result](/docs/payments/in-person/cloud-pos/results) for the other two delivery modes and
+when to use them instead.
+
+### Read the result
+
+The response carries `status` — the *delivery* lifecycle, not the card outcome — and, once the
+terminal has answered, a `result` with the card outcome itself:
+
+```json
+{
+  "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "requestId": "order-40218-sale-1",
+  "terminalEntityId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+  "status": "ANSWERED",
+  "operation": "SALE",
+  "amountMinor": 2450,
+  "currencyCode": "EUR",
+  "result": {
+    "responseCode": "00",
+    "responseMessage": "CHIP/PIN~RRN:000123456789",
+    "orderCode": "1069120310000201",
+    "authCode": "123456",
+    "transactionId": "TXNREF123",
+    "amountMinor": 2450
+  },
+  "created": "2026-08-23T10:29:41.221",
+  "expiresAt": "2026-08-23T10:32:41.221",
+  "answeredAt": "2026-08-23T10:30:02.118"
+}
+```
+
+`result.responseCode` is the card outcome — `"00"` is approved, anything else is a decline or an
+abort code (see [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses)). Store
+`result.orderCode`: it's the terminal's own reference for this transaction, and it's what you send
+as `parentOrderCode` on a later
+[capture, reversal or refund](/docs/payments/in-person/cloud-pos/refunds).
+
+A hold-open reply that reaches its deadline still `DISPATCHED` or `IN_PROGRESS` isn't a failure —
+see [Get the result](/docs/payments/in-person/cloud-pos/results) for how to keep going from there.
+
+`tipMinor` adds a tip on top of `amountMinor` — see [Tips](/docs/payments/in-person/cloud-pos/tips).
+`chargingSessionId` correlates several operations belonging to one EV charging session — see
+[EV charging sessions](/docs/payments/in-person/cloud-pos/ev-charging). Already integrated with a real Viva ECR terminal? `POST /pos-transactions/viva` accepts the same
+framed message over this API — see [Coming from Viva](/docs/payments/in-person/cloud-pos/viva).
+
+## What you can set per request
+
+A Cloud POS request takes `terminalId` or `serialNumber`, `requestId`, `operation`, `amountMinor`,
+`tipMinor`, `currency`, `parentOrderCode`, `chargingSessionId`, `waitSeconds` and `callbackUrl`.
+Some behaviour comes from terminal settings instead, so you can't change it per request:
+
+- **Cardholder verification.** You can't set the cardholder verification method or force PIN. CVM
+  limits are [terminal settings](/docs/payments/in-person/setup/settings#cardholder-verification-limits).
+- **The tip prompt.** You can't skip it per request. The location's tip setting decides it, and
+  `tipMinor` only adds a tip you already know.
+
+## Next steps
+
+<Cards>
+<Card title="Get the result" href="/docs/payments/in-person/cloud-pos/results">Poll or callback instead of holding the connection open.</Card>
+<Card title="Idempotency and retries" href="/docs/payments/in-person/cloud-pos/idempotency">Retrying a request safely.</Card>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">Every status, and what to do about each.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Pre-authorize and capture" href="/docs/payments/in-person/cloud-pos/preauth">Hold an amount now, take it later.</Card>
+<Card title="Refunds and reversals" href="/docs/payments/in-person/cloud-pos/refunds">Give money back.</Card>
+</Cards>
+

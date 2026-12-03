@@ -1,0 +1,69 @@
+---
+title: "Pay by link in store"
+description: "Show a payment link as a QR code at the counter so a customer pays on their own phone, or send it for a phone order — what works today and how to confirm the payment."
+status: confirmed
+questions: ["Q-POS-22", "Q-PAY-LNK-01"]
+lastUpdated: "2026-10-23"
+priority: "P2"
+pageType: guide
+---
+
+A [payment link](/docs/payments/payment-links) opens VINR's hosted checkout
+page from a URL, with no call from your server. In a shop, that lets you take a payment without a
+terminal. The customer scans a QR code at the counter and pays on their own phone. They can use
+every method enabled on your account: cards, Apple Pay, Google Pay and Click to Pay. Payments run
+through the same 3-D Secure flow as any online payment.
+
+## Set up the link
+
+Payment links are created by [VINR support](https://support.vinr.com) today. Tell them:
+
+- The amount (fixed, or a range the customer chooses from).
+- The currency.
+- The branding configuration.
+- What should happen after payment.
+
+You then receive the link: `https://checkout.vinr.com/pay/{shortCode}`.
+You can also create links yourself and see every link in the VINR Dashboard, under
+**Payments → Payment Links**.
+
+## Show it as a QR code
+
+The VINR Dashboard generates a QR code for each payment link. Download it and print it for the
+counter, a table or a sign, or display it on a screen. The customer scans it with their phone
+camera. The hosted checkout opens in the browser, with no app needed, and they pay.
+
+For a link with a customer-chosen amount, have `minimumAmount` and `maximumAmount` (and optional
+`presetAmounts`) set when the link is created. The customer then enters an amount within the range
+you allow. For a fixed-price service, use one fixed-amount link per price.
+
+## Send it for a phone or remote order
+
+A link is a URL: send it by SMS, messaging app or email yourself. A link can be given an expiry and a
+use limit when it is set up. On links you send for one order, ask for a short expiry and a single
+use. That way, a forwarded link cannot be paid twice.
+
+## Confirm the payment before you hand over the goods
+
+Each payment through a link is a hosted checkout session. The customer's browser returns to the
+link's `successUrl` with the `sessionId`. Your server verifies it with
+[`GET /checkout/session/{id}/result`](/api-reference/sessions#get-the-outcome-of-a-completed-session)
+before fulfilling.
+
+At the counter, no server is in the loop. Before releasing the goods, find the payment by amount
+and time. Look in the VINR Dashboard (**Transactions → Payments**), or in the
+[Transactions API](/api-reference/transactions) filtered on `channel=rest`. Do not rely on the
+customer's screen.
+
+## What is not available today
+
+- Creating links or QR codes from a terminal or a POS integration.
+- Sending links by SMS or email from the VINR Dashboard.
+- Refunding a link payment on a terminal. Refund it in the Dashboard or through the Transactions
+  API, like any online payment. See [Refunds](/docs/payments/operations/refunds).
+
+## Related
+
+- [Payment links](/docs/payments/payment-links)
+- [Online and in-store together](/docs/payments/in-person/online-and-in-store)
+- [Hosted checkout](/docs/payments/checkout)

@@ -1,0 +1,1359 @@
+openapi: 3.1.0
+info:
+  title: Vinr Transactions API
+  version: 1.0.0
+  description: |
+    Find a payment Vinr already processed and act on it — refund it, reverse it before it clears,
+    capture a hold taken at checkout, or (for the roles that carry it) decide a risk hold standing
+    on it. This is a different surface from the **Payments API** and the **Checkout API**: those take a
+    payment; this one reads and acts on the record left behind, however the payment was taken — a
+    direct Payments API call, hosted checkout, an Elements payment, or a card presented at a
+    terminal through Cloud POS.
+
+    **This API does not tell you which of those doors a payment came through beyond
+    online-vs-in-person.** `channel` on every record is `rest` for a direct Payments API call, a
+    hosted-checkout session and an Elements intent alike — station runs all three through the same
+    in-process authorization path, so nothing on the stored record can tell them apart. `terminal`
+    (the list) / `terminalId` (the single-record read) is the reliable in-person signal: it is set
+    only when a physical terminal handled the card, and null otherwise. The record carries no
+    Checkout API `sessionId` or `intentId`, so you cannot go from a payment here back to the checkout
+    that took it. Go the other way: a completed hosted-checkout session's result, and a succeeded
+    Elements intent's read, return the payment's `transactionRef`, which this API takes. For a payment
+    whose result did not carry one, match it by amount, currency and timestamp.
+
+    **Authentication.** Every route takes `X-Api-Key`, the same key used by the in-person setup
+    surface. It must carry the `MANAGE` surface (the `TRANSACT` surface is for the card-acceptance
+    edge and is Account-only; `MANAGE` has no such restriction). A key minted at Account level sees
+    that Account's transactions; one minted at Merchant, Organization, Partner, Platform or Acquirer
+    level sees every Account beneath it. Each operation below states which role your key (or the
+    person signed in to Barracuda) needs — a key holding `MANAGE` but the wrong role still gets a
+    `403`.
+
+    **Two response shapes for the same facts.** `GET /transactions` returns flat, display-ready
+    strings (`"status": "APPROVED"`, `"method": "refund"`). `GET /transactions/{txRef}` returns the
+    full record, and on it several fields that read as strings on the list — the lifecycle `state`,
+    `reviewStatus`, `reconciliationStatus`, `channel`, `capture`, `transactionType`, the risk
+    `riskAction` — come back as their **raw stored integer code**, not a name. Each of those fields
+    below documents its code table; decode by the table, not by guessing a label from the number.
+  contact:
+    name: Vinr support
+    url: https://support.vinr.com
+servers:
+  - url: https://api.vinr.com
+    description: Live
+  - url: https://api.sandbox.vinr.com
+    description: Sandbox — not available yet, coming soon
+
+security:
+  - apiKey: []
+
+tags:
+  - name: Transactions
+    description: Reading the record of a payment already taken, however it was taken.
+  - name: Payment operations
+    description: Acting on a payment already taken — refund, reverse, capture a hold, or decide a risk hold.
+
+paths:
+  /transactions:
+    get:
+      operationId: listTransactions
+      tags: [Transactions]
+      summary: List transactions
+      description: |
+        Requires any role — this read is not gated by role, only by your key's scope (see
+        **Authentication** above). Rows are always restricted to what your key can see; `accountId`
+        further narrows a Merchant/Organization-scoped key to one Account (`404` if that Account is
+        outside your reach) and has no effect for an Account-scoped key, which already sees only its
+        own Account.
+
+        **Filtering — the `query` parameter.** There is no query parameter per field. Instead
+        `query` carries a small filter language of its own:
+
+        ```
+        query=//attr=value1;value2/attr2>value/min<attr3<max/$s=searchTerm
+        ```
+
+        - `//` opens the filter string; each filter is separated by `/`.
+        - `attr=value1;value2` — equals one of several values (`IN`).
+        - `attr>value`, `attr<value`, `attr>=value`, `attr<=value` — comparison (numeric and date
+          attributes only).
+        - `min<attr<max` — a range, inclusive.
+        - `$s=term` — free-text search, matched against the scheme transaction identifier, the RRN
+          and the terminal id.
+
+        Recognized `attr` names, and what each accepts:
+
+        | `attr` | Accepts | Notes |
+        |---|---|---|
+        | `status` | A `status` value from the table below, lower-cased (`approved`, `settled`, …) | |
+        | `review_status` | `none`, `held`, `in_review`, `released`, `rejected` | |
+        | `reconciliation_status` | `pending`, `verified`, `discrepancy` | |
+        | `method` | A `method` value from the table below (`sale`\* see note, `refund`, `reversal`, `capture`, …) | |
+        | `channel` | `rest`, `tlv`, `iso`, `system`, `terminal` | Not shown as a facet on the response, but accepted — the fastest way to ask this API for in-person-only or online-only rows |
+        | `scheme` | `Visa`, `Mastercard`, `Maestro`, `Amex`, `Diners Club`, `JCB`, `Discover` | Case-insensitive |
+        | `account` | One or more Account ids (UUID) | Narrower than `accountId` — accepts several accounts in one call; scope still applies on top |
+        | `customer` / `customer_id` | A customer id (UUID) | |
+        | `currency` | An ISO 4217 code | |
+        | `amount` | An integer, minor units | Supports `>`, `<`, `>=`, `<=`, range |
+        | `date` | `YYYY-MM-DD`, a comparison, a range, or a relative token — `today`, `yesterday`, `this_week`, `this_month`, `last_24h`, `last_7d`, `last_30d`, `last_3m`, `last_6m`, `last_1y` | Matches the transaction's own timestamp, not its settlement date |
+        | `description` | A substring | Matched against the scheme transaction identifier |
+
+        \* `method` has no literal `sale` value — the code that names an ordinary purchase is
+        `authorization` (see the table on the single-transaction read). An unrecognized `attr` is
+        silently ignored rather than rejected.
+
+        Only `account`, `date`, `status`, `method`, `scheme` and `review_status` are advertised in
+        the response's `facets` array; the rest above work identically but are not listed there.
+      parameters:
+        - $ref: '#/components/parameters/AccountIdQuery'
+        - $ref: '#/components/parameters/PayoutIdQuery'
+        - $ref: '#/components/parameters/PayoutReferenceQuery'
+        - $ref: '#/components/parameters/TransactionsQuery'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: A page of transactions visible to you.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionsPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /transactions/{txRef}:
+    get:
+      operationId: getTransaction
+      tags: [Transactions]
+      summary: Get a transaction
+      description: |
+        Requires any role. `{txRef}` is `transactionRef` from the list response (a UUID) — a
+        malformed value is a `400`, one that names a transaction outside your scope is a `404`.
+      parameters:
+        - $ref: '#/components/parameters/TxRef'
+      responses:
+        '200':
+          description: The full record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SingleTransactionResponseWithPermissions'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /transactions/{txRef}/refund:
+    post:
+      operationId: refundTransaction
+      tags: [Payment operations]
+      summary: Refund a transaction
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. Vinr looks up the original
+        payment method from the captured transaction itself — you send only the amount, never card
+        data.
+
+        **What is enforced here, precisely:**
+        - `amount.value` is a positive integer in minor units.
+        - `amount.currency` is a 3-letter ISO 4217 code, and it must equal the original transaction's
+          own currency — refunding in a different currency is refused, not converted.
+        - `amount.value`, added to every refund already issued against this transaction that is not
+          itself `DECLINED`, `FAILED`, `VOIDED` or `REVERSED`, must not exceed the transaction's
+          approved amount. Refunding a live transaction down to zero across several calls is fine;
+          overshooting it in one call or across several is a `400`.
+        - `note`, if sent, is at most 500 characters and must not contain HTML markup.
+
+        There is no separate "the transaction must be settled" check at this layer — the balance
+        check above is this API's own gate; whether Vinr's own processing platform accepts a refund
+        on a transaction in a given lifecycle state is decided when the call reaches it, not here.
+
+        **Retrying is safe.** The idempotency key Vinr sends downstream is derived from the
+        transaction, the amount and the currency — an identical retry after a network failure
+        reaches the same outcome rather than a second refund; a retry with a different amount is a
+        new attempt.
+
+        **Server errors.** Refunding depends on Vinr's processing platform being reachable from this
+        deployment, and not every environment can reach it yet. A failure on that path comes back as
+        a 5xx — retry later, or contact Vinr support with the time and your txRef; confirm with your
+        integration contact whether refunds are enabled before building against it.
+      parameters:
+        - $ref: '#/components/parameters/TxRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRefundRequest'
+            examples:
+              partialRefund:
+                value:
+                  amount: { value: 500, currency: EUR }
+                  note: Customer returned one item
+      responses:
+        '200':
+          description: The refund was issued. `approved` is derived from `code` for you.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOperationResponse'
+              examples:
+                approved:
+                  value:
+                    transactionRef: 0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122
+                    code: '2001'
+                    message: Capture Approved
+                    rrn: '000123456789'
+                    approved: true
+                    amount: { value: 500, currency: EUR }
+        '400':
+          $ref: '#/components/responses/PaymentOperationValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '5XX':
+          $ref: '#/components/responses/ServerError'
+
+  /transactions/{txRef}/reverse:
+    post:
+      operationId: reverseTransaction
+      tags: [Payment operations]
+      summary: Reverse a transaction
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. A reversal voids an
+        authorization before it clears — once a transaction has been submitted for clearing, it can
+        only be refunded, not reversed.
+
+        **What is enforced here, precisely:**
+        - `amount.value` is a positive integer in minor units. There is no `currency` field on this
+          request — the reversal always runs in the transaction's own currency.
+        - The transaction must not already carry clearing data — `409` (`Transaction has already
+          been submitted for clearing and cannot be reversed`) once it does.
+        - `amount.value`, added to every reversal already issued against this transaction that is
+          not itself `DECLINED`, `FAILED`, `VOIDED` or `REVERSED`, must not exceed the transaction's
+          approved amount.
+
+        There is no `note` field on this request, unlike refund.
+
+        Retrying is safe on the same terms as refund — an identical retry (transaction and amount)
+        reaches the same outcome. The same server-error caveat applies as refund: a 5xx here means
+        retry later, or contact Vinr support with the time and your txRef.
+      parameters:
+        - $ref: '#/components/parameters/TxRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReversalRequest'
+            examples:
+              fullReversal:
+                value:
+                  amount: { value: 1999, currency: EUR }
+      responses:
+        '200':
+          description: The reversal was issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOperationResponse'
+        '400':
+          $ref: '#/components/responses/PaymentOperationValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The transaction has already been submitted for clearing and can no longer be reversed — refund it instead.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericErrorResponse'
+              examples:
+                alreadyClearing:
+                  value:
+                    status: 409
+                    error: Conflict
+                    message: Transaction has already been submitted for clearing and cannot be reversed
+        '5XX':
+          $ref: '#/components/responses/ServerError'
+
+  /transactions/{txRef}/capture:
+    post:
+      operationId: captureTransaction
+      tags: [Payment operations]
+      summary: Capture a held authorization
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER` — whoever may reverse a
+        hold may capture it. Captures an authorization held at checkout: a hosted-checkout session
+        or Elements intent created with `captureMethod` `manual` or `estimated`, whose
+        `transactionRef` the session result or intent read returned. Vinr's processing platform
+        decides whether the transaction can still be captured and for how much; its answer comes
+        back as for refund and reverse. A hold that is not captured before it expires is released —
+        the session result's `authorization.expiresAt` says when.
+
+        **What is enforced here, precisely:**
+        - `amount`, if sent, is a **decimal number in the transaction's own currency** — `12.50` for
+          EUR, `500` for JPY — not the minor-unit `{ value, currency }` object refund and reverse
+          take. It must be positive and carry no more decimals than the currency has; either fault
+          is a `400` naming `amount`.
+        - An absent body, or one without `amount`, captures everything still authorized. A smaller
+          amount captures that much and releases the rest.
+
+        Retrying is safe on the same terms as refund — an identical retry (transaction and amount)
+        reaches the same outcome. The same server-error caveat applies: a 5xx here means retry later,
+        or contact Vinr support with the time and your txRef.
+      parameters:
+        - $ref: '#/components/parameters/TxRef'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCaptureRequest'
+            examples:
+              partialCapture:
+                value:
+                  amount: 12.50
+      responses:
+        '200':
+          description: The capture was sent to the processing platform; read `code` for its outcome.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOperationResponse'
+        '400':
+          description: '`amount` is not positive, or has more decimals than the currency. No capture was sent.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailedResponse'
+              examples:
+                notPositive:
+                  value:
+                    status: 400
+                    error: Validation Failed
+                    violations:
+                      - { field: amount, message: must be positive }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '5XX':
+          $ref: '#/components/responses/ServerError'
+
+  /transactions/{txRef}/review:
+    patch:
+      operationId: reviewTransaction
+      tags: [Payment operations]
+      summary: Move a transaction's risk-review status forward
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER` — the same role set as
+        refund and reverse, not an operator-only action.
+
+        Review status follows a fixed, one-way state machine; an out-of-order request is refused
+        rather than silently clamped:
+
+        ```
+        NONE ──▶ HELD ──▶ IN_REVIEW ──┬──▶ RELEASED
+                      │               └──▶ REJECTED
+                      └───────────────────▶ RELEASED
+        ```
+
+        `status` is matched case-insensitively against `none`, `held`, `in_review`, `released`,
+        `rejected`. `note` rules depend on the transition:
+
+        | Transition | `note` |
+        |---|---|
+        | `NONE → HELD`, `HELD → IN_REVIEW`, `HELD → RELEASED` | Must be omitted — sending one is a `400` |
+        | `IN_REVIEW → RELEASED` | Optional; if sent, non-blank and ≤ 1000 characters |
+        | `IN_REVIEW → REJECTED` | Required, non-blank, ≤ 1000 characters |
+
+        `RELEASED` clears any risk hold on the transaction; `REJECTED` records a risk decline. Both
+        write a permanent, singleton decision record (who decided, when, and the note) — a second
+        `RELEASED`/`REJECTED` call on the same transaction is refused by the state machine, since
+        `IN_REVIEW` is not reachable again from either of them.
+      parameters:
+        - $ref: '#/components/parameters/TxRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewStatusRequest'
+            examples:
+              release:
+                summary: Clear a hold after review
+                value:
+                  status: released
+                  note: Confirmed with cardholder by phone
+              reject:
+                summary: Reject after review
+                value:
+                  status: rejected
+                  note: Card reported lost; declining and closing out
+      responses:
+        '200':
+          description: The transaction, with its updated review status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SingleTransactionResponseWithPermissions'
+        '400':
+          description: An unrecognized `status`, or a `note` that violates the table above.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericErrorResponse'
+              examples:
+                noteRequired:
+                  value:
+                    status: 400
+                    error: Bad Request
+                    message: review note is required when rejecting a transaction
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: This transition is not reachable from the transaction's current review status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericErrorResponse'
+              examples:
+                invalidTransition:
+                  value:
+                    status: 409
+                    error: Conflict
+                    message: Cannot update transaction status
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        Your account's API key. Needs the `MANAGE` surface (`TRANSACT` alone is not enough — that
+        surface is for the card-acceptance edge and is bound to an Account). `MANAGE` has no
+        Account-only restriction: a key minted at Account, Merchant, Organization, Partner, Platform
+        or Acquirer level all work here, and each reaches the transactions of every Account beneath
+        the level it was minted at. Each operation states which of your key's roles it needs.
+
+  parameters:
+    TxRef:
+      name: txRef
+      in: path
+      required: true
+      description: A transaction's `transactionRef` (a UUID) — not any scheme-assigned identifier.
+      schema:
+        type: string
+        format: uuid
+    AccountIdQuery:
+      name: accountId
+      in: query
+      description: |
+        Narrow to one Account. Only meaningful for a key or session whose scope spans more than one
+        Account (Merchant level and above); an Account-scoped key already sees only its own Account,
+        and this parameter has no further effect for it. An Account outside your reach is a `404`.
+      schema:
+        type: string
+        format: uuid
+    PayoutIdQuery:
+      name: payoutId
+      in: query
+      description: |
+        Narrow to the transactions whose funds became payable in the pocket a specific payout
+        drained. A navigation aid, not an arithmetic one — the rows will not sum to the payout's
+        amount, which nets fees, refunds and reserve withholding the same pocket carries. Wins over
+        `payoutReference` when both are sent.
+      schema:
+        type: string
+        format: uuid
+    PayoutReferenceQuery:
+      name: payoutReference
+      in: query
+      description: The same narrowing as `payoutId`, by the payout's printed reference instead of its id.
+      schema:
+        type: string
+    TransactionsQuery:
+      name: query
+      in: query
+      description: The filter mini-language documented on this operation — see the description above.
+      schema:
+        type: string
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 20
+    SortBy:
+      name: sortby
+      in: query
+      description: |
+        A sortable column key, optionally prefixed with `-` for descending. Only `date` and `status`
+        are sortable on this resource — every other filterable attribute is facet-only.
+      schema:
+        type: string
+        enum: [date, -date, status, -status]
+
+  responses:
+    Unauthorized:
+      description: The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty.
+    Forbidden:
+      description: Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON.
+    NotFound:
+      description: Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GenericErrorResponse'
+    ValidationError:
+      description: A query parameter could not be parsed — an invalid `txRef`, or a `size`/`offset` out of range.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GenericErrorResponse'
+    PaymentOperationValidationError:
+      description: The request body failed the checks this operation's description lists. No write was made.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GenericErrorResponse'
+          examples:
+            missingAmount:
+              value: {status: 400, error: Bad Request, message: amount is required}
+            currencyMismatch:
+              value: {status: 400, error: Bad Request, message: "amount.currency must match the original transaction currency EUR"}
+            exceedsBalance:
+              value: {status: 400, error: Bad Request, message: "Refund of 5000 EUR would exceed the available refundable balance of 1999 EUR"}
+    ServerError:
+      description: A server-side failure — retry later, or contact Vinr support with the time and your txRef. The response body's exact shape is not guaranteed for a server error.
+
+  schemas:
+    Permissions:
+      type: object
+      description: |
+        Present only on a `GET` response. For every route in this document it carries just `view` —
+        `Transaction` (the resource these two `GET`s check) has no other action. Whether your key may
+        also refund, reverse or review a given transaction is a property of its role (see each
+        operation's description above), not of this object.
+      additionalProperties:
+        type: boolean
+
+    RenderingAmount:
+      type: object
+      description: An amount in minor units alongside the currency's own decimal place count, so a caller never has to look up how many decimals a currency uses.
+      properties:
+        amount:
+          type: integer
+          format: int64
+          description: Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+        decimal:
+          type: integer
+          description: The currency's decimal place count.
+        currency:
+          type: string
+          example: EUR
+        exact:
+          type: string
+          description: An exact decimal rendering, present only when one was computed for this amount.
+
+    MerchantAccount:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        name:
+          type: string
+
+    TransactionListItem:
+      type: object
+      properties:
+        transactionRef:
+          type: string
+          format: uuid
+          description: Use this to call every other operation in this document.
+        date:
+          type: string
+          description: The transaction's own timestamp, UTC with no offset.
+        amount:
+          type: integer
+          format: int64
+          description: Minor units.
+        currency:
+          type: string
+        decimal:
+          type: integer
+          description: The currency's decimal place count.
+        status:
+          $ref: '#/components/schemas/TransactionState'
+        badge:
+          type: string
+          description: Same as `status`, except a `DECLINED` transaction asking for authentication rather than refusing the card reads `SCA` here.
+        reviewStatus:
+          type: string
+          enum: [none, held, in_review, released, rejected]
+        reconciliationStatus:
+          type: string
+          enum: [pending, verified, discrepancy]
+        description:
+          type: string
+          description: The masked card number, e.g. `****1234`. Not a merchant-entered description.
+        reference:
+          type: string
+          description: Equal to `transactionRef` as a string — carried here for display; call other operations with `transactionRef`, not this field.
+        rrn:
+          type: [string, "null"]
+          description: The scheme's Retrieval Reference Number. Null on a row with none recorded.
+        terminal:
+          type: [string, "null"]
+          description: The terminal id (TID) that processed this authorization. Null for anything not initiated at a physical terminal — the most reliable in-person signal on this response.
+        method:
+          $ref: '#/components/schemas/TransactionType'
+        channel:
+          type: [string, "null"]
+          enum: [rest, tlv, iso, system, terminal, null]
+          description: |
+            The wire protocol the authorization arrived over. `rest` covers the Payments API, hosted
+            checkout and Elements alike — nothing here tells those three apart. `terminal` is a
+            physical terminal. In practice only `rest` and `terminal` are emitted today; `system`,
+            `tlv` and `iso` are declared but unused. Null on an early-rejection row where the channel
+            was never resolved (e.g. an unrecognized token).
+        scheme:
+          type: [string, "null"]
+          description: The card network's display name, e.g. `Visa`. Null when it could not be resolved.
+        accountId:
+          type: string
+          format: uuid
+        accountName:
+          type: string
+        customerId:
+          type: [string, "null"]
+          format: uuid
+        customerName:
+          type: [string, "null"]
+          description: Currently always null on this response — read `customer.name` from `GET /transactions/{txRef}` instead.
+
+    TransactionListItemWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/TransactionListItem'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    TransactionsPage:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionListItemWithPermissions'
+        totalCount:
+          type: integer
+        totalElements:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+        hasNext:
+          type: boolean
+        hasPrevious:
+          type: boolean
+        offset:
+          type: integer
+        facets:
+          type: array
+          items: {}
+          description: Facet metadata Vinr's own dashboard uses to render filter dropdowns; safe to ignore in an API integration. The `account` facet is dropped when your key is already bound to a single Account.
+        columns:
+          type: array
+          items: {}
+        permissions:
+          $ref: '#/components/schemas/Permissions'
+
+    TransactionState:
+      type: string
+      enum: [PENDING, APPROVED, VOIDED, DECLINED, IN_CLEARING, CLEARING_REJECTED, SETTLED, FAILED, CLEARING_FAILED, DISPUTED, CHARGEBACK, REVERSED, REPRESENTED, ABANDONED]
+      description: |
+        The transaction's lifecycle state — not the review or reconciliation status, which travel on
+        their own fields.
+
+        | Value | Meaning |
+        |---|---|
+        | `PENDING` | 3DS in progress, or authorization deferred |
+        | `APPROVED` | Authorization approved by the scheme |
+        | `VOIDED` | A full reversal was approved |
+        | `DECLINED` | Declined by the scheme, soft or hard |
+        | `IN_CLEARING` | First presentment sent to the scheme |
+        | `CLEARING_REJECTED` | Capture rejected by clearing |
+        | `SETTLED` | Settlement confirmed |
+        | `FAILED` | Risk decline, processor error, or SCA failure |
+        | `CLEARING_FAILED` | Clearing returned or rejected the transaction after capture |
+        | `DISPUTED` | A dispute/chargeback has been filed |
+        | `CHARGEBACK` | A chargeback was upheld; funds reversed, in full or in part |
+        | `REVERSED` | A system reversal ran |
+        | `REPRESENTED` | A second presentment was sent; awaiting the scheme's decision |
+        | `ABANDONED` | The cardholder never completed a 3DS challenge; terminal, no money moved |
+
+    TransactionType:
+      type: string
+      enum: [authorization, estimatedauthorization, incrementalauthorization, purchasecashback, recurringpayment, balanceinquiry, originalcredit, refund, reversal, verification, resubmission, reauthorization, installment, capture, systemreversal, noshow, delayedcharge, unsubscription, tokenremove, systemstatus]
+      description: |
+        What kind of row this is. `authorization` is an ordinary purchase — there is no `sale`
+        value. `refund`, `reversal`, `capture`, `incrementalauthorization` and `systemreversal` are
+        the rows this API's own write operations create.
+
+    SingleTransactionResponse:
+      type: object
+      description: |
+        The full record a `transactionRef` names. Several fields here that read as display strings
+        on the list response come back as their **raw stored integer code** instead — each one below
+        names its code table.
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Internal row id. Use `transactionRef` for everything; this and `refId` are bookkeeping.
+        refId:
+          type: integer
+          format: int64
+        transactionRef:
+          type: string
+          format: uuid
+        scheme:
+          type: [string, "null"]
+          description: The card network's display name, e.g. `Visa`.
+        cardScheme:
+          type: [string, "null"]
+          description: The raw stored scheme code backing `scheme`.
+        channel:
+          type: integer
+          description: 'Raw `Channel` code: `1`=REST (Payments API, hosted checkout or Elements — indistinguishable), `2`=TLV, `3`=ISO, `4`=SYSTEM, `5`=TERMINAL. Only `1` and `5` are emitted by any integration today.'
+        account:
+          $ref: '#/components/schemas/MerchantAccount'
+        capture:
+          type: integer
+          description: 'Raw `CapturePolicy` code: `1`=MANUAL (explicit capture required, the default), `2`=IMMEDIATE, `3`=MULTIPLE (partial, multiple captures), `4`=EXTENDED (Visa 30-day extended clearing), `5`=IN_PROGRESS (partial reversal of the remaining amount after a partial capture).'
+        status:
+          $ref: '#/components/schemas/TransactionDisplayStatus'
+        acquirerId:
+          type: [string, "null"]
+        terminalId:
+          type: [string, "null"]
+          description: The terminal id (TID) that processed this authorization. Null for anything not initiated at a physical terminal.
+        rrn:
+          type: [string, "null"]
+        schemeResponseCode:
+          type: [string, "null"]
+          description: The raw response code the scheme itself returned, distinct from `responseCode` below.
+        authIdentCode:
+          type: [string, "null"]
+          description: The scheme's authorization identification (approval) code.
+        transactionIdentifier:
+          type: [string, "null"]
+          description: The scheme-assigned identifier used to correlate follow-on messages (capture, reversal, refund).
+        deviceType:
+          type: [string, "null"]
+        cvvResultCode:
+          type: [string, "null"]
+        avsResultCode:
+          type: [string, "null"]
+        aniResultCode:
+          type: [string, "null"]
+        panLast4:
+          type: [string, "null"]
+        cardBin:
+          type: [string, "null"]
+        mac:
+          type: [string, "null"]
+          description: The scheme message's authentication code field, carried through verbatim.
+        cvm:
+          type: [string, "null"]
+          description: The cardholder verification method used.
+        threeDSStatusCode:
+          type: [string, "null"]
+        binLookupId:
+          type: [string, "null"]
+          format: uuid
+        binData:
+          $ref: '#/components/schemas/TransactionBinData'
+        transactionType:
+          type: integer
+          description: 'Raw `TransactionType` code — see the table below.'
+        amounts:
+          $ref: '#/components/schemas/TransactionAmounts'
+        responseCode:
+          type: [string, "null"]
+          description: The internal name of the recorded scheme response code, e.g. `RC_2000` — not the numeric code, and not yet converted to a human string here. Read `responseCodeDescription` for the message.
+        responseCodeDescription:
+          type: [string, "null"]
+          description: 'The human message for `responseCode`, e.g. `Approved`. Follows the same numeric families as the Payments API (2xxx approved, 3xxx soft decline, 4xxx risk, 5xxx hard decline, 6xxx SCA, 7xxx processor error, 8xxx terminal) — this response does not restate the full code table.'
+        currencies:
+          $ref: '#/components/schemas/TransactionCurrencies'
+        timestamps:
+          $ref: '#/components/schemas/TransactionTimestamps'
+        psd2Exemption:
+          type: [integer, "null"]
+          description: 'Raw PSD2 SCA exemption code: `1`=MIT, `2`=TRA, `3`=RECURRING, `4`=LOW_VALUE, `5`=DELEGATION, `6`=SCP, `7`=AUTH_OUTAGE, `8`=TRUSTED_MERCHANT.'
+        tokenUsed:
+          type: boolean
+          description: Whether a network or Vinr token was used rather than the raw card number.
+        customer:
+          $ref: '#/components/schemas/TransactionCustomer'
+        clearingData:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionClearingData'
+        settlementData:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionSettlementData'
+        purchaseData:
+          $ref: '#/components/schemas/TransactionPurchaseData'
+        shipping:
+          $ref: '#/components/schemas/TransactionShippingData'
+        consent:
+          $ref: '#/components/schemas/TransactionConsentData'
+        decisionResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionDecisionResult'
+        relatedTransactions:
+          type: array
+          description: Every refund, reversal, capture and other follow-on row against this transaction — what `POST .../refund` and `POST .../reverse` sum against when checking the remaining balance.
+          items:
+            $ref: '#/components/schemas/RelatedTransaction'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionEventData'
+        schemeCosts:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionSchemeCost'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionError'
+
+    SingleTransactionResponseWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/SingleTransactionResponse'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    TransactionDisplayStatus:
+      type: object
+      description: The lifecycle, review and reconciliation status together, plus the reviewer's own decision audit once one exists.
+      properties:
+        state:
+          type: integer
+          description: 'Raw `TransactionState` code: `0`=PENDING, `1`=APPROVED, `2`=VOIDED, `3`=DECLINED, `5`=IN_CLEARING, `6`=CLEARING_REJECTED, `7`=SETTLED, `8`=FAILED, `9`=CLEARING_FAILED, `10`=DISPUTED, `11`=CHARGEBACK, `12`=REVERSED, `13`=REPRESENTED, `14`=ABANDONED. (`4` is reserved and never emitted.)'
+        reviewStatus:
+          type: integer
+          description: 'Raw `ReviewStatus` code: `0`=NONE, `1`=HELD, `2`=IN_REVIEW, `3`=RELEASED, `4`=REJECTED.'
+        reconciliationStatus:
+          type: integer
+          description: 'Raw `ReconciliationStatus` code: `0`=PENDING, `1`=VERIFIED, `2`=DISCREPANCY.'
+        warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                enum: [REVERSAL_DECLINED, REFUND_DECLINED, RECONCILIATION_MISMATCH, REVIEW_BLOCKED]
+              message:
+                type: string
+        primaryBadge:
+          type: string
+          description: Same as `state`'s name, except a `DECLINED` transaction asking for authentication rather than refusing the card reads `SCA` here.
+        reviewNote:
+          type: [string, "null"]
+          description: The note recorded with the last review decision, if any.
+        reviewDecidedBy:
+          type: [string, "null"]
+          format: uuid
+        reviewDecidedByName:
+          type: [string, "null"]
+        reviewDecidedAt:
+          type: [string, "null"]
+          description: UTC with no offset.
+
+    TransactionAmounts:
+      type: object
+      description: Every amount is present or absent depending on what happened to the transaction — a `PENDING` authorization has no `cleared` amount, and so on.
+      properties:
+        original:
+          $ref: '#/components/schemas/RenderingAmount'
+        approved:
+          $ref: '#/components/schemas/RenderingAmount'
+        cashback:
+          oneOf:
+            - $ref: '#/components/schemas/RenderingAmount'
+            - type: "null"
+        billing:
+          description: Present when the billing currency differs from the transaction currency.
+          oneOf:
+            - $ref: '#/components/schemas/RenderingAmount'
+            - type: "null"
+        adjusted:
+          oneOf:
+            - $ref: '#/components/schemas/RenderingAmount'
+            - type: "null"
+        cleared:
+          oneOf:
+            - $ref: '#/components/schemas/RenderingAmount'
+            - type: "null"
+
+    TransactionCurrencies:
+      type: object
+      properties:
+        transaction:
+          type: string
+          example: EUR
+        billing:
+          type: [string, "null"]
+
+    TransactionTimestamps:
+      type: object
+      description: All UTC, with no offset.
+      properties:
+        initiated:
+          type: [string, "null"]
+        authorized:
+          type: [string, "null"]
+        merchantTimestamp:
+          type: [string, "null"]
+
+    TransactionCustomer:
+      type: [object, "null"]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: [string, "null"]
+        email:
+          type: [string, "null"]
+
+    TransactionBinData:
+      type: [object, "null"]
+      description: Card BIN metadata resolved for the issuing card — brand/network, issuer geography, product characteristics.
+      properties:
+        scheme:
+          type: [integer, "null"]
+          description: A network code from the BIN lookup, distinct from the `scheme`/`cardScheme` fields above.
+        issuerCountry:
+          type: [string, "null"]
+        issuerRegion:
+          type: [string, "null"]
+        memberId:
+          type: [string, "null"]
+        productId:
+          type: [string, "null"]
+        productType:
+          type: [string, "null"]
+        accountFundingSource:
+          type: [string, "null"]
+        coBrand:
+          type: [boolean, "null"]
+        prepaidProgram:
+          type: [string, "null"]
+        token:
+          type: [boolean, "null"]
+
+    TransactionClearingData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        clearingDate:
+          type: string
+          format: date
+        amount:
+          type: integer
+          format: int64
+        currencyCode:
+          type: string
+        type:
+          type: [integer, "null"]
+        multiSeqNumber:
+          type: integer
+        multiSeqCount:
+          type: integer
+        arn:
+          type: [string, "null"]
+        settlementFlag:
+          type: [integer, "null"]
+
+    TransactionSettlementData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        clearingId:
+          type: string
+          format: uuid
+        settlementDate:
+          type: string
+          format: date
+        settlementServiceId:
+          type: [string, "null"]
+        settlementFlag:
+          type: [integer, "null"]
+        leafLevelSre:
+          type: [string, "null"]
+        fundsTransferSre:
+          type: [string, "null"]
+        settlementCurrency:
+          type: [string, "null"]
+        settlementAmountInterchange:
+          type: [integer, "null"]
+          format: int64
+        settlementAmountSign:
+          type: [string, "null"]
+        reclassificationIndicator:
+          type: [boolean, "null"]
+        requestedPaymentService:
+          type: [string, "null"]
+        interchangeFeeAmount:
+          type: [integer, "null"]
+          format: int64
+        interchangeFeeSign:
+          type: [string, "null"]
+        feeProgramIndicator:
+          type: [string, "null"]
+        feeDescriptor:
+          type: [string, "null"]
+
+    TransactionPurchaseData:
+      type: [object, "null"]
+      properties:
+        purchaseIdentifier:
+          type: [string, "null"]
+        purchaseDescription:
+          type: [string, "null"]
+        ecommGoodsType:
+          type: [string, "null"]
+        billingCountry:
+          type: [string, "null"]
+        billingCity:
+          type: [string, "null"]
+        billingPostCode:
+          type: [string, "null"]
+        billingAddress:
+          type: [string, "null"]
+        companyName:
+          type: [string, "null"]
+          description: The business the buyer paid as; absent when the buyer paid privately.
+        vatNumber:
+          type: [string, "null"]
+          description: That business's VAT number; absent when not given.
+
+    TransactionShippingData:
+      type: object
+      description: Where the buyer asked for the goods to be shipped, as the checkout collected it.
+      properties:
+        name:
+          type: [string, "null"]
+          description: The name of whoever receives the goods.
+        phone:
+          type: [string, "null"]
+        country:
+          type: [string, "null"]
+          description: ISO 3166-1 alpha-2.
+        city:
+          type: [string, "null"]
+        state:
+          type: [string, "null"]
+          description: The ISO 3166-2 subdivision part (`CA`, `NSW`); absent where the country uses none.
+        postCode:
+          type: [string, "null"]
+        line1:
+          type: [string, "null"]
+        line2:
+          type: [string, "null"]
+        line3:
+          type: [string, "null"]
+
+    TransactionConsentData:
+      type: object
+      description: The buyer's acceptance of the merchant's terms, with the policy links shown beside them.
+      properties:
+        acceptedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the buyer accepted, UTC.
+        termsUrl:
+          type: [string, "null"]
+        privacyUrl:
+          type: [string, "null"]
+        refundPolicyUrl:
+          type: [string, "null"]
+        wordingVersion:
+          type: [string, "null"]
+          description: The version of the acceptance wording the checkout showed.
+        locale:
+          type: [string, "null"]
+          description: The language the checkout was shown in.
+        clientIp:
+          type: [string, "null"]
+          description: The address the acceptance came from.
+        userAgent:
+          type: [string, "null"]
+          description: The buyer's browser, as its `User-Agent` header named it.
+
+    TransactionDecisionResult:
+      type: object
+      description: One risk-engine evaluation run against this transaction.
+      properties:
+        run:
+          type: string
+          enum: [pre_evaluate, re_evaluate, post_evaluate]
+        timestamp:
+          type: string
+          description: UTC with no offset.
+        riskAction:
+          type: integer
+          description: 'Raw `RiskAction` code: `0`=NONE, `1`=HOLD, `2`=DECLINE, `3`=TRA (a low-risk exemption was applied).'
+        score:
+          type: [integer, "null"]
+        failedRuleId:
+          type: [string, "null"]
+          format: uuid
+
+    RelatedTransaction:
+      type: object
+      properties:
+        transactionRef:
+          type: string
+          format: uuid
+        parentRef:
+          type: [string, "null"]
+          format: uuid
+        type:
+          type: integer
+          description: 'Raw `TransactionType` code — see the table on `TransactionType` above (1=authorization … 20=systemstatus).'
+        state:
+          type: integer
+          description: 'Raw `TransactionState` code — see `TransactionDisplayStatus.state` above.'
+        amount:
+          $ref: '#/components/schemas/RenderingAmount'
+        amountCleared:
+          oneOf:
+            - $ref: '#/components/schemas/RenderingAmount'
+            - type: "null"
+
+    TransactionEventData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventTimestamp:
+          type: string
+          description: UTC with no offset.
+        eventType:
+          type: [integer, "null"]
+        refTransactionId:
+          type: [integer, "null"]
+          format: int64
+
+    TransactionSchemeCost:
+      type: object
+      description: A single scheme or interchange cost line recorded against this transaction.
+      properties:
+        statementDescriptor:
+          type: [string, "null"]
+        feeCode:
+          type: [string, "null"]
+        billableEvent:
+          type: [string, "null"]
+        ruleId:
+          type: [string, "null"]
+          format: uuid
+        ratePercentage:
+          type: [string, "null"]
+        rateFixed:
+          type: [string, "null"]
+        rateMinimum:
+          type: [string, "null"]
+        rateMaximum:
+          type: [string, "null"]
+        estimatedAmount:
+          type: [string, "null"]
+        currencyCode:
+          type: [string, "null"]
+        source:
+          type: [integer, "null"]
+          description: Distinguishes interchange, scheme fee and absorbed cost — see SCHEME_FEES.md for the code table.
+
+    TransactionError:
+      type: object
+      description: A clearing error recorded against this transaction, surfaced when reconciliation finds a discrepancy.
+      properties:
+        clearingDate:
+          type: string
+          format: date
+        type:
+          type: [integer, "null"]
+        arn:
+          type: [string, "null"]
+        clearingFileId:
+          type: [string, "null"]
+          format: uuid
+        errorCodes:
+          type: [string, "null"]
+
+    AmountRequest:
+      type: object
+      required: [value, currency]
+      properties:
+        value:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Minor units.
+        currency:
+          type: string
+          description: 3-letter ISO 4217 code.
+          example: EUR
+
+    CreateRefundRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          $ref: '#/components/schemas/AmountRequest'
+        note:
+          type: string
+          maxLength: 500
+          description: Optional. No HTML markup.
+
+    CreateReversalRequest:
+      type: object
+      required: [amount]
+      description: No `note` field — unlike refund.
+      properties:
+        amount:
+          $ref: '#/components/schemas/AmountRequest'
+
+    CreateCaptureRequest:
+      type: object
+      description: Optional body. Without `amount` the capture takes everything still authorized.
+      properties:
+        amount:
+          type: number
+          description: The amount to capture, a decimal in the transaction's own currency (`12.50` EUR, `500` JPY). Not minor units, and not the `{ value, currency }` object refund and reverse take.
+          example: 12.50
+
+    ValidationFailedResponse:
+      type: object
+      description: The envelope a refused request body comes back in, one entry per offending field.
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+        violations:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+    AmountResponse:
+      type: object
+      properties:
+        value:
+          type: integer
+          format: int64
+          description: Minor units.
+        currency:
+          type: string
+
+    PaymentOperationResponse:
+      type: object
+      properties:
+        transactionRef:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: 'The raw response code, as a numeric string (e.g. `"2001"`). Same numeric families as the Payments API: 2xxx approved, 3xxx soft decline, 4xxx risk, 5xxx hard decline, 6xxx SCA, 7xxx processor error, 8xxx terminal.'
+        message:
+          type: [string, "null"]
+        rrn:
+          type: [string, "null"]
+        approved:
+          type: boolean
+          description: Derived from `code`'s 2xxx range — always accurate even though the underlying platform response does not carry this flag itself.
+        amount:
+          $ref: '#/components/schemas/AmountResponse'
+
+    ReviewStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [none, held, in_review, released, rejected]
+          description: Case-insensitive.
+        note:
+          type: string
+          maxLength: 1000
+          description: Required, optional or forbidden depending on the transition — see the operation's description.
+
+    GenericErrorResponse:
+      type: object
+      description: The standard error envelope used everywhere in this API.
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string

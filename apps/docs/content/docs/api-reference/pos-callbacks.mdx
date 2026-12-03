@@ -1,0 +1,336 @@
+---
+title: "POS callbacks"
+description: "The signed POST VINR sends to your URL when a POS transaction reaches a final state."
+api: "In-person API"
+generated: true
+priority: "P0"
+---
+
+Supply a `callbackUrl` on `POST /pos-transactions` and VINR delivers the outcome to you instead of holding the
+connection open — as soon as the request reaches `ANSWERED`, and equally `EXPIRED` or `UNKNOWN`, so you never
+have to poll to learn that a transaction went nowhere.
+
+Three properties shape your handler:
+
+- **A request can settle twice.** A silent terminal settles `UNKNOWN` at its deadline; if it then reports late, the
+  corrected `ANSWERED` outcome is sent as a second callback for the same `requestId`. The last callback wins.
+- **Delivery is at-least-once.** Treat a repeat for a `requestId` you have already processed as a no-op.
+- **Every delivery is signed.** Verify `X-Brik-Signature` (HMAC-SHA256 over `t + "." + raw body`) before trusting the body.
+
+Callbacks must be enabled on the environment you target; otherwise the create call is refused with
+`CALLBACKS_NOT_CONFIGURED`. Guide: [Verify callbacks](/docs/payments/in-person/cloud-pos/callbacks).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>POST</code> `your callbackUrl` — POS transaction outcome delivered to your callbackUrl
+
+</EndpointList>
+
+## POS transaction outcome delivered to your callbackUrl
+
+<Endpoint method="POST" path="your callbackUrl" auth={false} />
+
+Sent to the `callbackUrl` you supplied on `POST /pos-transactions`, as soon as that request
+reaches a final state — `ANSWERED`, and equally `EXPIRED` or `UNKNOWN`. You never have to
+poll to discover that a transaction went nowhere.
+
+**A request can settle twice, and you will be told twice.** A terminal that goes silent
+settles `UNKNOWN` at its deadline and you are sent that; if the terminal then reports late,
+the row resolves to `ANSWERED` and the corrected outcome is sent as a second callback for
+the same `requestId`. The last callback you receive for a `requestId` is the current truth —
+key your handler on it, not on each delivery being a new event.
+
+**Delivery is at-least-once — make your endpoint idempotent.** The same result may be
+delivered more than once: a worker killed mid-delivery (a rolling deploy, a lost pod) can
+have its in-flight row picked up by another worker, which may resend a result the first
+worker had, in fact, already delivered. Treat a repeat for a `requestId` you have already
+processed as a no-op.
+
+**Retries.** Any `2xx` response is success. Anything else — a non-2xx status, a connection
+failure, a 10-second timeout — is retried with exponential backoff and jitter, up to a
+bounded attempt count, after which the delivery is retired. A retired callback loses you
+nothing: the answer is always readable at `GET /pos-transactions/{id}`.
+
+**Your URL must be a public HTTPS endpoint.** Validated both when you create the request and
+again immediately before every delivery attempt. Refused: anything not `https`; a host that
+does not resolve; loopback, link-local and private-network ranges. A URL rejected at request
+time comes back as `MALFORMED_REQUEST` immediately, so you learn before ever configuring a
+dead endpoint.
+
+**Signature.** Verify `X-Brik-Signature` before trusting the body:
+
+```
+X-Brik-Signature: t=1755939002,v1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+```
+
+- `t` — Unix seconds at signing time.
+- `v1` — lowercase hex HMAC-SHA256 over the exact string `t + "." + <raw request body>`,
+  keyed by your callback secret.
+
+Your secret is issued to you at integration time; it is derived from your account rather
+than stored in the clear, so treat it like any other shared secret. Recompute the HMAC over
+the **raw** body bytes before any JSON parsing, reject a `t` outside a reasonable tolerance
+window (five minutes is a sensible default — the timestamp is inside the signed material
+precisely so a replayed body-plus-signature pair can be rejected once it ages), and compare
+in constant time.
+
+**Callbacks must be enabled on the environment you are targeting.** Where they are not,
+`POST /pos-transactions` refuses a request carrying `callbackUrl` outright with
+`CALLBACKS_NOT_CONFIGURED` rather than accepting it and never delivering — confirm with your
+integration contact before building against this mode. The hold-open reply and
+`GET /pos-transactions/{id}` work regardless.
+
+### Headers
+
+<Attributes>
+<Attribute name="X-Brik-Signature" type="string" required>
+
+`t=<unix-seconds>,v1=<hex-hmac-sha256>` over `t + "." + <raw body>`, keyed by your callback secret.
+
+</Attribute>
+</Attributes>
+
+### Body
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+This row's own id. Use it on `GET /pos-transactions/{id}` — not `requestId`, your own idempotency key.
+
+</Attribute>
+<Attribute name="requestId" type="string">
+
+Your idempotency key, echoed back unchanged.
+
+</Attribute>
+<Attribute name="terminalEntityId" type="string (UUID)">
+
+The terminal this request was resolved to.
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+The delivery lifecycle — not the card outcome. See the create operation's description for what each value means.
+
+Possible values: `DISPATCHED`, `IN_PROGRESS`, `ANSWERED`, `EXPIRED`, `UNKNOWN`.
+
+</Attribute>
+<Attribute name="operation" type="enum">
+
+`SALE` and `PREAUTH` require `amountMinor`. `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and
+`REFUND` require both `amountMinor` and `parentOrderCode` — the `orderCode` the terminal
+returned on the transaction being acted on. `BALANCE_INQUIRY` and `VERIFICATION` take
+neither.
+
+Possible values: `SALE`, `PREAUTH`, `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL`, `REFUND`, `BALANCE_INQUIRY`, `VERIFICATION`.
+
+</Attribute>
+<Attribute name="amountMinor" type="integer">
+
+The amount requested, in minor units.
+
+</Attribute>
+<Attribute name="tipMinor" type="integer">
+
+The tip requested, in minor units.
+
+</Attribute>
+<Attribute name="currencyCode" type="string">
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+<Attribute name="parentOrderCode" type="string">
+
+The prior transaction's order code this request acted on, when applicable.
+
+</Attribute>
+<Attribute name="chargingSessionId" type="string">
+
+The EV charging session this request belongs to, when supplied.
+
+</Attribute>
+<Attribute name="refusalReason" type="string">
+
+Why the terminal declined to run this request, when it declined. Null when nothing refused it.
+
+</Attribute>
+<Attribute name="dialect" type="enum">
+
+Which wire format the requestor used — the callback (and, for `VIVA`, the held-open reply) is rendered back in this same dialect.
+
+Possible values: `CANONICAL`, `VIVA`.
+
+</Attribute>
+<Attribute name="result" type="object" expandable>
+
+The terminal's own outcome document, stored and returned exactly as reported. `null` until the request reaches `ANSWERED`.
+
+<Attributes>
+<Attribute name="responseCode" type="string">
+
+The card outcome — `"00"` is approved, anything else is the terminal's decline or abort code.
+
+</Attribute>
+<Attribute name="responseMessage" type="string">
+
+Human-readable detail from the terminal, often including the card entry method and the RRN.
+
+</Attribute>
+<Attribute name="orderCode" type="string">
+
+This transaction's own order code. Save it — it is what you pass as `parentOrderCode` on a later capture, reversal, increment or refund.
+
+</Attribute>
+<Attribute name="authCode" type="string">
+
+Issuer authorization (approval) code.
+
+</Attribute>
+<Attribute name="refNum" type="string">
+
+The terminal's own reference number for this operation.
+
+</Attribute>
+<Attribute name="transactionId" type="string">
+
+The terminal's transaction reference.
+
+</Attribute>
+<Attribute name="transactionDateTime" type="string">
+
+The terminal's own local timestamp for the operation, passed through exactly as reported (unlike every other timestamp on this document, which is UTC).
+
+</Attribute>
+<Attribute name="amountMinor" type="integer">
+
+The amount actually processed, in minor units — echoed back from the request, or set by the terminal on a partial outcome.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="created" type="string">
+
+When this request was recorded, as a UTC timestamp with no offset.
+
+</Attribute>
+<Attribute name="expiresAt" type="string">
+
+When the delivery window (three minutes from `created`) closes, as a UTC timestamp with no offset.
+
+</Attribute>
+<Attribute name="answeredAt" type="string">
+
+When the terminal reported an outcome, as a UTC timestamp with no offset. Null until then.
+
+</Attribute>
+</Attributes>
+
+### Your response
+
+**`200`** — Any `2xx` response marks this delivery as successful. VINR does not read the body.
+
+**`default`** — Any other outcome — a non-2xx status, a connection failure, or a 10-second timeout on
+your endpoint — schedules a retry with exponential backoff and jitter, up to a bounded
+attempt count.
+
+<ApiExample
+  id="in-person-postransactioncallback"
+  title="POS transaction outcome delivered to your callbackUrl"
+  method="POST"
+  path="callbackUrl"
+  request={{
+    curl: `# Example delivery VINR makes to your endpoint
+curl -X POST "https://pos.example.com/vinr/callbacks" \\
+  -H "Content-Type: application/json" \\
+  -H "X-Brik-Signature: t=1755939002,v1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" \\
+  -d '{
+    "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+    "requestId": "order-40218-capture-1",
+    "terminalEntityId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "status": "ANSWERED",
+    "operation": "CAPTURE",
+    "amountMinor": 2500,
+    "currencyCode": "EUR",
+    "parentOrderCode": "1069120310000201",
+    "dialect": "CANONICAL",
+    "result": {
+      "responseCode": "00",
+      "responseMessage": "CAPTURE APPROVED",
+      "orderCode": "1069120310000305",
+      "authCode": "556677",
+      "refNum": "000091",
+      "transactionId": "TXNREF456",
+      "transactionDateTime": "2026-08-23T10:41:12+03:00",
+      "amountMinor": 2500
+    },
+    "created": "2026-08-23T10:40:55.010",
+    "expiresAt": "2026-08-23T10:43:55.010",
+    "answeredAt": "2026-08-23T10:41:12.884"
+  }'`,
+    node: `import crypto from 'node:crypto';
+
+// Express handler — read the RAW body before any JSON parsing.
+app.post('/vinr/callbacks', express.raw({ type: 'application/json' }), (req, res) => {
+  const header = req.get('X-Brik-Signature') ?? '';
+  const { t, v1 } = Object.fromEntries(header.split(',').map((kv) => kv.split('=')));
+  const expected = crypto
+    .createHmac('sha256', process.env.VINR_CALLBACK_SECRET)
+    .update(\`\${t}.\${req.body.toString('utf8')}\`)
+    .digest('hex');
+  const fresh = Math.abs(Date.now() / 1000 - Number(t)) < 300;
+  if (!fresh || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1))) {
+    return res.status(401).end();
+  }
+  const transaction = JSON.parse(req.body.toString('utf8'));
+  // The last callback for a requestId is the current truth; repeats are no-ops.
+  await recordOutcome(transaction.requestId, transaction);
+  res.status(200).end();
+});`,
+    python: `import hashlib, hmac, os, time
+from flask import Flask, request, abort
+
+app = Flask(__name__)
+
+@app.post("/vinr/callbacks")
+def vinr_callback():
+    header = dict(kv.split("=", 1) for kv in request.headers["X-Brik-Signature"].split(","))
+    raw = request.get_data()  # raw bytes, before JSON parsing
+    expected = hmac.new(
+        os.environ["VINR_CALLBACK_SECRET"].encode(),
+        f"{header['t']}.".encode() + raw,
+        hashlib.sha256,
+    ).hexdigest()
+    if abs(time.time() - int(header["t"])) > 300 or not hmac.compare_digest(expected, header["v1"]):
+        abort(401)
+    transaction = request.get_json(force=True)
+    record_outcome(transaction["requestId"], transaction)  # idempotent
+    return "", 200`,
+  }}
+  response={`{
+  "id": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "requestId": "order-40218-capture-1",
+  "terminalEntityId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+  "status": "ANSWERED",
+  "operation": "CAPTURE",
+  "amountMinor": 2500,
+  "currencyCode": "EUR",
+  "parentOrderCode": "1069120310000201",
+  "dialect": "CANONICAL",
+  "result": {
+    "responseCode": "00",
+    "responseMessage": "CAPTURE APPROVED",
+    "orderCode": "1069120310000305",
+    "authCode": "556677",
+    "refNum": "000091",
+    "transactionId": "TXNREF456",
+    "transactionDateTime": "2026-08-23T10:41:12+03:00",
+    "amountMinor": 2500
+  },
+  "created": "2026-08-23T10:40:55.010",
+  "expiresAt": "2026-08-23T10:43:55.010",
+  "answeredAt": "2026-08-23T10:41:12.884"
+}`}
+/>
+

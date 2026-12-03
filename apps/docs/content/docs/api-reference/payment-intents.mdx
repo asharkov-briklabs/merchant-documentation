@@ -1,0 +1,1709 @@
+---
+title: "Payment intents"
+description: "The server-created intent an Elements form processes and confirms directly from the browser."
+api: "Checkout API"
+generated: true
+priority: "P0"
+---
+
+A **payment intent** backs an [Elements](/docs/payments/elements) payment. Your server creates it with your
+API key and receives a per-intent RSA `publicKey`; your page passes the intent's `id` and `publicKey` to
+`new VinrSDK(...)`, and Elements encrypts the card inside its iframe against that key. The browser then
+submits the encrypted payload to `POST /checkout/intent/{id}/process` — no API key, the intent id in the path
+is the credential — and, if the issuer requires 3DS, confirms the challenge with `POST .../confirm`.
+
+The process call has **no idempotency guard**: a retried request is a second, independent attempt. Disable your
+pay button once `submit()` has fired. See [Idempotency](/api-reference/idempotency).
+
+Unlike the Payments API, the Checkout API uses real HTTP status codes and a single error envelope — see
+[Errors](/api-reference/errors).
+
+<EndpointList base="https://edge.vinr.com">
+
+- <code>POST</code> [`/checkout/intent`](#create-a-payment-intent) — Create a payment intent
+- <code>GET</code> [`/checkout/intent/{id}`](#get-a-payment-intent) — Get a payment intent
+- <code>POST</code> [`/checkout/intent/{id}/process`](#submit-a-payment-method-for-this-intent) — Submit a payment method for this intent
+- <code>POST</code> [`/checkout/intent/{id}/confirm`](#confirm-an-intent-payment-after-a-3ds-challenge) — Confirm an intent payment after a 3DS challenge
+
+</EndpointList>
+
+## The payment intent object
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="amount" type="integer">
+
+Payment amount, in minor units of `currency`.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="customerId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="configId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+Possible values: `created`, `in_progress`, `succeeded`, `canceled`, `failed`, `expired`, `requires_action`, `requires_payment_method`.
+
+</Attribute>
+<Attribute name="paymentMethodId" type="string">
+
+Internal reference to the payment method attached to this intent, once one has been submitted.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+</Attribute>
+<Attribute name="captureMethod" type="enum">
+
+`sale` captures the payment as it is authorized. `manual` holds it as an ordinary
+authorization and `estimated` as an estimated pre-authorization; both are captured later,
+and released unless captured before the hold expires. Anything but `sale` needs
+pre-authorizations allowed on your account.
+
+Possible values: `sale`, `manual`, `estimated`.
+
+</Attribute>
+<Attribute name="saveCard" type="boolean">
+
+Whether this intent's payment saves the card.
+
+</Attribute>
+<Attribute name="createdAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="updatedAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="expiresAt" type="string (timestamp)">
+
+</Attribute>
+<Attribute name="publicKey" type="string">
+
+Per-intent RSA public key (PEM). Pass to `new VinrSDK({ publicKey, ... })`; Elements encrypts card data against it before it ever reaches your server.
+
+</Attribute>
+<Attribute name="lastAttempt" type="object" expandable>
+
+The latest payment attempt, returned by `GET /checkout/intent/{id}` and omitted before the
+first attempt, or when it could not be read. A missing `lastAttempt` therefore means none,
+or not readable, and the `status` beside it stays authoritative; it never contradicts it.
+Fields that are null are omitted.
+
+<Attributes>
+<Attribute name="status" type="enum" required>
+
+Possible values: `created`, `in_progress`, `authentication_required`, `authenticated`, `authentication_failed`, `succeeded`, `failed`, `rejected`, `declined`, `processing`, `requires_action`.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string (UUID)">
+
+The 3DS server transaction id of the attempt; omitted when the attempt had none.
+
+</Attribute>
+<Attribute name="error" type="object" expandable>
+
+Why a failed attempt failed, as `confirm` would report it. Present only when the attempt
+is `failed`, `declined`, `rejected` or `authentication_failed`, and only on a hosted
+checkout session's read (`GET /checkout/session/{id}`, VINR's own browser traffic, not
+documented here); an intent read never carries it.
+
+<Attributes>
+<Attribute name="code" type="enum">
+
+The first four follow the attempt's status; `session_payment_max_attempts_reached` replaces them once the last attempt has failed.
+
+Possible values: `session_payment_failed`, `session_payment_declined`, `session_payment_rejected`, `session_payment_authentication_failed`, `session_payment_max_attempts_reached`.
+
+</Attribute>
+<Attribute name="message" type="string">
+
+</Attribute>
+<Attribute name="details" type="object">
+
+`sessionId` and `attemptCount`, plus `remainingAttempts` while a retry is left.
+
+</Attribute>
+<Attribute name="recoverable" type="boolean">
+
+Whether the shopper can try again.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="attemptCount" type="integer" required>
+
+Attempts made so far.
+
+</Attribute>
+<Attribute name="maxAttempts" type="integer" required>
+
+Attempts allowed, 3.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+`GET` only, once the intent has `succeeded`: the payment's record, the ref the Payments API and the Transactions API take.
+
+</Attribute>
+<Attribute name="authorization" type="object" expandable>
+
+The state of the authorization behind a paid checkout.
+
+<Attributes>
+<Attribute name="captured" type="boolean">
+
+Whether the payment is captured. `false` is a hold still open.
+
+</Attribute>
+<Attribute name="expiresAt" type="string (timestamp)">
+
+When the hold is released if it is not captured, UTC. Absent when none is recorded.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="token" type="object" expandable>
+
+The card a payment saved, to charge again later. Returned only to a read that presents your account's `X-Api-Key`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The token to store against your customer and pay with later.
+
+</Attribute>
+<Attribute name="panLast4" type="string">
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="scheme" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="threeDS" type="object" expandable>
+
+The 3-D Secure outcome of the intent's latest payment. Omitted until the intent is final, or when the payment had none.
+
+<Attributes>
+<Attribute name="transStatus" type="string">
+
+The authentication result code.
+
+</Attribute>
+<Attribute name="eci" type="string">
+
+</Attribute>
+<Attribute name="exemption" type="string">
+
+The exemption claimed, when one was.
+
+</Attribute>
+<Attribute name="challenged" type="boolean">
+
+</Attribute>
+<Attribute name="liabilityShift" type="boolean">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="cardholderProvided" type="boolean">
+
+`GET` only: whether you gave the name the issuer checks, so the form asks for none. The name itself is never returned.
+
+</Attribute>
+<Attribute name="nameVerification" type="object" expandable>
+
+The issuer's answer to the cardholder name check. Returned only to a read that presents your
+account's `X-Api-Key`, once the attempt is final and reached the issuer, a decline included.
+
+<Attributes>
+<Attribute name="result" type="enum">
+
+`NOT_PERFORMED` and `NOT_SUPPORTED` mean the issuer did not compare the name;
+`NOT_AVAILABLE` means it returned no answer.
+
+Possible values: `MATCH`, `PARTIAL_MATCH`, `NO_MATCH`, `NOT_PERFORMED`, `NOT_SUPPORTED`, `NOT_AVAILABLE`.
+
+</Attribute>
+<Attribute name="code" type="string">
+
+The result's one-letter code, `M`, `P`, `N`, `X`, `Z`, or a blank for `NOT_AVAILABLE`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-payment-intents-paymentintent"
+  title="The payment intent object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The process result object
+
+The outcome of submitting a payment method, including the next action when the shopper must complete a 3DS challenge.
+
+<Attributes>
+<Attribute name="status" type="enum">
+
+Possible values: `created`, `in_progress`, `authentication_required`, `authenticated`, `authentication_failed`, `succeeded`, `failed`, `rejected`, `declined`, `processing`, `requires_action`.
+
+</Attribute>
+<Attribute name="paymentIntentId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+The payment's record, present once the payment succeeded; the ref the Payments API and the Transactions API take.
+
+</Attribute>
+<Attribute name="nextAction" type="object" expandable>
+
+Present when the shopper must do something next, usually complete a 3DS challenge.
+
+<Attributes>
+<Attribute name="type" type="string">
+
+The kind of next action required; the only value returned today is `challenge`, for a 3DS challenge.
+
+</Attribute>
+<Attribute name="redirectUrl" type="string">
+
+URL to redirect to, for a redirect-based next action.
+
+</Attribute>
+<Attribute name="threeDSServerTransID" type="string">
+
+3DS server transaction id; send back on `POST .../confirm`.
+
+</Attribute>
+<Attribute name="acsTransID" type="string">
+
+ACS transaction id for the challenge.
+
+</Attribute>
+<Attribute name="messageVersion" type="string">
+
+3DS protocol message version.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-payment-intents-processpaymentresult"
+  title="The process result object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The confirm result object
+
+<Attributes>
+<Attribute name="status" type="enum">
+
+Possible values: `created`, `in_progress`, `authentication_required`, `authenticated`, `authentication_failed`, `succeeded`, `failed`, `rejected`, `declined`, `processing`, `requires_action`.
+
+</Attribute>
+<Attribute name="paymentIntentId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="nextAction" type="string">
+
+The literal string `challenge` when the confirmation itself requires a further 3DS step; absent once the payment completes.
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+The payment's record, present once the payment succeeded.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-payment-intents-confirmpaymentresult"
+  title="The confirm result object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The checkout payment method object
+
+The payment method submitted to `POST /checkout/intent/{id}/process`. Exactly one of `card`, `encryptedCard`, `googlePay` or `applePay` must be present.
+
+Exactly one of `card`, `encryptedCard`, `savedCard`, `googlePay` or `applePay` must be set —
+there is no `type` discriminator field. The payment method is identified purely by which of
+them is present. A token you hold or a network token (Click to Pay included) is not accepted
+here; submit those through the [Payments API](/api-reference/authorizations) instead.
+
+`savedCard` (`{}`) pays a hosted session opened with a `paymentToken`: VINR pays with that
+card and the page never holds its token or asks for a CVC. Such a session refuses every other
+method, and a session opened without a token refuses `savedCard`, both with `400`.
+
+<Attributes>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Sending this to `POST /checkout/intent/{id}/process` is accepted, but it defeats the purpose of Elements — the card never gets encrypted client-side, and your own server becomes PCI-scoped for handling it. Use `encryptedCard` there instead; this plaintext form exists for the hosted-checkout session flow's own PCI-scoped boundary.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only; must pass a Luhn check.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code.
+
+</Attribute>
+<Attribute name="cardholderName" type="string">
+
+Name on the card.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="encryptedCard" type="object" expandable>
+
+Card data encrypted inside the Elements iframe against the payment intent's `publicKey`. This is the payment-method shape `POST /checkout/intent/{id}/process` expects.
+
+<Attributes>
+<Attribute name="payload" type="string" required>
+
+Base64-encoded RSA-OAEP ciphertext of the JSON object `{pan, expiry, cvv2, cardholderName}`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="savedCard" type="object">
+
+Pay with the card the session was opened with. Send an empty object.
+
+</Attribute>
+<Attribute name="googlePay" type="object" expandable>
+
+The encrypted Google Pay token from `google.payments.api.js`.
+
+<Attributes>
+<Attribute name="encryptedToken" type="string" required>
+
+The full encrypted Google Pay payment token (as returned by the Google Pay JS API), which VINR decrypts server-side.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="applePay" type="object" expandable>
+
+Mirrors Apple's `PKPaymentToken` structure as delivered by Apple Pay JS.
+
+<Attributes>
+<Attribute name="token" type="object" required expandable>
+
+<Attributes>
+<Attribute name="paymentData" type="object" required expandable>
+
+The encrypted payment data.
+
+<Attributes>
+<Attribute name="data" type="string" required>
+
+Base64-encoded encrypted payment data.
+
+</Attribute>
+<Attribute name="signature" type="string">
+
+Base64-encoded signature.
+
+</Attribute>
+<Attribute name="header" type="object" required expandable>
+
+Header carrying keys needed for decryption.
+
+<Attributes>
+<Attribute name="ephemeralPublicKey" type="string" required>
+
+Base64-encoded ephemeral public key for ECDH.
+
+</Attribute>
+<Attribute name="publicKeyHash" type="string">
+
+SHA-256 hash of the merchant's public key certificate.
+
+</Attribute>
+<Attribute name="transactionId" type="string">
+
+Transaction id.
+
+</Attribute>
+<Attribute name="applicationData" type="string">
+
+Application data, for in-app payments.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="version" type="string">
+
+Version of the payment token format.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="paymentMethod" type="object" required expandable>
+
+Information about the card used, as supplied by Apple.
+
+<Attributes>
+<Attribute name="displayName" type="string">
+
+Display name of the card, e.g. "Visa 1234".
+
+</Attribute>
+<Attribute name="network" type="string">
+
+Card network (Visa, MasterCard, Amex, Discover).
+
+</Attribute>
+<Attribute name="type" type="string">
+
+Type of card — debit, credit, prepaid or store.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="transactionIdentifier" type="string">
+
+Transaction identifier from Apple.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="checkout-payment-intents-paymentmethod"
+  title="The checkout payment method object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Create a payment intent
+
+<Endpoint method="POST" path="/checkout/intent" auth={true} />
+
+<p className="api-guide-link">Guides: [Elements quickstart](/docs/payments/elements) · [Authorize now, capture later](/docs/payments/scenarios/capture)</p>
+
+Called from your backend to start an Elements (embedded-form) payment. VINR returns a
+`PaymentIntent` including a fresh RSA `publicKey`; pass the intent's `id` and `publicKey`
+to `new VinrSDK({ merchantId, publicKey, ... })` in the browser. Card data is encrypted
+inside the Elements iframe with this key and never touches your server in the clear.
+
+A direct intent takes no buyer details: the Elements form collects none. An intent created
+with `shippingDetails` or `paymentToken` is refused with `400` naming the field in
+`error.details.field`. `captureMethod` and `saveCard` are checked as on
+[`createSession`](/api-reference/sessions#create-a-hosted-checkout-session).
+
+An `amount` of `0` verifies the card without charging it, and always asks for 3-D Secure.
+Send `cardholder` to have the issuer check the name; see
+[Verify a card with Elements](/docs/payments/scenarios/verify-a-card-with-elements).
+
+### Parameters
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="integer" required>
+
+Payment amount, in minor units of `currency`. `0` runs a card verification: nothing is charged, and the card is saved only with `saveCard: true`.
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+ISO 4217 3-letter currency code.
+
+</Attribute>
+<Attribute name="customer" type="object" expandable>
+
+<Attributes>
+<Attribute name="customerId" type="string" required>
+
+Your own customer identifier.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Customer email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Customer phone number.
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Customer display name.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingAddress" type="object" expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Order description. It is not the descriptor on the cardholder's statement.
+
+</Attribute>
+<Attribute name="returnUrl" type="string">
+
+Where the browser returns after an external step (e.g. a 3DS redirect flow), if used.
+
+</Attribute>
+<Attribute name="cancelUrl" type="string">
+
+Where the browser returns if the shopper cancels.
+
+</Attribute>
+<Attribute name="configId" type="string (UUID)">
+
+Checkout appearance/config to use, if different from your account's default.
+
+</Attribute>
+<Attribute name="captureMethod" type="enum">
+
+`sale` captures the payment as it is authorized. `manual` holds it as an ordinary
+authorization and `estimated` as an estimated pre-authorization; both are captured later,
+and released unless captured before the hold expires. Anything but `sale` needs
+pre-authorizations allowed on your account.
+
+Possible values: `sale`, `manual`, `estimated`.
+
+</Attribute>
+<Attribute name="saveCard" type="boolean">
+
+`true` saves the card this intent's payment is made with, and your page is what asks the buyer — the Elements form shows no save box. A card paid with a wallet is never saved.
+
+</Attribute>
+<Attribute name="cardholder" type="object" expandable>
+
+The name the issuer checks, as you hold it. Accepted only when `amount` is `0`; on any other
+amount the request is refused with `400`, `error.details.field: cardholder`. When it is
+present, the Elements form does not ask for a name. It is held while the intent is open and
+never returned: a read answers only `cardholderProvided`.
+
+<Attributes>
+<Attribute name="firstName" type="string">
+
+Not blank when sent.
+
+</Attribute>
+<Attribute name="lastName" type="string" required>
+
+Required when `cardholder` is sent. Not blank.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [PaymentIntent](/api-reference/payment-intents#the-payment-intent-object)
+
+The payment intent was created.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request was invalid, or (on `GET .../result`) the session has not completed yet. |
+| `401` | The `X-Api-Key` header was missing or was not recognized. |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-createpaymentintent"
+  title="Create a payment intent"
+  method="POST"
+  path="/checkout/intent"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/checkout/intent" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": 4999,
+    "currency": "USD",
+    "description": "Order #10293"
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/intent', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: 4999,
+    currency: 'USD',
+    description: 'Order #10293'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 4999,
+        "currency": "USD",
+        "description": "Order #10293",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/intent');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 4999,
+    'currency' => 'USD',
+    'description' => 'Order #10293'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 4999,
+      "currency": "USD",
+      "description": "Order #10293"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent")
+{
+    Content = new StringContent("""
+{
+      "amount": 4999,
+      "currency": "USD",
+      "description": "Order #10293"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "amount": 1,
+  "currency": "string",
+  "customerId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "configId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "created",
+  "paymentMethodId": "string",
+  "description": "string",
+  "captureMethod": "sale",
+  "saveCard": true,
+  "createdAt": "2026-09-24T10:15:30",
+  "updatedAt": "2026-09-24T10:15:30",
+  "expiresAt": "2026-09-24T10:15:30",
+  "publicKey": "string",
+  "lastAttempt": {
+    "status": "created",
+    "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "error": {
+      "code": "session_payment_failed",
+      "message": "string",
+      "details": {},
+      "recoverable": true
+    },
+    "attemptCount": 1,
+    "maxAttempts": 1
+  },
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "authorization": {
+    "captured": true,
+    "expiresAt": "2026-09-24T10:15:30"
+  },
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "threeDS": {
+    "transStatus": "string",
+    "eci": "string",
+    "exemption": "string",
+    "challenged": true,
+    "liabilityShift": true
+  },
+  "cardholderProvided": true,
+  "nameVerification": {
+    "result": "MATCH",
+    "code": "string"
+  }
+}`}
+/>
+
+## Get a payment intent
+
+<Endpoint method="GET" path="/checkout/intent/{id}" auth={true} />
+
+<p className="api-guide-link">Guides: [Elements quickstart](/docs/payments/elements) · [Save a card](/docs/payments/scenarios/save-a-card)</p>
+
+Returns the intent's `status` and, once a payment has been attempted, its `lastAttempt`.
+Read it until `status` is final to learn the result of a 3DS challenge: VINR completes the
+payment itself once the bank's result is in, so no confirm call is needed. `status` is
+authoritative; a missing `lastAttempt` means no attempt, or one that could not be read.
+
+Once the intent has `succeeded` it also returns `transactionRef` and `authorization`. Send
+your `X-Api-Key` from your server to read `token` as well — the card the payment saved,
+when it saved one; without the key, or with the key of another account, `token` is
+omitted. The same key reads `nameVerification`, once the attempt is final and reached the
+issuer, a decline included.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)" required>
+
+The payment intent id returned by `POST /checkout/intent`.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [PaymentIntent](/api-reference/payment-intents#the-payment-intent-object)
+
+The payment intent.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `404` | The session or intent does not exist. |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-getpaymentintent"
+  title="Get a payment intent"
+  method="GET"
+  path="/checkout/intent/{id}"
+  request={{
+    curl: `curl -X GET "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "amount": 1,
+  "currency": "string",
+  "customerId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "configId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "status": "created",
+  "paymentMethodId": "string",
+  "description": "string",
+  "captureMethod": "sale",
+  "saveCard": true,
+  "createdAt": "2026-09-24T10:15:30",
+  "updatedAt": "2026-09-24T10:15:30",
+  "expiresAt": "2026-09-24T10:15:30",
+  "publicKey": "string",
+  "lastAttempt": {
+    "status": "created",
+    "threeDSServerTransID": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "error": {
+      "code": "session_payment_failed",
+      "message": "string",
+      "details": {},
+      "recoverable": true
+    },
+    "attemptCount": 1,
+    "maxAttempts": 1
+  },
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "authorization": {
+    "captured": true,
+    "expiresAt": "2026-09-24T10:15:30"
+  },
+  "token": {
+    "token": "string",
+    "panLast4": "string",
+    "expiry": "string",
+    "scheme": "string"
+  },
+  "threeDS": {
+    "transStatus": "string",
+    "eci": "string",
+    "exemption": "string",
+    "challenged": true,
+    "liabilityShift": true
+  },
+  "cardholderProvided": true,
+  "nameVerification": {
+    "result": "MATCH",
+    "code": "string"
+  }
+}`}
+/>
+
+## Submit a payment method for this intent
+
+<Endpoint method="POST" path="/checkout/intent/{id}/process" auth={false} />
+
+<p className="api-guide-link">Guides: [Elements quickstart](/docs/payments/elements) · [Idempotency](/docs/developers/idempotency)</p>
+
+Called by Elements once the shopper has entered a payment method inside the embedded
+form. The card payload arrives already encrypted against the intent's `publicKey`
+(`paymentMethod.encryptedCard`); VINR decrypts it server-side before authorizing.
+
+`billingDetails` must carry the cardholder's `name`, an `email` and an `address` with
+`line1`, `city` and a known ISO 3166-1 country — `400` otherwise, naming what is missing.
+A direct intent takes no buyer details, so a `shippingDetails`, `business` or `consent` in
+the body is refused with `400` and the field in `error.details.field`, checked in that
+order and before anything else is read.
+
+This call has no idempotency guard of any kind — no `Idempotency-Key`, no dedup by
+intent state. A retried request (a network timeout, a doubled click) is processed as a
+second, independent attempt against the same intent; guard against a double charge on
+your own page instead, e.g. by disabling the pay button once `submit()` has fired.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)" required>
+
+The payment intent id returned by `POST /checkout/intent`.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+The body of a payment attempt. The properties from `buyerName` down are what the hosted
+checkout page adds to a session's attempt — you never send them. A direct intent takes none
+of the buyer details: `shippingDetails`, `business` and `consent` are refused with `400`,
+and `buyerName` and `saveCard` are ignored (an intent saves a card only when it was created
+with `saveCard: true`).
+
+<Attributes>
+<Attribute name="paymentMethod" type="object" required expandable>
+
+Exactly one of `card`, `encryptedCard`, `savedCard`, `googlePay` or `applePay` must be set —
+there is no `type` discriminator field. The payment method is identified purely by which of
+them is present. A token you hold or a network token (Click to Pay included) is not accepted
+here; submit those through the [Payments API](/api-reference/authorizations) instead.
+
+`savedCard` (`{}`) pays a hosted session opened with a `paymentToken`: VINR pays with that
+card and the page never holds its token or asks for a CVC. Such a session refuses every other
+method, and a session opened without a token refuses `savedCard`, both with `400`.
+
+<Attributes>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Sending this to `POST /checkout/intent/{id}/process` is accepted, but it defeats the purpose of Elements — the card never gets encrypted client-side, and your own server becomes PCI-scoped for handling it. Use `encryptedCard` there instead; this plaintext form exists for the hosted-checkout session flow's own PCI-scoped boundary.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only; must pass a Luhn check.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code.
+
+</Attribute>
+<Attribute name="cardholderName" type="string">
+
+Name on the card.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="encryptedCard" type="object" expandable>
+
+Card data encrypted inside the Elements iframe against the payment intent's `publicKey`. This is the payment-method shape `POST /checkout/intent/{id}/process` expects.
+
+<Attributes>
+<Attribute name="payload" type="string" required>
+
+Base64-encoded RSA-OAEP ciphertext of the JSON object `{pan, expiry, cvv2, cardholderName}`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="savedCard" type="object">
+
+Pay with the card the session was opened with. Send an empty object.
+
+</Attribute>
+<Attribute name="googlePay" type="object" expandable>
+
+The encrypted Google Pay token from `google.payments.api.js`.
+
+<Attributes>
+<Attribute name="encryptedToken" type="string" required>
+
+The full encrypted Google Pay payment token (as returned by the Google Pay JS API), which VINR decrypts server-side.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="applePay" type="object" expandable>
+
+Mirrors Apple's `PKPaymentToken` structure as delivered by Apple Pay JS.
+
+<Attributes>
+<Attribute name="token" type="object" required expandable>
+
+<Attributes>
+<Attribute name="paymentData" type="object" required expandable>
+
+The encrypted payment data.
+
+<Attributes>
+<Attribute name="data" type="string" required>
+
+Base64-encoded encrypted payment data.
+
+</Attribute>
+<Attribute name="signature" type="string">
+
+Base64-encoded signature.
+
+</Attribute>
+<Attribute name="header" type="object" required>
+
+Header carrying keys needed for decryption.
+
+</Attribute>
+<Attribute name="version" type="string">
+
+Version of the payment token format.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="paymentMethod" type="object" required expandable>
+
+Information about the card used, as supplied by Apple.
+
+<Attributes>
+<Attribute name="displayName" type="string">
+
+Display name of the card, e.g. "Visa 1234".
+
+</Attribute>
+<Attribute name="network" type="string">
+
+Card network (Visa, MasterCard, Amex, Discover).
+
+</Attribute>
+<Attribute name="type" type="string">
+
+Type of card — debit, credit, prepaid or store.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="transactionIdentifier" type="string">
+
+Transaction identifier from Apple.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billingDetails" type="object" required expandable>
+
+The cardholder. The address is required in practice — an attempt without one is refused with `400` before it is counted — and its `country` must be a known ISO 3166-1 code. Which countries also need a postcode or a state is the checkout page's rule, not checked here.
+
+<Attributes>
+<Attribute name="name" type="string" required>
+
+Cardholder/billing name.
+
+</Attribute>
+<Attribute name="email" type="string (email)" required>
+
+Billing email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Billing phone number. Sent to the issuer in 3-D Secure as the cardholder's mobile number, as a country code followed by the number (`+359888123456`).
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="contactInfo" type="object" expandable>
+
+<Attributes>
+<Attribute name="phoneNumber" type="string">
+
+Shopper contact phone number.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Shopper contact email address.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="browserData" type="object" expandable>
+
+Cardholder browser fingerprint, used for 3DS risk-based authentication during `POST .../process`.
+
+<Attributes>
+<Attribute name="acceptLanguage" type="string">
+
+The browser's `Accept-Language` header value.
+
+</Attribute>
+<Attribute name="colorDepth" type="integer">
+
+Browser color depth in bits.
+
+</Attribute>
+<Attribute name="javaEnabled" type="boolean">
+
+Whether Java is enabled in the browser.
+
+</Attribute>
+<Attribute name="javaScriptEnabled" type="boolean">
+
+Whether JavaScript is enabled in the browser.
+
+</Attribute>
+<Attribute name="language" type="string">
+
+Browser's configured language.
+
+</Attribute>
+<Attribute name="screenHeight" type="integer">
+
+Browser screen height in pixels.
+
+</Attribute>
+<Attribute name="screenWidth" type="integer">
+
+Browser screen width in pixels.
+
+</Attribute>
+<Attribute name="timeZone" type="integer">
+
+Browser timezone offset from UTC in minutes.
+
+</Attribute>
+<Attribute name="userAgent" type="string">
+
+The browser's `User-Agent` string.
+
+</Attribute>
+<Attribute name="challengeWindowSize" type="string">
+
+EMV 3DS challenge window size code the challenge is asked to render at, `01` (250×400) through `05` (full screen). `03` when omitted; any other value is a `400`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="buyerName" type="string">
+
+The buyer's own name, asked for as the session's `buyerNameCollection` says. A `required` session refuses an attempt without one (`400`, `buyerName` named in `details.missing`).
+
+</Attribute>
+<Attribute name="shippingDetails" type="object" expandable>
+
+Where the goods go and who receives them.
+
+<Attributes>
+<Attribute name="name" type="string" required>
+
+Name of the recipient.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Recipient's phone number.
+
+</Attribute>
+<Attribute name="address" type="object" required expandable>
+
+<Attributes>
+<Attribute name="line1" type="string" required>
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="city" type="string" required>
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province.
+
+</Attribute>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="postalCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="consent" type="object" expandable>
+
+Required, with `accepted: true`, when the checkout config asks the buyer to accept its terms
+and has a terms link — for every payment method, wallets included. VINR adds when it
+happened, the links shown and where it came from. An accepted consent without a
+`wordingVersion` or a `locale` is refused with `400`, naming each missing one.
+
+<Attributes>
+<Attribute name="accepted" type="boolean" required>
+
+</Attribute>
+<Attribute name="wordingVersion" type="string">
+
+Which version of the acceptance wording the page showed.
+
+</Attribute>
+<Attribute name="locale" type="string">
+
+The language the page was shown in.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="business" type="object" expandable>
+
+The business the buyer pays as.
+
+<Attributes>
+<Attribute name="companyName" type="string" required>
+
+</Attribute>
+<Attribute name="vatNumber" type="string">
+
+Optional; the checkout sends it with its country prefix, for example `BG175074752`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="saveCard" type="boolean">
+
+The buyer ticked the save box. Honoured only where the session offers it.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [ProcessPaymentResult](/api-reference/payment-intents#the-process-result-object)
+
+The payment attempt was processed (approved, declined, or awaiting a 3DS challenge).
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request was invalid, or (on `GET .../result`) the session has not completed yet. |
+| `404` | The session or intent does not exist. |
+| `406` | The payment attempt failed (declined or rejected). |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-processpaymentintent"
+  title="Submit a payment method for this intent"
+  method="POST"
+  path="/checkout/intent/{id}/process"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "paymentMethod": {
+      "encryptedCard": {
+        "payload": "R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA=="
+      }
+    },
+    "billingDetails": {
+      "name": "John Smith",
+      "email": "john.smith@test.com",
+      "address": {
+        "line1": "12 Harbour Street",
+        "city": "Dublin",
+        "country": "IE",
+        "postalCode": "D01 F5P2"
+      }
+    }
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    paymentMethod: {
+      encryptedCard: {
+        payload: 'R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA=='
+      }
+    },
+    billingDetails: {
+      name: 'John Smith',
+      email: 'john.smith@test.com',
+      address: {
+        line1: '12 Harbour Street',
+        city: 'Dublin',
+        country: 'IE',
+        postalCode: 'D01 F5P2'
+      }
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process",
+    json={
+        "paymentMethod": {
+            "encryptedCard": {
+                "payload": "R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA==",
+            },
+        },
+        "billingDetails": {
+            "name": "John Smith",
+            "email": "john.smith@test.com",
+            "address": {
+                "line1": "12 Harbour Street",
+                "city": "Dublin",
+                "country": "IE",
+                "postalCode": "D01 F5P2",
+            },
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'paymentMethod' => [
+      'encryptedCard' => [
+        'payload' => 'R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA=='
+      ]
+    ],
+    'billingDetails' => [
+      'name' => 'John Smith',
+      'email' => 'john.smith@test.com',
+      'address' => [
+        'line1' => '12 Harbour Street',
+        'city' => 'Dublin',
+        'country' => 'IE',
+        'postalCode' => 'D01 F5P2'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "paymentMethod": {
+        "encryptedCard": {
+          "payload": "R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA=="
+        }
+      },
+      "billingDetails": {
+        "name": "John Smith",
+        "email": "john.smith@test.com",
+        "address": {
+          "line1": "12 Harbour Street",
+          "city": "Dublin",
+          "country": "IE",
+          "postalCode": "D01 F5P2"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process")
+{
+    Content = new StringContent("""
+{
+      "paymentMethod": {
+        "encryptedCard": {
+          "payload": "R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA=="
+        }
+      },
+      "billingDetails": {
+        "name": "John Smith",
+        "email": "john.smith@test.com",
+        "address": {
+          "line1": "12 Harbour Street",
+          "city": "Dublin",
+          "country": "IE",
+          "postalCode": "D01 F5P2"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "status": "created",
+  "paymentIntentId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "nextAction": {
+    "type": "string",
+    "redirectUrl": "string",
+    "threeDSServerTransID": "string",
+    "acsTransID": "string",
+    "messageVersion": "string",
+    "challengeWindowSize": "string"
+  }
+}`}
+/>
+
+## Confirm an intent payment after a 3DS challenge
+
+<Endpoint method="POST" path="/checkout/intent/{id}/confirm" auth={false} />
+
+<p className="api-guide-link">Guides: [Elements quickstart](/docs/payments/elements) · [Go-live checklist](/docs/get-started/go-live/checklist)</p>
+
+Called by Elements once the shopper has completed the 3DS challenge `POST .../process`
+asked for, supplying the same `threeDSServerTransID`.
+
+The call is optional: VINR continues a challenge itself a few seconds after the bank's
+result is in. It is idempotent: once the payment finished it answers the stored outcome,
+and if VINR is completing it at that moment it waits briefly and answers the result,
+returning `in_progress` only if that wait runs out. Before the bank's result has arrived it
+answers `in_progress` at once.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)" required>
+
+The payment intent id returned by `POST /checkout/intent`.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="threeDSServerTransID" type="string">
+
+The 3DS server transaction id from the challenge `POST .../process` returned.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [ConfirmPaymentResult](/api-reference/payment-intents#the-confirm-result-object)
+
+The confirmation was processed.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request was invalid, or (on `GET .../result`) the session has not completed yet. |
+| `404` | The session or intent does not exist. |
+| `500` | An unexpected server error occurred. |
+
+<ApiExample
+  id="checkout-confirmpaymentintent"
+  title="Confirm an intent payment after a 3DS challenge"
+  method="POST"
+  path="/checkout/intent/{id}/confirm"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+  }'`,
+    node: `const response = await fetch('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    threeDSServerTransID: '3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm",
+    json={
+        "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'threeDSServerTransID' => '3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm")
+{
+    Content = new StringContent("""
+{
+      "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "status": "created",
+  "paymentIntentId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "nextAction": "string",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+}`}
+/>
+

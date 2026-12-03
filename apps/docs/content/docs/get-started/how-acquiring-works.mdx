@@ -1,0 +1,45 @@
+---
+title: How acquiring works
+description: Who does what when VINR processes a card payment — the partner bank as acquirer, Brik Payment Services EOOD as processor, and VINR as the platform you integrate with.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: concept
+---
+
+Three parties stand behind every payment you take through VINR. Knowing which one does what explains
+where your money sits at each stage, who approves your account, and why some settings are decided
+outside VINR.
+
+| Party | Role | What it means for you |
+|---|---|---|
+| **The partner bank** | **Acquirer.** Holds the acquiring relationship with the card schemes, settles your funds, and is contractually responsible for your account. | Your merchant agreement names a specific partner bank. Settlement timing, reserves and some risk limits come from that bank. |
+| **Brik Payment Services EOOD** | **Processor.** Operates the processing platform that authorizes, clears and reconciles transactions with the schemes on the acquirer's behalf. | The `Brik-Trace-Id` response header and the `X-Brik-Signature` callback header carry this name. |
+| **VINR** | **Merchant-facing platform.** The APIs, hosted checkout, Elements, terminals, Dashboard and support you work with every day. | Everything in this documentation. VINR is never the acquirer. |
+
+## What this means in practice
+
+- **Each merchant is contracted with one partner bank.** Your account, its pricing, its settlement
+  currency options and its payout schedule follow that bank's agreement with you. See
+  [Settlement and payouts](/docs/operations/balances) and [Reserves and holds](/docs/operations/reserves-and-holds).
+- **VINR does not hold your funds.** Captured transactions are settled by the partner bank to the
+  bank account on your contract. The Dashboard shows you what is pending settlement, what has been
+  settled, and each payout, but there is no VINR wallet or balance to draw on.
+- **Approval is a two-step decision.** Your onboarding is reviewed by VINR's risk team and by the
+  partner bank. The same is true for account-level features that carry risk, such as
+  merchant-initiated charges or MOTO — see [KYC and onboarding](/docs/get-started/account).
+- **One processing path.** VINR routes every card transaction through the processor to your partner
+  bank. There is no routing across several acquirers, no automatic retry of declines beyond the
+  [forced 3DS retry](/docs/payments/3d-secure), and no "managed" or "optimized" acquiring
+  product. What you send is what is processed.
+- **Two hosts, one key.** Online payments run on `edge.vinr.com` and the management APIs on
+  `api.vinr.com`, both with the same [API key](/docs/developers/api-keys).
+
+## Where to look next
+
+<Cards>
+<Card title="How VINR payments work" href="/docs/get-started">The three parties in a single payment, from session to settlement.</Card>
+<Card title="Settlement and payouts" href="/docs/operations/balances">Pending, settled and paid out — the view per currency in the Dashboard.</Card>
+<Card title="Reserves and holds" href="/docs/operations/reserves-and-holds">Why the partner bank or VINR risk may hold funds, and how they are released.</Card>
+<Card title="Glossary" href="/docs/get-started/glossary">Acquirer, processor, authorization, capture, clearing and the rest.</Card>
+</Cards>

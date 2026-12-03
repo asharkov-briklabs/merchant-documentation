@@ -1,0 +1,57 @@
+---
+title: Surcharging
+description: Where VINR allows a card surcharge — commercial cards, and non-EEA markets where law and scheme rules permit — and the disclosure, cap, receipt and refund rules that apply.
+status: confirmed
+questions: ["Q-PAY-ADV-01", "Q-POS-21"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+<Callout type="info" title="Requires enablement">
+Surcharging is switched on per merchant after a legal and risk check for your market. Contact your
+VINR account manager.
+</Callout>
+
+A **surcharge** is an extra amount added to a sale because the customer pays by card. Whether you may
+add one depends on the card and on where you trade.
+
+## Where it is allowed
+
+| Situation | Surcharge |
+|---|---|
+| Consumer cards in the EEA | **Never.** The second Payment Services Directive bans surcharging consumer debit and credit cards. |
+| Commercial / corporate cards | Allowed, where local law permits, within the scheme caps. |
+| Non-EEA markets | Allowed only where local law and the card schemes' rules allow it, within their caps. |
+
+VINR's outside counsel confirms the rules per market before surcharging is enabled on an account, and
+VINR engineering is confirming which channels (terminal, online) support it today.
+
+## How a surcharge is applied
+
+- **Amount or percentage.** You set either a fixed amount or a percentage, capped at the maximum the
+  scheme allows for that card type — a surcharge may never exceed your cost of acceptance.
+- **Card type detection.** The surcharge is applied only when the card presented is one on which
+  surcharging is allowed; a consumer EEA card is never surcharged, whatever the setting.
+- **Disclosure before payment.** The cardholder is told the surcharge amount and asked to accept it
+  before the payment is taken — on the terminal screen, or on the checkout page. A payment without
+  that disclosure is not permitted.
+- **One line on the receipt.** The receipt shows the surcharge as a separate line with its amount and
+  reason.
+
+## Reporting and settlement
+
+The surcharge is part of the transaction amount and settles with it. In the Transactions API and in
+reports the surcharge is shown as a separate field so you can report it, and your fee is calculated on
+the full amount including the surcharge.
+
+## Refunds
+
+A refund of a surcharged sale refunds the surcharge in proportion: a full refund returns the surcharge
+in full; a partial refund returns the surcharge on the refunded part. You cannot refund the goods and
+keep the surcharge.
+
+## Related
+
+- [Dynamic currency conversion](/docs/payments/in-person/dcc)
+- [Receipts](/docs/payments/operations/receipts)
+- [How acquiring works](/docs/get-started/how-acquiring-works)

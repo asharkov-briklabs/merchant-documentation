@@ -1,28 +1,179 @@
 # VINR Documentation
-# https://vinr.com/docs
 
-# Machine-readable documentation index for AI agents
-# See: https://llmstxt.org/
+> Documentation for VINR card and wallet payments: Checkout, payment links, Elements and the Direct API online; terminals and Cloud POS in person; settlement, payouts, disputes and compliance after the payment. Append the same path to https://docs.vinr.com/api/md/ to get any page as raw Markdown.
 
-## Docs
+The API reference is generated from the published OpenAPI documents (https://docs.vinr.com/openapi/payments.yaml, checkout.yaml, transactions.yaml, in-person.yaml). Entries marked "(confirmed)" describe capabilities VINR offers whose exact field names and limits are still being finalised.
 
-- [Getting Started](/docs/getting-started): Quick start guides, authentication, and test environment setup
-- [Integration](/docs/integration): SDKs, webhooks, error handling, and integration patterns
-- [Payments](/docs/payments): Payment methods, flows, lifecycle, refunds, and recurring payments
-- [Compliance](/docs/compliance): KYC, AML, PCI DSS, GDPR, and regulatory requirements
-- [Operations](/docs/operations): Settlement, reconciliation, monitoring, and dashboard guides
-- [API Reference](/docs/api-reference): Complete REST API documentation with examples
-- [Troubleshooting](/docs/troubleshooting): Common issues, error codes, and debugging guides
+The full text of every page is at https://docs.vinr.com/llms-full.txt. AI coding tools can also search and read these docs through the MCP server at https://docs.vinr.com/api/mcp (see https://docs.vinr.com/docs/developers/documentation-tools).
 
-## AI Assistant
+## Get started
 
-- [Ask VINR](/ask): AI-powered conversational assistant for instant documentation answers
+- [Account setup and verification](https://docs.vinr.com/docs/get-started/account): How you get a live VINR account — the online application, what is collected, who approves, how long it takes, and which businesses cannot be accepted. (confirmed)
+- [For business owners](https://docs.vinr.com/docs/get-started/business): The non-technical track through the VINR documentation — getting a live account, how your money moves, the Dashboard, reports, refunds and disputes, terminals, compliance and support — each page linked to its technical counterpart.
+- [Integration checklist: in-person payments](https://docs.vinr.com/docs/get-started/checklist-in-person): Every step from your first terminal to your first live sale, in order.
+- [Integration checklist: online payments](https://docs.vinr.com/docs/get-started/checklist-online): Every step from your first API key to your first live online payment, in order.
+- [Choose your integration](https://docs.vinr.com/docs/get-started/choose-integration): Compare hosted checkout, Elements and the Payments API, and pick the one that fits your checkout.
+- [Glossary](https://docs.vinr.com/docs/get-started/glossary): The terms used across the VINR documentation, from acquirer to transactionRef, with the exact meaning each has on the VINR platform.
+- [Go-live checklist](https://docs.vinr.com/docs/get-started/go-live/checklist): What to check before you move from sandbox to live.
+- [Go live](https://docs.vinr.com/docs/get-started/go-live): What to check before you switch from testing to your live key, how to keep your API key and your customers' card data safe, and what to expect in the first days of live traffic.
+- [How acquiring works](https://docs.vinr.com/docs/get-started/how-acquiring-works): Who does what when VINR processes a card payment — the partner bank as acquirer, Brik Payment Services EOOD as processor, and VINR as the platform you integrate with.
+- [How VINR payments work](https://docs.vinr.com/docs/get-started/how-payments-work): The three parties, the two server APIs, the two client pieces, and how a payment moves end to end.
+- [Get started](https://docs.vinr.com/docs/get-started): Create an account, learn how VINR works, pick an integration and take your first payment.
+- [Global availability](https://docs.vinr.com/docs/get-started/markets): Where VINR onboards merchants today — Bulgaria, Romania and Greece — per channel and payment method, the currencies, and which cards from elsewhere are accepted.
+- [Use VINR without code](https://docs.vinr.com/docs/get-started/no-code): Three ways to take payments with VINR without writing an integration.
+- [Quickstart: Checkout](https://docs.vinr.com/docs/get-started/quickstarts/checkout): Take a first payment on a VINR-hosted page: create a session, redirect the customer, verify the result.
+- [Quickstart: Cloud POS](https://docs.vinr.com/docs/get-started/quickstarts/cloud-pos): Run a sale on a VINR terminal from your point-of-sale system with one API call.
+- [Quickstart: Payments API](https://docs.vinr.com/docs/get-started/quickstarts/direct-api): Authorize a card with one server-to-server call and read the result.
+- [Quickstart: Elements](https://docs.vinr.com/docs/get-started/quickstarts/elements): Take a first payment with VINR card fields in your own page: create an intent, mount the fields, process the encrypted card.
+- [Quickstarts](https://docs.vinr.com/docs/get-started/quickstarts): Four short guides, each ending in a working payment.
 
-## Personas
+## Payments
 
-- [Developer](/personas/developer): API references, SDKs, integration guides
-- [Finance Manager](/personas/finance-manager): Settlement, reconciliation, fees
-- [Operations](/personas/operations): Dashboard, monitoring, alerts
-- [Compliance Officer](/personas/compliance-officer): KYC/AML, PCI, GDPR
-- [Business Owner](/personas/business-owner): Overview, pricing, strategy
-- [Partner](/personas/partner): Bank partner integration guides
+- [SCA exemptions](https://docs.vinr.com/docs/payments/3d-secure/exemptions): What each SCA exemption means, when VINR claims it for you, and when you have to claim it yourself.
+- [Handle a challenge](https://docs.vinr.com/docs/payments/3d-secure/handle-a-challenge): Show the issuer's challenge when a payment returns code 6000, then resume the payment.
+- [How 3DS works](https://docs.vinr.com/docs/payments/3d-secure): When a payment is authenticated with 3-D Secure, and how frictionless and challenge flows differ.
+- [Use your own 3DS provider](https://docs.vinr.com/docs/payments/3d-secure/own-3ds): Pass through a 3DS or network-token authentication result you obtained outside VINR.
+- [PSD2 and SCA](https://docs.vinr.com/docs/payments/3d-secure/sca): When strong customer authentication applies to your payments on VINR, which transactions are out of scope, how exemptions and 3-D Secure fit together, and how to test it. (confirmed)
+- [Customize hosted checkout](https://docs.vinr.com/docs/payments/checkout/customize): Adjust what the hosted payment page shows and where it sends the customer afterwards.
+- [Hosted checkout quickstart](https://docs.vinr.com/docs/payments/checkout): Create a checkout session on your server and send the customer to the VINR-hosted payment page.
+- [Customers](https://docs.vinr.com/docs/payments/customers): How a customer is represented on VINR today — your own customer id carried on sessions, intents and authorizations, and the saved-card token linked to it.
+- [Send card and order data](https://docs.vinr.com/docs/payments/direct-api/card-and-order-data): Cardholder identity, addresses, purchase details and the merchant category code override on a Payments API authorization.
+- [Direct API quickstart](https://docs.vinr.com/docs/payments/direct-api): Send card, token or network-token data from your server straight to the Payments API and get an authorization result back.
+- [Network and wallet tokens](https://docs.vinr.com/docs/payments/direct-api/network-tokens): Submit a network token you already hold, via method.remote.
+- [Phone and mail orders](https://docs.vinr.com/docs/payments/direct-api/phone-and-mail-orders): Tell VINR how a transaction was initiated — MOTO, card-on-file and the scheme's other interaction types.
+- [Read the response](https://docs.vinr.com/docs/payments/direct-api/response): Every field on an AuthorizationResponse, what AVS/CVV and fraud score results mean, and how to handle a partial approval.
+- [Appearance](https://docs.vinr.com/docs/payments/elements/appearance): Style Elements to match your page.
+- [Drop-in vs individual fields](https://docs.vinr.com/docs/payments/elements/drop-in-vs-fields): Choose between one drop-in card form and separately placed card fields.
+- [Elements quickstart](https://docs.vinr.com/docs/payments/elements): Embed VINR card fields in your own page; card data is encrypted inside the Elements iframe.
+- [React](https://docs.vinr.com/docs/payments/elements/react): Use Elements from a React application.
+- [Choose your in-person integration](https://docs.vinr.com/docs/payments/in-person/choose-integration): Compare the Cloud POS API and the local (LAN) integration and pick one.
+- [Verify callbacks](https://docs.vinr.com/docs/payments/in-person/cloud-pos/callbacks): Check that a callback about a POS transaction came from VINR.
+- [EV charging sessions](https://docs.vinr.com/docs/payments/in-person/cloud-pos/ev-charging): Take payments for EV charging sessions.
+- [Idempotency and retries](https://docs.vinr.com/docs/payments/in-person/cloud-pos/idempotency): Retry a POS transaction request safely without charging twice.
+- [Take a payment from your POS](https://docs.vinr.com/docs/payments/in-person/cloud-pos): Send a payment request from your POS to a terminal through the Cloud POS API.
+- [Pre-authorize and capture](https://docs.vinr.com/docs/payments/in-person/cloud-pos/preauth): Pre-authorize an amount at the terminal and capture it later.
+- [Refunds and reversals](https://docs.vinr.com/docs/payments/in-person/cloud-pos/refunds): Refund or reverse an in-person payment from your POS.
+- [Get the result](https://docs.vinr.com/docs/payments/in-person/cloud-pos/results): Wait for the outcome of a POS transaction or look it up afterwards.
+- [Statuses and refusals](https://docs.vinr.com/docs/payments/in-person/cloud-pos/statuses): The statuses a POS transaction moves through and the refusals you can receive.
+- [Tips](https://docs.vinr.com/docs/payments/in-person/cloud-pos/tips): Add a tip to an in-person payment.
+- [Coming from Viva](https://docs.vinr.com/docs/payments/in-person/cloud-pos/viva): Move an existing Viva integration to VINR.
+- [How in-person payments work](https://docs.vinr.com/docs/payments/in-person): How your POS, your terminals and VINR work together to take card-present payments.
+- [Local (LAN) integration](https://docs.vinr.com/docs/payments/in-person/local): Connect your POS to a terminal directly over your local network.
+- [Network and connectivity](https://docs.vinr.com/docs/payments/in-person/network): How a VINR terminal connects, what your firewall must allow, failover between Wi-Fi and mobile data, what happens offline, and how to troubleshoot a terminal that shows offline. (confirmed)
+- [Online and in-store together](https://docs.vinr.com/docs/payments/in-person/online-and-in-store): What one VINR account gives you across channels today — online and in-store sales in one Dashboard and one set of reports, and payment links used in store. (confirmed)
+- [Activate a terminal](https://docs.vinr.com/docs/payments/in-person/setup/activate): Pair a terminal with your account so it can take payments.
+- [Set up terminals](https://docs.vinr.com/docs/payments/in-person/setup): The setup every in-person integration needs before a terminal takes a payment — locations, terminal records, activation, settings composed from account to location to device, and terminal users.
+- [Locations](https://docs.vinr.com/docs/payments/in-person/setup/locations): Create the locations your terminals belong to, in the VINR Dashboard or with the API.
+- [Terminal settings](https://docs.vinr.com/docs/payments/in-person/setup/settings): Configure how your terminals behave at the location and account level.
+- [Terminal users](https://docs.vinr.com/docs/payments/in-person/setup/terminal-users): Manage the users of your terminals.
+- [Add and manage terminals](https://docs.vinr.com/docs/payments/in-person/setup/terminals): Add terminals to a location and manage them, in the VINR Dashboard or with the API.
+- [Terminal software and updates](https://docs.vinr.com/docs/payments/in-person/terminal-software): The VINR payment application that runs on every terminal, how updates reach devices, unattended mode for self-service estates, and the rules for third-party apps on the device. (confirmed)
+- [Supported terminals](https://docs.vinr.com/docs/payments/in-person/terminals): The terminal models you can use with VINR.
+- [Payments](https://docs.vinr.com/docs/payments): Accept card and wallet payments online and in person with VINR.
+- [Payments in mobile apps](https://docs.vinr.com/docs/payments/mobile-apps): Take a payment from an iOS or Android app by opening hosted checkout in an in-app browser, returning to the app with a deep link, and verifying the result on your server.
+- [Online payments](https://docs.vinr.com/docs/payments/online): Accept cards, Google Pay, Apple Pay and Click to Pay on the web with one of three integrations — hosted checkout, Elements or the Payments API — plus 3-D Secure, payment methods, express checkout and mobile apps.
+- [Cancel and reverse](https://docs.vinr.com/docs/payments/operations/cancel-and-reverse): Release an authorization you no longer intend to capture.
+- [Declines and retries](https://docs.vinr.com/docs/payments/operations/declines): Tell soft declines from hard declines and decide when to retry.
+- [Disputes](https://docs.vinr.com/docs/payments/operations/disputes): Where disputes and chargebacks are documented, and what to do first when one arrives. (confirmed)
+- [Find a payment](https://docs.vinr.com/docs/payments/operations/find-a-payment): Search for a payment and see its details.
+- [After the payment](https://docs.vinr.com/docs/payments/operations): Everything you do with a payment once it has been taken — find it, release an authorization you no longer need, refund captured funds — and which API or Dashboard screen does each.
+- [Receipts](https://docs.vinr.com/docs/payments/operations/receipts): What receipt a customer receives today — the terminal's printed receipt for in-person payments and your own order confirmation online — and the difference between a payment receipt and a fiscal receipt.
+- [Refunds](https://docs.vinr.com/docs/payments/operations/refunds): Return money to the customer after a payment has been captured. (confirmed)
+- [Pay by link in store](https://docs.vinr.com/docs/payments/payment-links/in-store): Show a payment link as a QR code at the counter so a customer pays on their own phone, or send it for a phone order — what works today and how to confirm the payment. (confirmed)
+- [Payment links](https://docs.vinr.com/docs/payments/payment-links): Send customers a link that opens a hosted checkout page.
+- [Apple Pay](https://docs.vinr.com/docs/payments/payment-methods/apple-pay): Accept Apple Pay payments, including merchant validation.
+- [Cards](https://docs.vinr.com/docs/payments/payment-methods/cards): Accept card payments.
+- [Supported card brands](https://docs.vinr.com/docs/payments/payment-methods/cards/supported-brands): The card schemes VINR accepts, which of them need enablement on your account, and where each scheme shows up in the APIs and the Dashboard. (confirmed)
+- [Click to Pay](https://docs.vinr.com/docs/payments/payment-methods/click-to-pay): Accept Click to Pay payments.
+- [Google Pay™](https://docs.vinr.com/docs/payments/payment-methods/google-pay): Accept Google Pay payments.
+- [Payment methods](https://docs.vinr.com/docs/payments/payment-methods): The payment methods VINR accepts online — cards, Google Pay, Apple Pay and Click to Pay — which integration offers each, and how to enable them.
+- [Adjust an authorization](https://docs.vinr.com/docs/payments/scenarios/adjust-authorization): Change the amount of an authorization before you capture it.
+- [Authorize now, capture later](https://docs.vinr.com/docs/payments/scenarios/capture): Authorize a payment first and capture all or part of it when you fulfil the order.
+- [Payment scenarios](https://docs.vinr.com/docs/payments/scenarios): The payment patterns beyond a simple sale — authorize now and capture later, adjust a hold, save a card, charge on a schedule or when the customer is absent, verify a card — and which integration each needs.
+- [Merchant-initiated charges](https://docs.vinr.com/docs/payments/scenarios/merchant-initiated): Charge a saved card when the customer is not present.
+- [Recurring payments](https://docs.vinr.com/docs/payments/scenarios/recurring): Charge a saved card on a schedule you run.
+- [Save a card](https://docs.vinr.com/docs/payments/scenarios/save-a-card): Keep a customer's card as a token for later payments.
+- [Verify a card with Elements](https://docs.vinr.com/docs/payments/scenarios/verify-a-card-with-elements): Check a card and the name on it without charging it, with a zero-amount Elements intent.
+- [Verify a card](https://docs.vinr.com/docs/payments/scenarios/verify-a-card): Check that a card is valid without charging it.
+
+## Operations
+
+- [Settlement and payouts](https://docs.vinr.com/docs/operations/balances): Where your money is between a payment and your bank account — the Balances screen, how a payout is calculated, and when it arrives. (confirmed)
+- [Accessibility](https://docs.vinr.com/docs/operations/compliance/accessibility): What the European Accessibility Act requires of e-commerce checkout since June 2025, the conformance VINR designs for in hosted checkout, payment links and Elements, and what your own page must do. (confirmed)
+- [AML and sanctions — what to expect](https://docs.vinr.com/docs/operations/compliance/aml): VINR and your partner bank monitor transactions on an ongoing basis. What you may be asked for, how quickly to respond, what happens to payouts during a review, and which payments are not accepted. (confirmed)
+- [Fiscal compliance](https://docs.vinr.com/docs/operations/compliance/fiscal): Fiscal receipts in Bulgaria (Н-18), Greece (myDATA / ΦΗΜ) and Romania — what the law requires at the point of sale, what VINR's fiscal module covers, and what remains your responsibility. (confirmed)
+- [Privacy and data](https://docs.vinr.com/docs/operations/compliance/gdpr): How VINR handles personal and payment data — the data processing agreement, sub-processors, where data is stored, retention by data type, and how to handle your customers' access and erasure requests. (confirmed)
+- [Compliance](https://docs.vinr.com/docs/operations/compliance): What card acquiring asks of you and of VINR: PCI DSS, strong customer authentication, fiscal receipts, privacy, AML and the legal documents. (confirmed)
+- [Legal and compliance documents](https://docs.vinr.com/docs/operations/compliance/legal): The agreements and policies that govern your use of VINR — terms of service, privacy policy, acceptable use, wallet terms, PCI attestation — and who the contracting parties are. (confirmed)
+- [PCI DSS](https://docs.vinr.com/docs/operations/compliance/pci-dss): What PCI DSS asks of you with each VINR integration, which self-assessment questionnaire applies, the processor's own compliance status, and how to keep card data off your systems. (confirmed)
+- [Currencies](https://docs.vinr.com/docs/operations/currencies): The currencies you can settle in, the defaults per country, how presentment and settlement currencies relate, and minor units. (confirmed)
+- [The VINR Dashboard](https://docs.vinr.com/docs/operations/dashboard): A tour of the VINR Dashboard — how to sign in, what each section of the menu is for, the Create menu, Settings and the switch to the sandbox. (confirmed)
+- [Disputes and chargebacks](https://docs.vinr.com/docs/operations/disputes): What happens when a cardholder disputes a payment — the states a transaction moves through, how you are told, what to send, deadlines by scheme, and how to prevent disputes. (confirmed)
+- [Operations](https://docs.vinr.com/docs/operations): Running your account day to day — settlement and payouts, reserves, reports, reconciliation, disputes and the Dashboard — and who settles what.
+- [Payouts](https://docs.vinr.com/docs/operations/payouts): How and when your partner bank pays out your settled funds — schedule, cut-offs, bank accounts per currency, what each payout contains, and what can delay one. (confirmed)
+- [Reports](https://docs.vinr.com/docs/operations/reports): The three reports in the VINR Dashboard — Balance report, Fees report and Payment accounting — how to download them, and the same data over the Transactions API. (confirmed)
+- [Reserves and holds](https://docs.vinr.com/docs/operations/reserves-and-holds): Why the partner bank or VINR risk may hold part of your funds, the types of reserve, how you see your own reserve in the Dashboard, and how funds are released.
+- [Fraud and risk](https://docs.vinr.com/docs/operations/risk/fraud): How VINR screens every payment — the risk engine, risk declines, fraud scores, holds and the review queue — and what you can do on your side today.
+- [Risk and disputes](https://docs.vinr.com/docs/operations/risk): How VINR screens payments, what a held payment means, and what happens when a cardholder disputes a charge.
+- [Settlement](https://docs.vinr.com/docs/operations/settlement): How and when VINR settles funds to your account. (confirmed)
+
+## Developer resources
+
+- [API keys and environments](https://docs.vinr.com/docs/developers/api-keys): Authenticate server calls with your API key, and keep sandbox and live apart.
+- [Callbacks and events](https://docs.vinr.com/docs/developers/callbacks): What VINR sends to your server on its own, and what your server reads: POS callbacks for terminals, and result calls for online payments.
+- [Changelog](https://docs.vinr.com/docs/developers/changelog): Changes to the VINR documentation and APIs.
+- [Build with AI tools](https://docs.vinr.com/docs/developers/documentation-tools): Connect your AI coding assistant to the VINR docs: the MCP server, llms.txt and llms-full.txt, a Markdown copy of every page, the OpenAPI documents and the Postman collection.
+- [Environments](https://docs.vinr.com/docs/developers/environments): Live and sandbox hosts for every VINR API and client surface, the state of the sandbox, and the test cards that drive each scenario.
+- [Errors](https://docs.vinr.com/docs/developers/errors): Validation failures and error responses from the Payments and Checkout APIs.
+- [Idempotency](https://docs.vinr.com/docs/developers/idempotency): Which requests can be retried safely, and how.
+- [Developer resources](https://docs.vinr.com/docs/developers): Everything about building on VINR that is not specific to one product: keys, testing, errors, versioning and tools.
+- [Pagination](https://docs.vinr.com/docs/developers/pagination): How list endpoints on the Transactions and In-person APIs page, sort and filter their results.
+- [Rate limits](https://docs.vinr.com/docs/developers/rate-limits): How VINR limits request rates per account, what a throttled response looks like, how to back off, and how to raise limits for a peak event. (confirmed)
+- [Request IDs](https://docs.vinr.com/docs/developers/request-ids): Every VINR response carries a Brik-Trace-Id header. Log it, and quote it when you contact support about a specific request.
+- [Response codes](https://docs.vinr.com/docs/developers/response-codes): What each numeric result code means, range by range, and what to do about it.
+- [Visa and Mastercard codes](https://docs.vinr.com/docs/developers/response-codes/scheme-codes): Which Visa and Mastercard response codes produce which VINR code, and the advice codes that change the answer.
+- [Verification results](https://docs.vinr.com/docs/developers/response-codes/verification-results): The values of avsResultCode, cvv2ResultCode and aniResultCode: address, security code and account name checks.
+- [Elements JS SDK](https://docs.vinr.com/docs/developers/sdks/elements): The browser package that mounts VINR Elements — the VinrSDK constructor, its options, the elements it creates, their methods, events and React bindings.
+- [SDKs and libraries](https://docs.vinr.com/docs/developers/sdks): What VINR publishes for developers: the Elements package for the browser, and plain-HTTP samples for servers in six languages.
+- [Security](https://docs.vinr.com/docs/developers/security): Keep your API key on your server and card data out of your systems.
+- [Testing](https://docs.vinr.com/docs/developers/testing): Test cards and scenarios for approvals, declines and 3DS challenges.
+- [Developer tools](https://docs.vinr.com/docs/developers/tools): The OpenAPI documents, the Postman and Bruno collection, and the machine-readable documentation index that let you explore and automate the VINR APIs. (confirmed)
+- [Troubleshooting](https://docs.vinr.com/docs/developers/troubleshooting): The ten problems integrators hit most often with VINR, each with its symptom, cause, fix, and what to send support if it persists.
+- [Versioning](https://docs.vinr.com/docs/developers/versioning): How the VINR APIs evolve — what changes without notice, what counts as breaking, and the compatibility commitment VINR makes to integrations. (confirmed)
+
+## API reference
+
+- [3-D Secure](https://docs.vinr.com/api-reference/3d-secure): The challenge response an authorization can return, the authentication objects you send back, and the call that resumes the payment.
+- [Additional charges](https://docs.vinr.com/api-reference/additional-charges): Charge a no-show penalty or a delayed charge against a card used in a past transaction, by reference only.
+- [Apple Pay merchant validation](https://docs.vinr.com/api-reference/apple-pay): Obtain the Apple Pay merchant session your own Apple Pay button needs, using VINR's merchant identity.
+- [Authentication](https://docs.vinr.com/api-reference/authentication): Authenticate every server call with your API key, and understand roles, surfaces and which calls take no key at all.
+- [Authorizations](https://docs.vinr.com/api-reference/authorizations): Reserve funds on a card from your server, then capture, resize, extend, reverse or cancel the authorization.
+- [Environments](https://docs.vinr.com/api-reference/environments): Live and sandbox hosts for every VINR API and client surface, the state of the sandbox, and the test cards that drive each scenario.
+- [Errors](https://docs.vinr.com/api-reference/errors): How each VINR API reports an error — the Payments API's 200-with-a-code model, and the HTTP-status envelopes of the Checkout, Transactions and In-person APIs.
+- [Idempotency](https://docs.vinr.com/api-reference/idempotency): Which VINR calls are safe to retry after a timeout, which are not, and how to recover when you can't tell whether a request went through.
+- [API reference](https://docs.vinr.com/api-reference): The VINR REST APIs — base URLs, authentication, conventions, and every endpoint with request and response samples.
+- [Locations](https://docs.vinr.com/api-reference/locations): The shops or sites under an account — where terminals stand.
+- [Pagination](https://docs.vinr.com/api-reference/pagination): How list endpoints on the Transactions and In-person APIs page, sort and filter their results.
+- [Payment intents](https://docs.vinr.com/api-reference/payment-intents): The server-created intent an Elements form processes and confirms directly from the browser.
+- [Payment methods](https://docs.vinr.com/api-reference/payment-methods): The `method` object every Payments API request carries: a raw card, a stored token, or a network token from a wallet.
+- [POS callbacks](https://docs.vinr.com/api-reference/pos-callbacks): The signed POST VINR sends to your URL when a POS transaction reaches a final state.
+- [POS transactions](https://docs.vinr.com/api-reference/pos-transactions): Run a sale, pre-authorization, capture, refund or reversal on a terminal from your point-of-sale system.
+- [Rate limits](https://docs.vinr.com/api-reference/rate-limits): How VINR limits request rates per account, what a throttled response looks like, how to back off, and how to raise limits for a peak event. (confirmed)
+- [Refunds](https://docs.vinr.com/api-reference/refunds): Return captured funds to the cardholder, partially or in full.
+- [Request IDs](https://docs.vinr.com/api-reference/request-ids): Every VINR response carries a Brik-Trace-Id header. Log it, and quote it when you contact support about a specific request.
+- [Response codes](https://docs.vinr.com/api-reference/response-codes): The numeric result code every processed Payments API transaction returns — what each range and each code means.
+- [Checkout sessions](https://docs.vinr.com/api-reference/sessions): Create a hosted checkout session from your server, send the customer to the VINR-hosted page, and read the result.
+- [Subscriptions](https://docs.vinr.com/api-reference/subscriptions): Take the first payment of a recurring contract, charge later instalments on your own schedule, and cancel.
+- [Terminal settings](https://docs.vinr.com/api-reference/terminal-settings): Payment settings composed onto a terminal at account level and narrowed per location.
+- [Terminal users](https://docs.vinr.com/api-reference/terminal-users): The supervisors and cashiers who sign in on a location's terminals.
+- [Terminals](https://docs.vinr.com/api-reference/terminals): The physical payment terminals at a location, how a new one is put into service, and its per-device settings.
+- [Tokens](https://docs.vinr.com/api-reference/tokens): Stored-card tokens VINR issues when a cardholder asks to save their card, and how to remove one.
+- [Developer tools](https://docs.vinr.com/api-reference/tools): The OpenAPI documents, the Postman and Bruno collection, and the machine-readable documentation index that let you explore and automate the VINR APIs.
+- [Capture, refund, reverse and review](https://docs.vinr.com/api-reference/transaction-operations): Act on a transaction you found: capture a hold taken at checkout, refund it after capture, reverse it before clearing, or decide a risk hold.
+- [Transactions](https://docs.vinr.com/api-reference/transactions): Find any payment VINR has processed — online or in person — and read its full record.
+- [Card verification](https://docs.vinr.com/api-reference/verification): Check that a card, address or security code is valid without reserving any funds.
+- [Versioning](https://docs.vinr.com/api-reference/versioning): How the VINR APIs evolve — what changes without notice, what counts as breaking, and the compatibility commitment VINR makes to integrations.
+
+## Support
+
+- [Support](https://docs.vinr.com/docs/support): How to reach VINR support and what to include.

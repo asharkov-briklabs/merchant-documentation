@@ -1,316 +1,396 @@
 ---
-title: Payment methods
-description: Save, retrieve, and detach reusable payment methods.
-priority: "P1"
-lastUpdated: "2026-05-31"
+title: "Payment methods"
+description: "The `method` object every Payments API request carries: a raw card, a stored token, or a network token from a wallet."
+api: "Payments API"
+generated: true
+priority: "P0"
 ---
 
-A payment method stores reusable card or bank details attached to a customer. Save a payment method
-once and reference its `pm_` ID on any future payment or subscription — no need to re-collect card
-details.
+Every Payments API request that moves money names its payment method in a `method` object. Exactly one of
+`card`, `token` or `remote` must be present — there is no `type` discriminator; VINR identifies the method
+by which object you send.
 
-<Callout type="info">
-**Illustrative content.** Hand-authored to demonstrate the Standard/Advanced pattern; the production
-page will be generated from the VINR OpenAPI spec (roadmap item #1). Field names are representative.
-</Callout>
+- **`card`** — raw card data. Only from a PCI-scoped server; most integrations should let
+  [Elements](/docs/payments/elements) collect the card instead.
+- **`token`** — a stored card token VINR issued on an earlier call with `processing.saveCard: true`.
+  See [Tokens](/api-reference/tokens) and [Save a card](/docs/payments/scenarios/save-a-card).
+- **`remote`** — a network token (DPAN) from a wallet or remote-commerce program such as Click to Pay.
+  See [Network and wallet tokens](/docs/payments/direct-api/network-tokens).
+
+These objects are request-only; they never appear in a response.
 
 ## The payment method object
 
+Exactly one of `card`, `token` or `remote` must be set — there is no `type`
+discriminator field. VINR identifies the payment method by which of these three objects
+is present.
+
 <Attributes>
-  <Attribute name="id" type="string">
-    Unique identifier for the payment method, e.g. `pm_9bR3`.
-  </Attribute>
-  <Attribute name="type" type="string">
-    The instrument type. Currently `card`; additional types (e.g. `sepa_debit`) are roadmap items.
-  </Attribute>
-  <Attribute name="card" type="object">
-    Present when `type` is `card`.
-    <Attributes>
-      <Attribute name="brand" type="string">Card network, e.g. `visa`, `mastercard`.</Attribute>
-      <Attribute name="last4" type="string">Last four digits of the card number.</Attribute>
-      <Attribute name="exp_month" type="integer">Two-digit expiry month.</Attribute>
-      <Attribute name="exp_year" type="integer">Four-digit expiry year.</Attribute>
-    </Attributes>
-  </Attribute>
-  <Attribute name="billing_details" type="object">
-    Billing contact associated with this payment method.
-    <Attributes>
-      <Attribute name="email" type="string">Billing email address.</Attribute>
-      <Attribute name="name" type="string">Cardholder name as it appears on the card.</Attribute>
-    </Attributes>
-  </Attribute>
-  <Attribute name="customer" type="object" expandable>
-    The customer this payment method is attached to, if any. Expand to retrieve the full object.
-    <Attributes>
-      <Attribute name="id" type="string">Customer identifier, e.g. `cust_8aZ2`.</Attribute>
-      <Attribute name="email" type="string">Email address on the customer record.</Attribute>
-    </Attributes>
-  </Attribute>
-  <Attribute name="created" type="integer">
-    Unix timestamp when the payment method was created.
-  </Attribute>
+<Attribute name="card" type="object" expandable>
+
+Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code. Omit only when you already verified it out of band.
+
+</Attribute>
 </Attributes>
 
-## Create a payment method
+</Attribute>
+<Attribute name="token" type="object" expandable>
 
-Pass `type` and the card credentials. After creating, attach the method to a customer by updating
-the customer's `default_payment_method` or referencing the `pm_` ID directly on a payment.
+A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
 
-<ApiExample
-  id="create-payment-method"
-  title="Create a payment method"
-  method="POST"
-  path="/v1/payment-methods"
-  request={{
-    curl: `curl -X POST https://api.vinr.com/v1/payment-methods \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d type=card \\
-  -d "card[number]=4242424242424242" \\
-  -d "card[exp_month]=12" \\
-  -d "card[exp_year]=2027" \\
-  -d "card[cvc]=314"`,
-    node: `import { Vinr } from '@vinr/sdk';
+<Attributes>
+<Attribute name="value" type="string">
 
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
+The token value to charge.
 
-const paymentMethod = await vinr.paymentMethods.create({
-  type: 'card',
-  card: {
-    number: '4242424242424242',
-    exp_month: 12,
-    exp_year: 2027,
-    cvc: '314',
-  },
-});`,
-    python: `import vinr
+</Attribute>
+<Attribute name="cvv2" type="string">
 
-payment_method = vinr.PaymentMethod.create(
-    type="card",
-    card={
-        "number": "4242424242424242",
-        "exp_month": 12,
-        "exp_year": 2027,
-        "cvc": "314",
-    },
-)`,
-    ruby: `payment_method = Vinr::PaymentMethod.create(
-  type: 'card',
-  card: {
-    number: '4242424242424242',
-    exp_month: 12,
-    exp_year: 2027,
-    cvc: '314',
-  },
-)`,
-  }}
-  response={`{
-  "id": "pm_9bR3",
-  "type": "card",
-  "card": {
-    "brand": "visa",
-    "last4": "4242",
-    "exp_month": 12,
-    "exp_year": 2027
-  },
-  "billing_details": {
-    "email": null,
-    "name": null
-  },
-  "customer": null,
-  "created": 1716300000
-}`}
-/>
+Card security code for this charge, if the cardholder is present and re-entering it.
+Sending it without `value` is rejected.
 
-<Accordions>
-<Accordion title="Advanced (Enterprise) — tokenization and PCI scope reduction">
+</Attribute>
+</Attributes>
 
-In production, card numbers should never pass through your server. Use the VINR.js client-side
-library to tokenize the card in the browser and receive a single-use `pm_token_*` reference.
-Exchange it for a reusable `pm_` on your server with a single API call — your server never sees
-raw card data.
+</Attribute>
+<Attribute name="remote" type="object" expandable>
 
-```ts
-// Client (browser) — VINR.js
-const { token } = await vinr.createToken({
-  type: 'card',
-  card: cardElement,          // VINR.js UI component
-});
+A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+the raw PAN. `token` and `expiry` are both required together when this method initiates a
+new transaction; they can be omitted only on a subsequent transaction that references a
+prior one by `transactionRef`.
 
-// Server — exchange token for reusable payment method
-const paymentMethod = await vinr.paymentMethods.createFromToken({
-  token: token.id,
-  customer: 'cust_8aZ2',
-});
-```
+<Attributes>
+<Attribute name="token" type="string">
 
-This keeps your integration out of PCI DSS scope (SAQ A rather than SAQ D).
+The network token (DPAN), in place of a PAN.
 
-</Accordion>
-</Accordions>
+</Attribute>
+<Attribute name="expiry" type="string">
 
-## Retrieve a payment method
+Token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+
+</Attribute>
+<Attribute name="walletId" type="string">
+
+Identifier for the wallet or token requestor program.
+
+</Attribute>
+<Attribute name="requestorId" type="string">
+
+Token requestor ID assigned by the network.
+
+</Attribute>
+<Attribute name="acceptorIdentifier" type="string">
+
+Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+
+</Attribute>
+<Attribute name="assuranceMethod" type="string">
+
+The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+
+</Attribute>
+<Attribute name="deviceType" type="string">
+
+The type of device the token is provisioned to.
+
+</Attribute>
+<Attribute name="storageTechnology" type="string">
+
+How the token is stored on the consumer's device.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="retrieve-payment-method"
-  title="Retrieve a payment method"
-  method="GET"
-  path="/v1/payment-methods/{id}"
-  request={{
-    curl: `curl https://api.vinr.com/v1/payment-methods/pm_9bR3 \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `const paymentMethod = await vinr.paymentMethods.retrieve('pm_9bR3');`,
-    python: `payment_method = vinr.PaymentMethod.retrieve("pm_9bR3")`,
-    ruby: `payment_method = Vinr::PaymentMethod.retrieve("pm_9bR3")`,
-  }}
-  response={`{
-  "id": "pm_9bR3",
-  "type": "card",
-  "card": {
-    "brand": "visa",
-    "last4": "4242",
-    "exp_month": 12,
-    "exp_year": 2027
-  },
-  "billing_details": {
-    "email": "jenny@example.com",
-    "name": "Jenny Rosen"
-  },
-  "customer": "cust_8aZ2",
-  "created": 1716300000
-}`}
+  id="payments-payment-methods-paymentmethod"
+  title="The payment method object"
+  request={{}}
+  response={`{}`}
 />
 
-## Update a payment method
+## The card object
 
-Only `billing_details` fields can be updated on an existing payment method. Card credentials are
-immutable — create a new payment method to change the card.
+Raw card data.
+
+Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+
+<Attributes>
+<Attribute name="pan" type="string" required>
+
+The card number (PAN), digits only.
+
+</Attribute>
+<Attribute name="expiry" type="string" required>
+
+Card expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code. Omit only when you already verified it out of band.
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="update-payment-method"
-  title="Update a payment method"
-  method="POST"
-  path="/v1/payment-methods/{id}"
-  request={{
-    curl: `curl -X POST https://api.vinr.com/v1/payment-methods/pm_9bR3 \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d "billing_details[email]=jenny.rosen@example.com"`,
-    node: `const paymentMethod = await vinr.paymentMethods.update('pm_9bR3', {
-  billing_details: { email: 'jenny.rosen@example.com' },
-});`,
-    python: `payment_method = vinr.PaymentMethod.modify(
-    "pm_9bR3",
-    billing_details={"email": "jenny.rosen@example.com"},
-)`,
-    ruby: `payment_method = Vinr::PaymentMethod.update(
-  "pm_9bR3",
-  billing_details: { email: 'jenny.rosen@example.com' },
-)`,
-  }}
-  response={`{
-  "id": "pm_9bR3",
-  "type": "card",
-  "card": {
-    "brand": "visa",
-    "last4": "4242",
-    "exp_month": 12,
-    "exp_year": 2027
-  },
-  "billing_details": {
-    "email": "jenny.rosen@example.com",
-    "name": "Jenny Rosen"
-  },
-  "customer": "cust_8aZ2",
-  "created": 1716300000
-}`}
+  id="payments-payment-methods-cardpaymentmethod"
+  title="The card object"
+  request={{}}
+  response={`{}`}
 />
 
-## Detach a payment method
+## The token object
 
-Removes the payment method from its customer. The object is retained but can no longer be used for
-new charges.
+A previously stored card token.
+
+A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
+
+<Attributes>
+<Attribute name="value" type="string">
+
+The token value to charge.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Card security code for this charge, if the cardholder is present and re-entering it.
+Sending it without `value` is rejected.
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="detach-payment-method"
-  title="Detach a payment method"
-  method="POST"
-  path="/v1/payment-methods/{id}/detach"
-  request={{
-    curl: `curl -X POST https://api.vinr.com/v1/payment-methods/pm_9bR3/detach \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `const paymentMethod = await vinr.paymentMethods.detach('pm_9bR3');`,
-    python: `payment_method = vinr.PaymentMethod.detach("pm_9bR3")`,
-    ruby: `payment_method = Vinr::PaymentMethod.detach("pm_9bR3")`,
-  }}
-  response={`{
-  "id": "pm_9bR3",
-  "type": "card",
-  "card": {
-    "brand": "visa",
-    "last4": "4242",
-    "exp_month": 12,
-    "exp_year": 2027
-  },
-  "billing_details": {
-    "email": "jenny.rosen@example.com",
-    "name": "Jenny Rosen"
-  },
-  "customer": null,
-  "created": 1716300000
-}`}
+  id="payments-payment-methods-tokenpaymentmethod"
+  title="The token object"
+  request={{}}
+  response={`{}`}
 />
 
-## List payment methods
+## The remote (network token) object
 
-Returns all payment methods attached to a customer. Filter by `type` to narrow results.
+A network token from a wallet or remote-commerce program.
+
+A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+the raw PAN. `token` and `expiry` are both required together when this method initiates a
+new transaction; they can be omitted only on a subsequent transaction that references a
+prior one by `transactionRef`.
+
+<Attributes>
+<Attribute name="token" type="string">
+
+The network token (DPAN), in place of a PAN.
+
+</Attribute>
+<Attribute name="expiry" type="string">
+
+Token expiry in `YYMM` format.
+
+</Attribute>
+<Attribute name="cvv2" type="string">
+
+Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+
+</Attribute>
+<Attribute name="walletId" type="string">
+
+Identifier for the wallet or token requestor program.
+
+</Attribute>
+<Attribute name="requestorId" type="string">
+
+Token requestor ID assigned by the network.
+
+</Attribute>
+<Attribute name="acceptorIdentifier" type="string">
+
+Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+
+</Attribute>
+<Attribute name="assuranceMethod" type="string">
+
+The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+
+</Attribute>
+<Attribute name="deviceType" type="string">
+
+The type of device the token is provisioned to.
+
+</Attribute>
+<Attribute name="storageTechnology" type="string">
+
+How the token is stored on the consumer's device.
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="list-payment-methods"
-  title="List payment methods"
-  method="GET"
-  path="/v1/payment-methods"
-  request={{
-    curl: `curl "https://api.vinr.com/v1/payment-methods?customer=cust_8aZ2&type=card&limit=10" \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `const paymentMethods = await vinr.paymentMethods.list({
-  customer: 'cust_8aZ2',
-  type: 'card',
-  limit: 10,
-});`,
-    python: `payment_methods = vinr.PaymentMethod.list(
-    customer="cust_8aZ2",
-    type="card",
-    limit=10,
-)`,
-    ruby: `payment_methods = Vinr::PaymentMethod.list(
-  customer: 'cust_8aZ2',
-  type: 'card',
-  limit: 10,
-)`,
-  }}
-  response={`{
-  "object": "list",
-  "data": [
-    {
-      "id": "pm_9bR3",
-      "type": "card",
-      "card": {
-        "brand": "visa",
-        "last4": "4242",
-        "exp_month": 12,
-        "exp_year": 2027
-      },
-      "billing_details": {
-        "email": "jenny.rosen@example.com",
-        "name": "Jenny Rosen"
-      },
-      "customer": "cust_8aZ2",
-      "created": 1716300000
-    }
-  ],
-  "has_more": false
-}`}
+  id="payments-payment-methods-remotepaymentmethod"
+  title="The remote (network token) object"
+  request={{}}
+  response={`{}`}
 />
 
-## Related events
+## The cardholder object
 
-`payment_method.created`, `payment_method.updated`, `payment_method.detached`. See [Events](/docs/api-reference/events).
+Optional cardholder identity fields. When `cardholderName` is present VINR runs the scheme's account-name verification.
+
+Optional cardholder identity fields. On a verification, `firstName` and `lastName`, or
+else `cardholderName`, are the name the issuer's name check compares. On an
+authorization the name only goes into the 3-D Secure request.
+
+<Attributes>
+<Attribute name="cardholderName" type="string">
+
+Name on the card. On a verification and without `lastName`, it is split on spaces and
+the parts are checked against the issuer's account-name verification. Given
+`lastName`, it is not split.
+
+</Attribute>
+<Attribute name="firstName" type="string">
+
+First name for the issuer's name check, at most 35 characters and not blank. Needs
+`lastName`.
+
+</Attribute>
+<Attribute name="lastName" type="string">
+
+Last name for the issuer's name check, at most 35 characters and not blank, sent
+whole however many words it has. With `lastName`, the name is sent in these parts and
+`cardholderName` is not split; without `firstName`, the name is `lastName` alone. On
+an authorization, `firstName` and `lastName` joined (at most 45 characters) form the
+3-D Secure cardholder name.
+
+</Attribute>
+<Attribute name="email" type="string (email)">
+
+Cardholder email address.
+
+</Attribute>
+<Attribute name="phone" type="string">
+
+Cardholder phone number, in E.164-like free text (not validated server-side today).
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="payments-payment-methods-cardholder"
+  title="The cardholder object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The address object
+
+A postal address, used for address verification (AVS) and for 3DS risk assessment.
+
+A postal address, used for address verification and 3DS.
+
+<Attributes>
+<Attribute name="country" type="string" required>
+
+ISO 3166-1 alpha-2 country code. For `US` and `CA`, `state` must be a valid state/province code for that country.
+
+</Attribute>
+<Attribute name="city" type="string">
+
+City.
+
+</Attribute>
+<Attribute name="state" type="string">
+
+State or province code; required in practice for `US`/`CA` addresses.
+
+</Attribute>
+<Attribute name="postCode" type="string">
+
+Postal or ZIP code.
+
+</Attribute>
+<Attribute name="line1" type="string">
+
+Address line 1.
+
+</Attribute>
+<Attribute name="line2" type="string">
+
+Address line 2.
+
+</Attribute>
+<Attribute name="line3" type="string">
+
+Address line 3.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="payments-payment-methods-inputaddress"
+  title="The address object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The purchase details object
+
+What the cardholder is buying, and the reference they will see at their bank.
+
+<Attributes>
+<Attribute name="identifier" type="string">
+
+Identifier shown to the cardholder at their issuing bank — a recognizable reference to the merchant or the order. Alphanumeric only.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+Free-text order description, visible only in the VINR Dashboard.
+
+</Attribute>
+<Attribute name="goodsType" type="enum">
+
+Whether the goods purchased are digital or physical.
+
+Possible values: `digital`, `physical`.
+
+</Attribute>
+<Attribute name="digitalCurrency" type="enum">
+
+Set only when the purchase itself is of a digital currency asset.
+
+Possible values: `cbdc`, `stablecoin`, `nativeToken`, `cryptocurrency`.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="payments-payment-methods-purchasedetails"
+  title="The purchase details object"
+  request={{}}
+  response={`{}`}
+/>
+

@@ -1,0 +1,84 @@
+---
+title: "Statuses and refusals"
+description: "The statuses a POS transaction moves through and the refusals you can receive."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/statuses"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+`status` on every reply is the **delivery lifecycle**, not the card outcome. An approved and a
+declined card both land in `ANSWERED`. Whether the card was approved is `result.responseCode`.
+
+## Statuses
+
+| Status        | Meaning                                                                                                      | What to do                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `DISPATCHED`  | Committed. No device has claimed it yet.                                                                     | Keep waiting or polling.                                            |
+| `IN_PROGRESS` | A device has claimed it. A card is being presented right now.                                                | Keep waiting. Don't retry.                                          |
+| `ANSWERED`    | The terminal reported an outcome. `result` is populated.                                                     | Read `result.responseCode`.                                         |
+| `EXPIRED`     | Nothing happened to a card — no device ever took the instruction, or a device took it and refused to run it. | Nothing happened. Safe to start a new transaction.                  |
+| `UNKNOWN`     | A device took the instruction and then went silent.                                                          | A card **may** have been charged — see below. Never silently retry. |
+
+`IN_PROGRESS` is derived at read time from whether a device has claimed the request. It's not a
+stored value, and it's not accepted as a `status` filter on `GET /pos-transactions`.
+
+## `EXPIRED` versus `UNKNOWN`
+
+These are not two spellings of "it failed". Collapsing them is the single most damaging mistake an
+integration here can make.
+
+- **`EXPIRED`**: either no device ever claimed the instruction, or a device claimed it and refused
+  to run it. For example, cloud POS is not enabled on that terminal. Either way, no card operation
+  took place, with certainty. Treat it as a clean no-op: tell the cashier to try again.
+- **`UNKNOWN`**: the terminal claimed the instruction and went silent before answering. It may have
+  completed the operation before losing connectivity, and VINR genuinely can't tell. Surface it to
+  the cashier and reconcile against your own records. Don't silently retry it as if it were a
+  failure.
+
+`UNKNOWN` is the one non-final final state. The terminal may eventually report: it reconnects and
+delivers the answer it was holding. If it does, the row moves on to `ANSWERED` with the real
+`result`. In callback mode, you're sent that correction as a second callback for the same
+`requestId`. Re-read a row you were told was `UNKNOWN` before you reconcile it. `EXPIRED` is never
+revisited.
+
+## Refusals
+
+These come back before any card interaction happens. The HTTP body carries nothing other than the
+reason.
+
+| `message`                  | HTTP status | When                                                                                                                                                 |
+| -------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TERMINAL_NOT_FOUND`       | `404`       | Unknown terminal, or one outside your account.                                                                                                       |
+| `TERMINAL_NOT_ACTIVATED`   | `409`       | No active device bound to the terminal.                                                                                                              |
+| `EXTERNAL_POS_DISABLED`    | `409`       | The terminal is activated, but cloud POS hasn't been turned on for it.                                                                               |
+| `TERMINAL_BUSY`            | `409`       | Another request is already open on this terminal — tell the cashier to wait, not to retry.                                                           |
+| `IDEMPOTENCY_MISMATCH`     | `409`       | Your `requestId` was reused with a different payload.                                                                                                |
+| `UNKNOWN_OPERATION`        | `400`       | `operation` isn't one of the recognized values.                                                                                                      |
+| `MALFORMED_REQUEST`        | `400`       | Bad addressing, a missing `requestId`, a missing or negative amount, an unusable currency, a missing `parentOrderCode`, or a rejected `callbackUrl`. |
+| `CALLBACKS_NOT_CONFIGURED` | `503`       | `callbackUrl` was supplied, but this environment has no callback delivery configured.                                                                |
+
+`CALLBACKS_NOT_CONFIGURED` is the one refusal that says nothing about your request being wrong.
+Retrying the identical request against an environment with callbacks enabled would succeed. That's
+why it's a `503` and not a `400`.
+
+`EXTERNAL_POS_DISABLED` and `TERMINAL_NOT_ACTIVATED` are checked in that order. A terminal with no
+active device is refused as not activated regardless of the cloud-POS switch. So seeing
+`EXTERNAL_POS_DISABLED` tells you the terminal is otherwise working. It just hasn't been turned on
+for cloud POS yet. See [Terminal settings](/docs/payments/in-person/setup/settings) to turn it on.
+
+## Next steps
+
+<Cards>
+<Card title="Verify callbacks" href="/docs/payments/in-person/cloud-pos/callbacks">Get pushed a status change instead of polling for one.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Get the result" href="/docs/payments/in-person/cloud-pos/results">The three ways to receive a status change.</Card>
+<Card title="Idempotency and retries" href="/docs/payments/in-person/cloud-pos/idempotency">`IDEMPOTENCY_MISMATCH` in full.</Card>
+</Cards>
+

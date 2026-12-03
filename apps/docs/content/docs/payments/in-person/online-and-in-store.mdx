@@ -1,0 +1,52 @@
+---
+title: Online and in-store together
+description: What one VINR account gives you across channels today — online and in-store sales in one Dashboard and one set of reports, and payment links used in store.
+status: confirmed
+questions: ["Q-POS-22", "Q-ENG-10"]
+lastUpdated: "2026-10-23"
+priority: "P2"
+pageType: guide
+---
+
+One VINR account can take payments online — hosted checkout, Elements, the Payments API — and in
+store on terminals. This page lists what that gives you across channels today, and only that.
+
+## One account, one view
+
+- **All sales in one place.** Online and in-store transactions appear together in the VINR Dashboard
+  and in the [Transactions API](/api-reference/transactions). Filter by `channel` (`rest` for every
+  online surface, `terminal` for in-person) or by `terminal` to separate them.
+- **One set of reports.** The [Transactions, Settlement and Fees reports](/docs/operations/reports)
+  cover both channels, and each payout lists the online and in-store transactions it contains.
+- **One API key and one support contact** for both.
+
+## Payment links in store
+
+A [payment link](/docs/payments/payment-links) is not only for email. The
+VINR Dashboard generates a **QR code** for each link. Download it and show it at the counter or on
+a sign, so the customer can scan it and pay on their own phone. For a phone or remote order, send
+the link's URL yourself by SMS or a messaging app. The payment is a hosted-checkout session like any
+other: verify the result before releasing the goods. See
+[Pay by link in store](/docs/payments/payment-links/in-store).
+
+
+## Not available today
+
+The following are not part of the platform today and are not documented:
+
+- Click-and-collect order flows. Hosted checkout offers no pickup points.
+- Endless-aisle ordering from a terminal.
+- In-store refunds of online orders to the original card.
+- Shopper recognition across channels.
+- A token usable both online and on a terminal.
+
+You can refund any payment, online or in person, from the VINR Dashboard or with the
+[Transactions API](/docs/payments/operations/refunds). Use either one, whichever channel the staff
+member uses. You can't refund an online order at the terminal: a terminal `REFUND` needs the
+`parentOrderCode` of a terminal transaction. See
+[Refunds and reversals](/docs/payments/in-person/cloud-pos/refunds).
+
+## Related
+
+- [Find a payment](/docs/payments/operations/find-a-payment)
+- [Phone and mail orders (MOTO)](/docs/payments/direct-api/phone-and-mail-orders)

@@ -1,0 +1,81 @@
+---
+title: "Security"
+description: "Keep your API key on your server and card data out of your systems."
+status: verified
+source: "https://docs.vinr.com/docs/developers/security"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+## PCI scope, by integration
+
+- **Hosted checkout** — the card form lives on `checkout.vinr.com`. Card data never reaches your
+  servers or your page's JavaScript.
+- **Elements** — the card form lives in an iframe on `elements.vinr.com`, embedded in your page.
+  Card data is encrypted inside that iframe and never reaches your page's JavaScript either.
+- **Direct API** — card data passes through your own server on its way to VINR, in the clear.
+
+Hosted checkout and Elements typically qualify for the lighter SAQ A. Sending raw card data through
+your own servers with the Direct API typically means SAQ D. This is guidance, not a determination.
+Your actual scope is a conversation with your QSA, informed by how you built the rest of your
+payment page. See [Choose your integration](/docs/get-started/choose-integration) for the full
+comparison.
+
+## Your API key
+
+Your `X-Api-Key` is a bearer credential for your merchant account. Anyone who has it can act as
+whatever its role permits. Keep it in server-side configuration and use a distinct key per
+environment. Never let it reach a browser, a mobile app, or a log. Give each key the
+narrowest role that covers what it actually calls. A leak then carries the smallest possible blast
+radius. See [API keys and environments](/docs/developers/api-keys).
+
+## How the Elements iframe protects card data
+
+- **The iframe, not your page, holds the card fields.** Your JavaScript never has access to a raw
+  PAN, CVV or expiry. Only the iframe does.
+- **A fresh RSA key per intent.** `POST /checkout/intent` returns a `publicKey` scoped to that one
+  intent. The iframe encrypts the card data against it (RSA-OAEP, via the browser's Web Crypto API)
+  before anything leaves the iframe. What comes back to your page is an opaque encrypted payload,
+  not card data.
+- **An origin allow-list on both sides of the `postMessage` channel.** The iframe only accepts
+  messages from the origin it was loaded with (or one listed in `allowedOrigins` on your `VinrSDK`
+  instance). Your page's SDK only accepts messages back from the Elements iframe origin, never
+  a wildcard. Set `allowedOrigins` to every origin your page is actually served from.
+
+## The CSP your page needs
+
+Elements renders in an iframe, so your page's own Content-Security-Policy has to explicitly
+allow it. A `default-src` without a `frame-src` exception blocks the iframe before Elements' own
+origin checks ever run:
+
+```
+frame-src https://elements.vinr.com;
+```
+
+Add `https://elements.sandbox.vinr.com` too once you're testing against sandbox. The Elements
+iframe itself enforces its own strict CSP on the far side: no third-party scripts, no inline
+scripts, and `frame-ancestors *`. The iframe has to be embeddable by any merchant. Origin trust is therefore enforced
+at the `postMessage` layer described above, not at the embedding layer. None of that is something
+you configure. It's already true of every page Elements serves.
+
+## Redirect URLs on hosted checkout
+
+`successUrl` and `cancelUrl` are validated before VINR will redirect a browser to them. Only
+`http:`/`https:` schemes are accepted. `https:` is required once the checkout page itself is
+served over HTTPS, which live checkout always is. Point both at your own domain, over HTTPS.
+
+## Never trust the query string
+
+The redirect to your `successUrl` carries the session id. For convenience, it also carries what the page
+displayed as the amount and currency. Treat the amount and currency as informational only. They
+are not proof of what was charged. Before you fulfil an order, call
+`GET /checkout/session/{id}/result` from your server and act on what it returns. See
+[Quickstart](/docs/payments/checkout) and the
+[go-live checklist](/docs/get-started/go-live/checklist).
+
+## Related
+
+<Cards>
+<Card title="Changelog" href="/docs/developers/changelog">what's changed in the API and these docs since you integrated.</Card>
+</Cards>

@@ -1,0 +1,41 @@
+---
+title: "Integration checklist: online payments"
+description: "Every step from your first API key to your first live online payment, in order."
+pageType: guide
+status: verified
+lastUpdated: "2026-11-29"
+priority: "P0"
+---
+
+Work through the steps in order. Each one links to the guide that covers it.
+
+## Set up
+
+1. **Create your account and apply for live access.** [Create and activate your account](/docs/get-started/account)
+2. **Choose an integration.** Checkout, Elements or the Direct API. [Choose your integration](/docs/get-started/choose-integration)
+3. **Create an API key** with the role your integration needs. [API keys](/docs/developers/api-keys)
+
+## Build
+
+4. **Take a first payment.** Follow the quickstart for your integration. [Quickstarts](/docs/get-started/quickstarts)
+5. **Verify every result on your server** before you fulfil an order. [Checkout](/docs/payments/checkout) · [Elements](/docs/payments/elements) · [Direct API response](/docs/payments/direct-api/response)
+6. **Handle 3-D Secure.** Checkout does it for you; Elements and the Direct API need your page to show the challenge. [How 3DS works](/docs/payments/3d-secure)
+7. **Handle declines and errors.** Show the customer a clear message and never retry in a loop. [Declines and retries](/docs/payments/operations/declines) · [Errors](/docs/developers/errors)
+8. **Make retries safe.** [Idempotency](/docs/developers/idempotency)
+
+## Add what your business needs
+
+9. **Refunds and cancellations.** [Refunds](/docs/payments/operations/refunds) · [Cancel and reverse](/docs/payments/operations/cancel-and-reverse)
+10. **Wallets.** [Apple Pay](/docs/payments/payment-methods/apple-pay) · [Google Pay](/docs/payments/payment-methods/google-pay) · [Click to Pay](/docs/payments/payment-methods/click-to-pay)
+11. **Capture later, saved cards or recurring charges**, if you use them. [Payment scenarios](/docs/payments/scenarios)
+
+## Test and go live
+
+12. **Run the test scenarios:** an approval, a decline, a frictionless authentication, a challenge and a cancellation. [Testing](/docs/developers/testing)
+13. **Check your security set-up.** [Security](/docs/developers/security) · [PCI DSS](/docs/operations/compliance/pci-dss)
+14. **Go through the go-live checklist** and switch to your live key. [Go-live checklist](/docs/get-started/go-live/checklist)
+
+## Related
+
+- [Integration checklist: in-person](/docs/get-started/checklist-in-person)
+- [Support](/docs/support)

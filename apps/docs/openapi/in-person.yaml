@@ -1,0 +1,2485 @@
+openapi: 3.1.0
+info:
+  title: Vinr In-Person Payments API
+  version: 1.0.0
+  description: |
+    The cloud POS surface, plus the merchant-side setup behind it: locations, terminals and the
+    payment settings composed onto them. This is a different service from the **Payments API** and
+    the **Checkout API** — no money moves through it. Authorization still runs terminal → acquiring
+    host, and the financial transaction reaches your reporting through the normal clearing path. A
+    row created here only records that someone *asked* for a card operation and what the terminal
+    *said* about it; reconcile against clearing, never against this API.
+
+    **The model in one breath.** A cash register standing next to a terminal can open a local
+    connection to it directly. Your point-of-sale system usually cannot — it is a web application
+    and the terminal sits behind your own network — so the direction is inverted: you call this API,
+    Vinr reaches the terminal over the management channel it already holds open, and the terminal's
+    answer comes back to you.
+
+    ```
+    your POS ──POST /pos-transactions──▶ Vinr ──command──▶ terminal
+                                                                │
+                                                         card interaction
+                                                                │
+    your POS ◀── held-open reply, or a callback ◀── result ◀────┘
+    ```
+
+    Two things follow from that shape and hold across every operation below:
+
+    - **A request is deliverable for three minutes and no longer.** Every other instruction Vinr
+      sends a terminal is safely replayable hours later; a sale is not.
+    - **One in-flight request per terminal.** A second request while one is open is refused, not
+      queued.
+
+    **Authentication.** Every route takes `X-Api-Key`. One key serves this API and the Payments/
+    Checkout APIs: an account-level key with both the transaction surface and the management surface
+    enabled. In-person routes need the management surface. Each operation below states which roles
+    your key (or the person signed in to Barracuda) needs to call it — a key holding the right
+    surface but the wrong role still gets a `403`.
+
+    **Addressing a terminal is always by our terminal id or by the serial number printed on the
+    box** — never both on the same request, and never neither.
+  contact:
+    name: Vinr support
+    url: https://support.vinr.com
+servers:
+  - url: https://api.vinr.com
+    description: Live
+  - url: https://api.sandbox.vinr.com
+    description: Sandbox — not available yet, coming soon
+
+security:
+  - apiKey: []
+
+tags:
+  - name: POS transactions
+    description: Run one card operation on a terminal you cannot reach directly, and read back what it reported.
+  - name: Callbacks
+    description: The signed POST Vinr sends to your own URL once a POS transaction reaches a final state.
+  - name: Locations
+    description: The shops or sites under an account — where its terminals stand.
+  - name: Terminals
+    description: The physical payment terminals at a location, and how a new one is put into service.
+  - name: Terminal settings
+    description: Payment settings composed onto a terminal at account level and narrowed per location or per device.
+  - name: Terminal users
+    description: The supervisors and cashiers who sign in on a location's terminals, separate from your Barracuda users.
+
+paths:
+  /pos-transactions:
+    post:
+      operationId: createPosTransaction
+      tags: [POS transactions]
+      summary: Run a card operation on a terminal (canonical dialect)
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in
+        to Barracuda for one location, not an API key; use an Operations key. The terminal is
+        resolved through the same scoped lookup every other route in this API uses, so a terminal
+        outside your account's reach is a `404` — never a `403`, which would confirm it exists.
+
+        **Addressing.** Supply exactly one of `terminalId` or `serialNumber`. The terminal must be
+        activated, with an active device bound to it, and cloud POS must be turned on for it (see
+        `PATCH .../external-pos` under **Terminals**) — an operator switch you cannot flip yourself
+        from this API.
+
+        **Idempotency.** `requestId` is your own idempotency key, unique to your account. Send the
+        same key with the same payload to safely retry after a network failure — you get back the
+        existing row in whatever state it is in, never a second charge. The same key with a
+        *different* payload is refused as `IDEMPOTENCY_MISMATCH`. "Same payload" compares
+        `operation`, `amountMinor`, `tipMinor`, `currency`, `parentOrderCode`, `chargingSessionId`
+        and the resolved terminal.
+
+        **How you get the answer — three modes, chosen per request:**
+
+        | Mode | How | Reply |
+        |---|---|---|
+        | Hold open (default) | omit `waitSeconds`, or send a positive value | `200` with the outcome, as soon as the terminal reports it |
+        | Poll | `waitSeconds: 0` | `202` immediately; call `GET /pos-transactions/{id}` |
+        | Callback | supply `callbackUrl` | `202` immediately; Vinr POSTs the outcome to your URL — see **Callbacks** |
+
+        Holding open is the default and the cheapest mode for both sides. `waitSeconds` bounds
+        **only how long the HTTP reply is held open** — the instruction itself always stays
+        deliverable for the full three-minute window regardless of what you ask for. A hold-open
+        reply that reaches its deadline is not a failure: you get a `200` carrying the row in
+        whatever state it is actually in (`DISPATCHED` or `IN_PROGRESS`), and the transaction may
+        still complete. Poll `GET /pos-transactions/{id}` until it settles. Supplying `callbackUrl`
+        always switches to out-of-band delivery, even if `waitSeconds` is also sent.
+
+        **Statuses.** `status` is the *delivery* lifecycle, not the card outcome — an approved and a
+        declined authorization both land in `ANSWERED`; the card outcome is `result.responseCode`.
+
+        | Status | Meaning | What to do |
+        |---|---|---|
+        | `DISPATCHED` | Committed; no device has claimed it yet | Keep waiting or polling |
+        | `IN_PROGRESS` | A device has claimed it — a card is being presented right now | Keep waiting; do not retry |
+        | `ANSWERED` | The terminal reported an outcome; `result` is populated | Read `result.responseCode` |
+        | `EXPIRED` | Nothing happened to a card — no device ever took the instruction, or a device took it and refused | Safe to start a new transaction |
+        | `UNKNOWN` | A device took the instruction and never answered | A card **may** have been charged — see below |
+
+        `EXPIRED` and `UNKNOWN` are not two spellings of "it failed", and collapsing them is the
+        single most damaging mistake an integration here can make. `EXPIRED` means Vinr can say with
+        certainty that no card operation took place. `UNKNOWN` means the terminal claimed the
+        instruction and went silent before answering — it may have completed the operation before
+        losing connectivity, and Vinr genuinely cannot tell. Never silently retry an `UNKNOWN` as a
+        failure; surface it to the cashier and reconcile against clearing. If the terminal
+        eventually reports back, the row resolves to `ANSWERED` with the real result, and — in
+        callback mode — you are sent that correction as a second callback for the same
+        `requestId`. `EXPIRED` is never revisited.
+
+        **`chargingSessionId`** correlates several card operations belonging to one EV charging
+        session (a `PREAUTH` when the cable is plugged in, an `INCREMENT_PREAUTH` as the session
+        runs long, a `CAPTURE` when it ends). It is required only when the terminal itself is
+        configured as an EV charge point — this API never decides that. Omitting it on a deployment
+        that needs one is not a `400`: the request is accepted and dispatched, and the terminal
+        declines it, which reaches you as an ordinary `ANSWERED` reply carrying the terminal's own
+        decline. A retail terminal ignores the field entirely.
+
+        **Refusals** (before any card interaction — no HTTP body other than the reason):
+
+        | `message` | HTTP status | When |
+        |---|---|---|
+        | `TERMINAL_NOT_FOUND` | `404` | Unknown terminal, or one outside your account |
+        | `TERMINAL_NOT_ACTIVATED` | `409` | No active device bound to the terminal |
+        | `EXTERNAL_POS_DISABLED` | `409` | The terminal is activated, but cloud POS has not been turned on for it |
+        | `TERMINAL_BUSY` | `409` | Another request is already open on this terminal |
+        | `IDEMPOTENCY_MISMATCH` | `409` | Your `requestId` was reused with a different payload |
+        | `UNKNOWN_OPERATION` | `400` | `operation` is not one of the values below |
+        | `MALFORMED_REQUEST` | `400` | Bad addressing, missing `requestId`, a missing/negative amount, an unusable currency, a missing `parentOrderCode`, or a rejected `callbackUrl` |
+        | `CALLBACKS_NOT_CONFIGURED` | `503` | `callbackUrl` was supplied, but this environment has no callback delivery configured — retrying the same request against an environment with callbacks enabled would succeed |
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePosTransactionRequest'
+            examples:
+              sale:
+                summary: A sale, held open for the answer
+                value:
+                  terminalId: 0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3
+                  requestId: order-40218-sale-1
+                  operation: SALE
+                  amountMinor: 1999
+                  tipMinor: 200
+                  currency: EUR
+                  waitSeconds: 60
+              captureByCallback:
+                summary: A capture against a prior preauth, delivered by callback
+                value:
+                  serialNumber: N86-0021938
+                  requestId: order-40218-capture-1
+                  operation: CAPTURE
+                  amountMinor: 2500
+                  currency: EUR
+                  parentOrderCode: '1069120310000201'
+                  callbackUrl: https://pos.example.com/vinr/callbacks
+      responses:
+        '200':
+          description: |
+            The terminal answered before `waitSeconds` elapsed, or the hold reached its deadline
+            with the row still `DISPATCHED`/`IN_PROGRESS` — inspect `status`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosTransactionDocument'
+              examples:
+                answered:
+                  value:
+                    id: 0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122
+                    requestId: order-40218-sale-1
+                    terminalEntityId: 0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3
+                    status: ANSWERED
+                    operation: SALE
+                    amountMinor: 1999
+                    tipMinor: 200
+                    currencyCode: EUR
+                    dialect: CANONICAL
+                    result:
+                      responseCode: '00'
+                      responseMessage: CHIP/PIN~RRN:000123456789
+                      orderCode: '1069120310000201'
+                      authCode: '123456'
+                      refNum: '000045'
+                      transactionId: TXNREF123
+                      transactionDateTime: '2026-08-23T10:30:00+03:00'
+                      amountMinor: 1999
+                    created: '2026-08-23T10:29:41.221'
+                    expiresAt: '2026-08-23T10:32:41.221'
+                    answeredAt: '2026-08-23T10:30:02.118'
+        '202':
+          description: |
+            Accepted for out-of-band delivery — `waitSeconds: 0` was sent, or a `callbackUrl` was
+            supplied. `status` is usually `DISPATCHED` with `result: null`; on an idempotent repeat
+            it may already be `ANSWERED`, `EXPIRED` or `UNKNOWN`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosTransactionDocument'
+              examples:
+                dispatched:
+                  value:
+                    id: 0198f2c1-8b21-7c33-9f02-4d6e5b0a2233
+                    requestId: order-40218-capture-1
+                    terminalEntityId: 0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3
+                    status: DISPATCHED
+                    operation: CAPTURE
+                    amountMinor: 2500
+                    currencyCode: EUR
+                    parentOrderCode: '1069120310000201'
+                    dialect: CANONICAL
+                    created: '2026-08-23T10:31:10.004'
+                    expiresAt: '2026-08-23T10:34:10.004'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/PosTransactionMalformed'
+        '404':
+          $ref: '#/components/responses/PosTransactionTerminalNotFound'
+        '409':
+          $ref: '#/components/responses/PosTransactionConflict'
+        '503':
+          $ref: '#/components/responses/PosTransactionCallbacksNotConfigured'
+    get:
+      operationId: listPosTransactions
+      tags: [POS transactions]
+      summary: List POS transaction requests
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means
+        a person signed in to Barracuda for one location, not an API key; use an Operations key.
+        `status` narrows on the *stored* delivery status only — `IN_PROGRESS` is derived at read time
+        from whether a device has claimed the request, so it is not accepted as a filter here (it
+        still appears on an individual row's `status`).
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/SortBy'
+        - name: terminalId
+          in: query
+          description: Narrow to one terminal.
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: Narrow to one stored status.
+          schema:
+            $ref: '#/components/schemas/PosTransactionStatus'
+      responses:
+        '200':
+          description: A page of POS transaction requests visible to you.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosTransactionsPage'
+        '400':
+          description: "`status` was set to a value that is not a recognized stored status."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos-transactions/viva:
+    post:
+      operationId: createPosTransactionViva
+      tags: [POS transactions]
+      summary: Run a card operation on a terminal (Viva ECR dialect)
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the same permission as the
+        canonical route; the last role means a person signed in to Barracuda for one location, not
+        an API key — use an Operations key. For an integration that already speaks the Viva ECR
+        wire protocol to a directly-connected terminal: send the same framed message, addressed by
+        query string instead of by dialling a socket, and get a framed response back. Both
+        directions are `text/plain`; the frame format — a 4-digit UTF-8 byte-length prefix, a leading `|`,
+        pipe-delimited, positionally indexed fields — matches the Viva POS Integration Guide
+        exactly.
+
+        Addressing lives in the query string (`terminalId` or `serialNumber`, exactly one), because
+        the frame itself carries no terminal field.
+
+        Only three `(msgType, msgCode)` pairs are executed; anything else answers `UN`:
+
+        | `msgType` | `msgCode` | Operation | Response `msgType` |
+        |---|---|---|---|
+        | `200` | `00` | Sale | `210` |
+        | `100` | `00` | Preauth | `110` |
+        | `200` | `04` | Reversal | `210` |
+
+        Request fields read from the frame: `1` session id, `2` `msgType`, `3` `msgCode`, `4`
+        request id (idempotency key), `5` amount in **major units**, `8` order code (reversal only),
+        `11` tip. Field `12` (charging session id) is read only when field `15` carries the `EV1`
+        marker; an unmarked frame's field 12 is ignored, matching the terminal's own rule.
+
+        **Everything else works exactly as the canonical route** — idempotency, the three-minute
+        window, `EXPIRED` vs `UNKNOWN` — with three deliberate limitations:
+
+        - **No poll or callback mode.** A Viva connection has one request, one response, then the
+          socket closes; every request here holds open for the deployment's configured maximum.
+        - **STAN-only reversals are refused (`NO`).** A reversal that names the original transaction
+          only by session id (field 8 absent) cannot be resolved in cloud mode — send the
+          `orderCode` from the original response at field 8.
+        - **The Viva route always answers `200`.** Refusals are rendered as frames carrying a
+          response code in field 4, never as an HTTP error status — read field 4, not the status
+          line.
+
+        **Currency has no field in the Viva frame.** It is resolved from the acceptance currencies
+        configured on the terminal's account: exactly one configured currency is used; zero, or more
+        than one, refuses the request (`IP`) — use the canonical JSON route instead if your account
+        accepts more than one currency.
+      security:
+        - apiKey: []
+      parameters:
+        - name: terminalId
+          in: query
+          description: Our terminal id. Exactly one of `terminalId`/`serialNumber` is required.
+          schema:
+            type: string
+            format: uuid
+        - name: serialNumber
+          in: query
+          description: The serial number printed on the terminal. Exactly one of `terminalId`/`serialNumber` is required.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+              description: A single framed Viva ECR request message.
+              example: 0034|002690|200|00|sale-001|10.00|0000
+      responses:
+        '200':
+          description: |
+            Always `200`, whether the card operation was approved, declined, still in flight at the
+            hold deadline, or refused. Read response field `4` for the outcome code.
+          content:
+            text/plain:
+              schema:
+                type: string
+                description: A single framed Viva ECR response message.
+              examples:
+                approved:
+                  summary: An approved sale
+                  value: 0171|002690|210|00|00|CHIP/PIN~RRN:000123456789|||000045|123456||10.00|1010|00|00|00|00|00|00|16000001|1069120310000201|1069120310||||||||TXNREF123|2026-07-17T10:30:00+03:00|1
+                noAnswerYet:
+                  summary: Nothing to report within the hold window
+                  value: 0085|002690|210|00|TO|IN_PROGRESS||||||10.00|1010|00|00|00|00|00|00|16000001||||||||||||1
+                busy:
+                  summary: The terminal is already running another request
+                  value: 0082|002690|210|00|PF|TERMINAL_BUSY|||||||1010|00|00|00|00|00|00|16000001||||||||||||1
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos-transactions/{id}:
+    get:
+      operationId: getPosTransaction
+      tags: [POS transactions]
+      summary: Get a POS transaction request
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means
+        a person signed in to Barracuda for one location, not an API key; use an Operations key.
+        `{id}` is the `id` this row was created with — not `requestId`, your own idempotency key.
+        Visible to whoever could have initiated the request: your own account, or the account that
+        owns the terminal, so you see card operations that ran on your own terminal even when they
+        were initiated by an operator.
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/PosTransactionId'
+      responses:
+        '200':
+          description: The current state of the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosTransactionDocumentWithPermissions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations:
+    get:
+      operationId: listLocations
+      tags: [Locations]
+      summary: List locations under an account
+      description: Requires role `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER`.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: A page of locations under the account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationsPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createLocation
+      tags: [Locations]
+      summary: Create a location
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. `address.country` is required — it
+        is what a terminal enrolled here inherits as its own country, and there is no account-level
+        default for it.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Location'
+            examples:
+              storeFront:
+                value:
+                  name: Dublin — Grafton Street
+                  address:
+                    country: IE
+                    city: Dublin
+                    postCode: D02 X285
+                    streetAddress: 12 Grafton Street
+                  contactInfo:
+                    email: grafton@example.com
+                    phoneNumber: '+353871234567'
+      responses:
+        '200':
+          description: The location was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Location'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}:
+    get:
+      operationId: getLocation
+      tags: [Locations]
+      summary: Get a location
+      description: Requires role `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER`.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '200':
+          description: The location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationWithPermissions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateLocation
+      tags: [Locations]
+      summary: Update a location
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Full replacement of the address and
+        contact info. Changing `address.country` reaches every terminal at this location — Vinr
+        re-composes and re-syncs their payment settings so the change takes effect promptly rather
+        than waiting for a device's cache to expire.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Location'
+            examples:
+              storeFront:
+                value:
+                  name: Dublin — Grafton Street
+                  address:
+                    country: IE
+                    city: Dublin
+                    postCode: D02 X285
+                    streetAddress: 14 Grafton Street
+                  contactInfo:
+                    email: grafton@example.com
+                    phoneNumber: '+353871234567'
+      responses:
+        '200':
+          description: The updated location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Location'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteLocation
+      tags: [Locations]
+      summary: Delete a location
+      description: |
+        Requires role `ADMIN` only. Refused with `409` while the location still has active
+        terminals; pass `moveTerminalsToLocationId` to move them to another location under the same
+        account before deleting, in the same call.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - name: moveTerminalsToLocationId
+          in: query
+          description: Another location under the same account to move active terminals to before deleting this one.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: The location was deleted (and its active terminals moved, if requested).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The location still has active terminals and no destination was given to move them to.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericErrorResponse'
+
+  /accounts/{accountId}/terminals:
+    get:
+      operationId: listAccountTerminals
+      tags: [Terminals]
+      summary: List every terminal under an account
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+        Read-only, account-wide view across every location — writes stay on the location-scoped
+        terminal routes below. Each row carries its own `locationId` and `locationName`. `query`
+        matches terminal name, TID and serial number; the `location` filter takes one or more
+        location ids.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/SortBy'
+        - name: location
+          in: query
+          description: Narrow to one or more location ids.
+          schema:
+            type: array
+            items:
+              type: string
+              format: uuid
+          style: form
+          explode: false
+      responses:
+        '200':
+          description: A page of terminals under the account, across every location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalsPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminals:
+    get:
+      operationId: listTerminals
+      tags: [Terminals]
+      summary: List terminals at a location
+      description: Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/Query'
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: A page of terminals at the location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalsPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createTerminal
+      tags: [Terminals]
+      summary: Create a terminal
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Registers a terminal record ahead of
+        provisioning a physical device to it — pair this with `POST .../activate-device` to bind a
+        device. For a serial-backed device you already hold stock for, `POST .../manual-enrollments`
+        does both steps in one call.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TerminalRecord'
+            examples:
+              checkoutCounter:
+                value:
+                  terminalId: A1B2C3D4
+                  name: Till 1
+                  terminalSerialNo: N86-0022014
+                  profile:
+                    magstripeReadCapable: true
+                    EMVReadCapable: true
+                    contactlessReadCapable: true
+                    keyEntryCapable: false
+                    OCRReadCapable: false
+                    QRReadCapable: false
+                    BarcodeReadCapable: false
+                    partialAuthorizationCapable: false
+                    mPOS: false
+                    attended: true
+                    purchaseAmountOnlyApproval: true
+                    pinEntry: true
+                    maxPINCharacters: 4
+                    outputCapability: PRINTING_AND_DISPLAY
+                    TleCompliant: true
+                    UkptDukptCompliant: true
+                    singleTapCapable: true
+                    terminalLocation: ON_PREMISES
+                    catLevel: NOT_CAT
+      responses:
+        '200':
+          description: The terminal was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments:
+    post:
+      operationId: manuallyEnrollTerminal
+      tags: [Terminals]
+      summary: Enroll a terminal by serial number, without an activation code
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. For stock you already hold outside
+        the normal activation-code flow: creates the terminal record and returns the device API key
+        in one call, so there is no separate `POST .../activate-device` step. Leave `apiKey` blank
+        (or omit it) to have Vinr generate one; a supplied value must already look like a Vinr-
+        generated key (`api_` followed by 32 lowercase hex characters).
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualEnrollmentRequest'
+            examples:
+              generateKey:
+                value:
+                  serialNumber: N86-0021938
+      responses:
+        '200':
+          description: The terminal was enrolled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEnrollmentResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The serial number is already active on another terminal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualEnrollmentConflict'
+
+  /accounts/{accountId}/locations/{locationId}/terminals/{terminalId}:
+    get:
+      operationId: getTerminal
+      tags: [Terminals]
+      summary: Get a terminal
+      description: Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      responses:
+        '200':
+          description: The terminal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecordWithPermissions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateTerminal
+      tags: [Terminals]
+      summary: Update a terminal
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Describes the device's own shape —
+        its TID, its serials, its read capabilities — not the operator settings that have their own
+        routes below (`externalPosEnabled`, `acceptanceProfile`, `allowedMccs` are read-only in this
+        body and untouched by it; write them through their own `PATCH` routes).
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TerminalRecord'
+            examples:
+              checkoutCounter:
+                value:
+                  terminalId: A1B2C3D4
+                  name: Till 1
+                  terminalSerialNo: N86-0022014
+                  profile:
+                    magstripeReadCapable: true
+                    EMVReadCapable: true
+                    contactlessReadCapable: true
+                    keyEntryCapable: false
+                    OCRReadCapable: false
+                    QRReadCapable: false
+                    BarcodeReadCapable: false
+                    partialAuthorizationCapable: false
+                    mPOS: false
+                    attended: true
+                    purchaseAmountOnlyApproval: true
+                    pinEntry: true
+                    maxPINCharacters: 4
+                    outputCapability: PRINTING_AND_DISPLAY
+                    TleCompliant: true
+                    UkptDukptCompliant: true
+                    singleTapCapable: true
+                    terminalLocation: ON_PREMISES
+                    catLevel: NOT_CAT
+      responses:
+        '200':
+          description: The updated terminal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: renameTerminal
+      tags: [Terminals]
+      summary: Rename a terminal
+      description: Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. A blank name clears it back to `null`.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TerminalNamePatch'
+            examples:
+              rename:
+                value:
+                  name: Till 2
+      responses:
+        '200':
+          description: The renamed terminal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteTerminal
+      tags: [Terminals]
+      summary: Remove a terminal
+      description: Requires role `ADMIN` only. Deassociates the terminal from its location and clears its active device binding.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      responses:
+        '204':
+          description: The terminal was removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location:
+    patch:
+      operationId: moveTerminal
+      tags: [Terminals]
+      summary: Move a terminal to another location
+      description: Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. The destination must be another location under the same account.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetLocationId]
+              properties:
+                targetLocationId:
+                  type: string
+                  format: uuid
+                  description: Another location under the same account to move this terminal to.
+            examples:
+              relocate:
+                value:
+                  targetLocationId: 0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91
+      responses:
+        '200':
+          description: The terminal, now under its new location.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The terminal has already moved since you last read it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericErrorResponse'
+
+  /accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos:
+    patch:
+      operationId: setTerminalExternalPos
+      tags: [Terminals]
+      summary: Turn cloud POS on or off for a terminal
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface —
+        the same predicate as **Terminal settings**, because this is a per-terminal payment setting
+        rather than a fact about the device record. `POST /pos-transactions` against this terminal
+        is refused with `EXTERNAL_POS_DISABLED` until it is turned on here. The change reaches an
+        already-activated device promptly, over the same sync path used for any other setting
+        change.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+                  description: Whether cloud-initiated POS transactions may run on this terminal.
+            examples:
+              enable:
+                value:
+                  enabled: true
+      responses:
+        '200':
+          description: The terminal, with the setting applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile:
+    patch:
+      operationId: setTerminalAcceptanceProfile
+      tags: [Terminals]
+      summary: Override the acceptance profile for one terminal
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface.
+        `null` clears the override so the terminal inherits its location's profile again — the
+        composed value a device reads is `terminal ?? location ?? RETAIL`. Setting `EV_CHARGING`
+        only names the kind of acceptance point the terminal stands at; it does not by itself make
+        `chargingSessionId` required on `POST /pos-transactions` — the terminal owns that refusal,
+        and `txPreAuth`/`txCapture` must also be enabled (see **Terminal settings**) for the
+        charging lifecycle to run at all.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                acceptanceProfile:
+                  type: string
+                  enum: [RETAIL, EV_CHARGING]
+                  description: Null clears the override so the terminal inherits its location's profile.
+            examples:
+              evChargePoint:
+                value:
+                  acceptanceProfile: EV_CHARGING
+      responses:
+        '200':
+          description: The terminal, with the override applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs:
+    patch:
+      operationId: setTerminalAllowedMccs
+      tags: [Terminals]
+      summary: Replace a terminal's allowed merchant category codes
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface.
+        Replaces the whole list — not a delta. An empty (or omitted) list removes the terminal's own
+        rows so it inherits its location's list again; the composed value is
+        `terminal ?? location ?? account`, most-specific-wins. Your account's own MCC is always
+        permitted and must not be listed here.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+        - $ref: '#/components/parameters/TerminalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                allowedMccs:
+                  type: array
+                  items:
+                    type: string
+                    pattern: ^[0-9]{4}$
+                  description: The full replacement list of four-digit merchant category codes.
+            examples:
+              narrowToTwoCodes:
+                value:
+                  allowedMccs: ['7542', '5542']
+      responses:
+        '200':
+          description: The terminal, with the allowed-MCC list applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/activate-device:
+    post:
+      operationId: activateDevice
+      tags: [Terminals]
+      summary: Mint an activation code for a new device at this location
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Generates a fresh 6-digit code on
+        every call — there is no code pool to draw from. Give the code to the device being set up;
+        it expires in 15 minutes.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '200':
+          description: The activation code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivateDeviceResponse'
+              examples:
+                minted:
+                  value:
+                    code: '246810'
+                    expiresAt: '2026-09-24T10:45:00'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/terminal-settings:
+    get:
+      operationId: getAccountTerminalSettings
+      tags: [Terminal settings]
+      summary: Get account-level terminal settings
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last reads
+        the account-wide document their location inherits from; it does not admit a `PUT` on this
+        route. `STORE_MANAGER` here means a person signed in to Barracuda for one location, not an
+        API key; use an Operations key. `404` until a first location has been created under the
+        account — the first location write seeds this document with sensible defaults for its
+        country.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      responses:
+        '200':
+          description: The account's terminal settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountTerminalSettingsWithPermissions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateAccountTerminalSettings
+      tags: [Terminal settings]
+      summary: Replace account-level terminal settings
+      description: |
+        Requires role `ADMIN` or `OPERATIONS` — a store manager can't change account-wide settings
+        and gets `403`. Full replacement, upserting the document if it does not exist yet. There is
+        no shared terminal credential here — no admin
+        password, no supervisor PIN; those are per operator, on the terminal-user routes this
+        document does not cover. `countryCode` must be ISO 3166-1 alpha-2, `currencyCode` ISO 4217
+        alpha-3, and `defaultLanguage` a BCP 47 language-region tag naming a known language and
+        region (e.g. `en-IE`, not a bare `en`).
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountTerminalSettings'
+            examples:
+              retailDefaults:
+                value:
+                  defaultLanguage: en-IE
+                  countryCode: IE
+                  currencyCode: EUR
+                  receiptHeader: Ada Coffee
+                  receiptFooter: Thank you for shopping with us
+                  transactionTimeout: 60
+                  maxPinLength: 4
+                  maxCashbackAmount: 5000
+                  minPurchaseAmount: 100
+                  minHoldAmount: 500
+                  captureDelay: 0
+                  tipsEnabled: true
+                  tipPresets: '10,15,20'
+                  cashbackEnabled: false
+                  randomizePinPad: true
+                  contactlessLimitNoCdcvm: '5000'
+                  cvmRequiredLimit: '10000'
+                  txPurchase: true
+                  txReverse: true
+                  txTips: true
+                  txRefund: true
+                  txBalance: false
+                  txPreAuth: true
+                  txCapture: true
+                  txVerification: false
+                  txCashback: false
+                  txMoto: false
+                  schemeVisa: true
+                  schemeMastercard: true
+                  schemeUnionpay: false
+                  schemeAmex: true
+                  timezone: Europe/Dublin
+                  dateFormat: DD/MM/YYYY
+                  timeFormat: HH:mm
+                  datetimeFormat: DD/MM/YYYY HH:mm
+                  use24HourFormat: true
+                  statisticsReportsPerDay: 3
+      responses:
+        '200':
+          description: The account's terminal settings, as stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountTerminalSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminal-settings:
+    get:
+      operationId: getLocationTerminalSettings
+      tags: [Terminal settings]
+      summary: Get a location's terminal-setting overrides
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means
+        a person signed in to Barracuda for one location, not an API key; use an Operations key. Only
+        the fields this location overrides — every other field composes from the account defaults
+        above.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '200':
+          description: The location's overrides.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationTerminalSettingsWithPermissions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateLocationTerminalSettings
+      tags: [Terminal settings]
+      summary: Update a location's terminal-setting overrides
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in
+        to Barracuda for one location, not an API key; use an Operations key. Sparse: a field left
+        out of the body is untouched, an explicit `null` clears the override so the location
+        inherits the account default again. `allowedMccs` is the one field with three states rather than two: omit it to
+        leave the location's own list untouched, send `[]` or `null` to delete it and inherit again,
+        or send a list to replace it whole. `acceptanceProfile` has no account-level default above
+        it — unset at both the location and the terminal composes to `RETAIL`. The same bounds as
+        `PUT` above apply to `countryCode`, `currencyCode` and `defaultLanguage` when present.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationTerminalSettings'
+            examples:
+              narrowReceiptFooter:
+                value:
+                  receiptFooter: Thank you for shopping with us on Grafton Street
+      responses:
+        '200':
+          description: The location's overrides, as stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationTerminalSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteLocationTerminalSettings
+      tags: [Terminal settings]
+      summary: Remove a location's terminal-setting overrides
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in
+        to Barracuda for one location, not an API key; use an Operations key. The location reverts
+        to the account defaults, including its allowed-MCC list — once this call succeeds, `GET` on
+        this route is a `404` again.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '204':
+          description: The overrides were removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /accounts/{accountId}/locations/{locationId}/terminal-users:
+    get:
+      operationId: getLocationTerminalUsers
+      tags: [Terminal users]
+      summary: List a location's terminal users
+      description: |
+        Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER`. A store manager
+        sees only the location their own grant names — that role means a person signed in to
+        Barracuda for one location, not an API key; use an Operations key. Every operator on record
+        at the location, including the PIN itself — there is no masked variant of this read.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      responses:
+        '200':
+          description: Every terminal user at the location.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LocationTerminalUser'
+              examples:
+                twoUsers:
+                  value:
+                    - id: 0198f2c1-9a10-7bb2-9e01-3d5c4a9f1122
+                      locationId: 0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3
+                      accountId: 0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4
+                      userId: jane
+                      displayName: Jane
+                      role: supervisor
+                      pin: '1234'
+                      active: true
+                      created: '2026-08-23T10:29:41.221'
+                      updated: '2026-08-23T10:29:41.221'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateLocationTerminalUsers
+      tags: [Terminal users]
+      summary: Replace a location's terminal users
+      description: |
+        Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. A store manager may only change the
+        location their own grant names — that role means a person signed in to Barracuda for one
+        location, not an API key; use an Operations key. Replaces the whole list — not a delta. Send
+        an empty array to remove every operator; an absent body is refused, so a truncated request
+        cannot silently lock the location's terminals out of every operator.
+
+        Each entry: `displayName`, `role` (`supervisor` or `cashier`) and `pin` (exactly 4 digits)
+        are required. `id` and `userId` are optional — an id is generated when omitted, and `userId`
+        defaults to that id when left out; both must be unique within the list. `active` defaults to
+        `true` when omitted.
+      parameters:
+        - $ref: '#/components/parameters/AccountId'
+        - $ref: '#/components/parameters/LocationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/LocationTerminalUser'
+            examples:
+              replaceTwo:
+                value:
+                  - userId: jane
+                    displayName: Jane
+                    role: supervisor
+                    pin: '1234'
+                    active: true
+                  - userId: sam
+                    displayName: Sam
+                    role: cashier
+                    pin: '5678'
+                    active: true
+      responses:
+        '200':
+          description: The location's terminal users, as stored.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LocationTerminalUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+webhooks:
+  posTransactionCallback:
+    post:
+      operationId: posTransactionCallback
+      tags: [Callbacks]
+      summary: POS transaction outcome delivered to your callbackUrl
+      description: |
+        Sent to the `callbackUrl` you supplied on `POST /pos-transactions`, as soon as that request
+        reaches a final state — `ANSWERED`, and equally `EXPIRED` or `UNKNOWN`. You never have to
+        poll to discover that a transaction went nowhere.
+
+        **A request can settle twice, and you will be told twice.** A terminal that goes silent
+        settles `UNKNOWN` at its deadline and you are sent that; if the terminal then reports late,
+        the row resolves to `ANSWERED` and the corrected outcome is sent as a second callback for
+        the same `requestId`. The last callback you receive for a `requestId` is the current truth —
+        key your handler on it, not on each delivery being a new event.
+
+        **Delivery is at-least-once — make your endpoint idempotent.** The same result may be
+        delivered more than once: a worker killed mid-delivery (a rolling deploy, a lost pod) can
+        have its in-flight row picked up by another worker, which may resend a result the first
+        worker had, in fact, already delivered. Treat a repeat for a `requestId` you have already
+        processed as a no-op.
+
+        **Retries.** Any `2xx` response is success. Anything else — a non-2xx status, a connection
+        failure, a 10-second timeout — is retried with exponential backoff and jitter, up to a
+        bounded attempt count, after which the delivery is retired. A retired callback loses you
+        nothing: the answer is always readable at `GET /pos-transactions/{id}`.
+
+        **Your URL must be a public HTTPS endpoint.** Validated both when you create the request and
+        again immediately before every delivery attempt. Refused: anything not `https`; a host that
+        does not resolve; loopback, link-local and private-network ranges. A URL rejected at request
+        time comes back as `MALFORMED_REQUEST` immediately, so you learn before ever configuring a
+        dead endpoint.
+
+        **Signature.** Verify `X-Brik-Signature` before trusting the body:
+
+        ```
+        X-Brik-Signature: t=1755939002,v1=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        ```
+
+        - `t` — Unix seconds at signing time.
+        - `v1` — lowercase hex HMAC-SHA256 over the exact string `t + "." + <raw request body>`,
+          keyed by your callback secret.
+
+        Your secret is issued to you at integration time; it is derived from your account rather
+        than stored in the clear, so treat it like any other shared secret. Recompute the HMAC over
+        the **raw** body bytes before any JSON parsing, reject a `t` outside a reasonable tolerance
+        window (five minutes is a sensible default — the timestamp is inside the signed material
+        precisely so a replayed body-plus-signature pair can be rejected once it ages), and compare
+        in constant time.
+
+        **Callbacks must be enabled on the environment you are targeting.** Where they are not,
+        `POST /pos-transactions` refuses a request carrying `callbackUrl` outright with
+        `CALLBACKS_NOT_CONFIGURED` rather than accepting it and never delivering — confirm with your
+        integration contact before building against this mode. The hold-open reply and
+        `GET /pos-transactions/{id}` work regardless.
+      security: []
+      parameters:
+        - name: X-Brik-Signature
+          in: header
+          required: true
+          description: '`t=<unix-seconds>,v1=<hex-hmac-sha256>` over `t + "." + <raw body>`, keyed by your callback secret.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosTransactionDocument'
+            examples:
+              answered:
+                value:
+                  id: 0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122
+                  requestId: order-40218-capture-1
+                  terminalEntityId: 0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3
+                  status: ANSWERED
+                  operation: CAPTURE
+                  amountMinor: 2500
+                  currencyCode: EUR
+                  parentOrderCode: '1069120310000201'
+                  dialect: CANONICAL
+                  result:
+                    responseCode: '00'
+                    responseMessage: CAPTURE APPROVED
+                    orderCode: '1069120310000305'
+                    authCode: '556677'
+                    refNum: '000091'
+                    transactionId: TXNREF456
+                    transactionDateTime: '2026-08-23T10:41:12+03:00'
+                    amountMinor: 2500
+                  created: '2026-08-23T10:40:55.010'
+                  expiresAt: '2026-08-23T10:43:55.010'
+                  answeredAt: '2026-08-23T10:41:12.884'
+      responses:
+        '200':
+          description: Any `2xx` response marks this delivery as successful. Vinr does not read the body.
+        default:
+          description: |
+            Any other outcome — a non-2xx status, a connection failure, or a 10-second timeout on
+            your endpoint — schedules a retry with exponential backoff and jitter, up to a bounded
+            attempt count.
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        Your account's API key. One key serves this API and the Payments/Checkout APIs; it must
+        have the management surface enabled to call the routes in this document (the transaction
+        surface alone is not enough). Each operation states which of your key's roles it needs —
+        the right surface with the wrong role still gets a `403`.
+
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LocationId:
+      name: locationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TerminalId:
+      name: terminalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PosTransactionId:
+      name: id
+      in: path
+      required: true
+      description: The `id` a POS transaction request was created with, not your own `requestId`.
+      schema:
+        type: string
+        format: uuid
+    Query:
+      name: query
+      in: query
+      description: Free-text search, matched against the fields each list endpoint documents.
+      schema:
+        type: string
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 20
+    SortBy:
+      name: sortby
+      in: query
+      description: A sortable column key from this endpoint's response, optionally prefixed with `-` for descending.
+      schema:
+        type: string
+
+  responses:
+    Unauthorized:
+      description: The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty.
+    Forbidden:
+      description: Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON.
+    NotFound:
+      description: Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GenericErrorResponse'
+    ValidationError:
+      description: The request body failed validation. No write was made.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ValidationErrorResponse'
+              - $ref: '#/components/schemas/GenericErrorResponse'
+    PosTransactionMalformed:
+      description: The request itself could not be attempted — bad addressing, a missing/negative amount, an unusable currency, or a rejected `callbackUrl`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PosTransactionRefusal'
+          examples:
+            malformed:
+              value: {status: 400, error: Bad Request, message: MALFORMED_REQUEST}
+            unknownOperation:
+              value: {status: 400, error: Bad Request, message: UNKNOWN_OPERATION}
+    PosTransactionTerminalNotFound:
+      description: The terminal does not exist, or exists outside your account's reach.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PosTransactionRefusal'
+          examples:
+            notFound:
+              value: {status: 404, error: Not Found, message: TERMINAL_NOT_FOUND}
+    PosTransactionConflict:
+      description: The terminal cannot take this request right now.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PosTransactionRefusal'
+          examples:
+            busy:
+              summary: Another request is already open on this terminal — tell the cashier to wait, not to retry
+              value: {status: 409, error: Conflict, message: TERMINAL_BUSY}
+            notActivated:
+              value: {status: 409, error: Conflict, message: TERMINAL_NOT_ACTIVATED}
+            disabled:
+              value: {status: 409, error: Conflict, message: EXTERNAL_POS_DISABLED}
+            idempotencyMismatch:
+              value: {status: 409, error: Conflict, message: IDEMPOTENCY_MISMATCH}
+    PosTransactionCallbacksNotConfigured:
+      description: A `callbackUrl` was supplied, but this environment has no callback delivery configured. Retry the identical request without `callbackUrl`, or against an environment with callbacks enabled.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PosTransactionRefusal'
+          examples:
+            notConfigured:
+              value: {status: 503, error: Service Unavailable, message: CALLBACKS_NOT_CONFIGURED}
+
+  schemas:
+    Permissions:
+      type: object
+      description: |
+        Which of this resource's actions your credential's role permits, keyed by action name —
+        merge this into your own access checks rather than re-deriving them from role names. Present
+        only on responses to a `GET` call.
+      additionalProperties:
+        type: boolean
+
+    PosTransactionOperation:
+      type: string
+      enum: [SALE, PREAUTH, INCREMENT_PREAUTH, CAPTURE, REVERSAL, REFUND, BALANCE_INQUIRY, VERIFICATION]
+      description: |
+        `SALE` and `PREAUTH` require `amountMinor`. `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and
+        `REFUND` require both `amountMinor` and `parentOrderCode` — the `orderCode` the terminal
+        returned on the transaction being acted on. `BALANCE_INQUIRY` and `VERIFICATION` take
+        neither.
+
+    PosTransactionStatus:
+      type: string
+      enum: [DISPATCHED, ANSWERED, EXPIRED, UNKNOWN]
+      description: The stored delivery states. `IN_PROGRESS` is a fifth value that appears on a row's own `status` but is derived at read time, so it is not accepted as a filter value here.
+
+    CreatePosTransactionRequest:
+      type: object
+      required: [requestId, operation]
+      description: Exactly one of `terminalId`/`serialNumber` must be set — neither is a fallback for the other.
+      properties:
+        terminalId:
+          type: string
+          format: uuid
+          description: Our terminal id. Exactly one of `terminalId`/`serialNumber` is required.
+        serialNumber:
+          type: string
+          description: The serial number printed on the terminal. Exactly one of `terminalId`/`serialNumber` is required.
+        requestId:
+          type: string
+          description: Your own idempotency key, unique to your account.
+          example: order-40218-sale-1
+        operation:
+          $ref: '#/components/schemas/PosTransactionOperation'
+        amountMinor:
+          type: integer
+          minimum: 1
+          description: The amount in minor units (e.g. `1999` is €19.99). Required by every operation except `BALANCE_INQUIRY` and `VERIFICATION`.
+          example: 1999
+        tipMinor:
+          type: integer
+          minimum: 0
+          description: Tip amount in minor units, added on top of `amountMinor`.
+          example: 200
+        currency:
+          type: string
+          description: ISO 4217 3-letter currency code. Required alongside `amountMinor`.
+          example: EUR
+        parentOrderCode:
+          type: string
+          description: The `result.orderCode` of the transaction being acted on. Required by `INCREMENT_PREAUTH`, `CAPTURE`, `REVERSAL` and `REFUND`.
+        chargingSessionId:
+          type: string
+          maxLength: 128
+          description: Correlates several card operations in one EV charging session. Optional on every operation; required only by a terminal configured as a charge point, which enforces this itself.
+        waitSeconds:
+          type: integer
+          minimum: 0
+          description: How long to hold the HTTP reply open. Omit to hold for the deployment's configured maximum; send `0` to get an immediate `202` and poll instead. Never shortens the request's own three-minute delivery window.
+        callbackUrl:
+          type: string
+          format: uri
+          description: A public HTTPS URL to receive the outcome instead of holding the connection open. Overrides `waitSeconds` when both are sent.
+
+    PosTransactionResult:
+      type: object
+      description: The terminal's own outcome document, stored and returned exactly as reported. `null` until the request reaches `ANSWERED`.
+      additionalProperties: true
+      properties:
+        responseCode:
+          type: string
+          description: The card outcome — `"00"` is approved, anything else is the terminal's decline or abort code.
+          example: '00'
+        responseMessage:
+          type: string
+          description: Human-readable detail from the terminal, often including the card entry method and the RRN.
+        orderCode:
+          type: string
+          description: This transaction's own order code. Save it — it is what you pass as `parentOrderCode` on a later capture, reversal, increment or refund.
+        authCode:
+          type: string
+          description: Issuer authorization (approval) code.
+        refNum:
+          type: string
+          description: The terminal's own reference number for this operation.
+        transactionId:
+          type: string
+          description: The terminal's transaction reference.
+        transactionDateTime:
+          type: string
+          description: The terminal's own local timestamp for the operation, passed through exactly as reported (unlike every other timestamp on this document, which is UTC).
+          example: '2026-08-23T10:30:00+03:00'
+        amountMinor:
+          type: integer
+          description: The amount actually processed, in minor units — echoed back from the request, or set by the terminal on a partial outcome.
+
+    PosTransactionDocument:
+      type: object
+      description: A POS transaction request and, once available, its outcome.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: This row's own id. Use it on `GET /pos-transactions/{id}` — not `requestId`, your own idempotency key.
+        requestId:
+          type: string
+          description: Your idempotency key, echoed back unchanged.
+        terminalEntityId:
+          type: string
+          format: uuid
+          description: The terminal this request was resolved to.
+        status:
+          type: string
+          enum: [DISPATCHED, IN_PROGRESS, ANSWERED, EXPIRED, UNKNOWN]
+          description: The delivery lifecycle — not the card outcome. See the create operation's description for what each value means.
+        operation:
+          $ref: '#/components/schemas/PosTransactionOperation'
+        amountMinor:
+          type: integer
+          description: The amount requested, in minor units.
+        tipMinor:
+          type: integer
+          description: The tip requested, in minor units.
+        currencyCode:
+          type: string
+          description: ISO 4217 3-letter currency code.
+        parentOrderCode:
+          type: string
+          description: The prior transaction's order code this request acted on, when applicable.
+        chargingSessionId:
+          type: string
+          description: The EV charging session this request belongs to, when supplied.
+        refusalReason:
+          type: string
+          description: Why the terminal declined to run this request, when it declined. Null when nothing refused it.
+        dialect:
+          type: string
+          enum: [CANONICAL, VIVA]
+          description: Which wire format the requestor used — the callback (and, for `VIVA`, the held-open reply) is rendered back in this same dialect.
+        result:
+          $ref: '#/components/schemas/PosTransactionResult'
+        created:
+          type: string
+          description: When this request was recorded, as a UTC timestamp with no offset.
+        expiresAt:
+          type: string
+          description: When the delivery window (three minutes from `created`) closes, as a UTC timestamp with no offset.
+        answeredAt:
+          type: string
+          description: When the terminal reported an outcome, as a UTC timestamp with no offset. Null until then.
+
+    PosTransactionDocumentWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/PosTransactionDocument'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    PosTransactionsPage:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PosTransactionDocumentWithPermissions'
+        totalCount:
+          type: integer
+        totalElements:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+        hasNext:
+          type: boolean
+        hasPrevious:
+          type: boolean
+        offset:
+          type: integer
+        facets:
+          type: array
+          items: {}
+          description: Empty for this list — it narrows only by the explicit `terminalId`/`status` query parameters above.
+        columns:
+          type: array
+          items: {}
+        permissions:
+          $ref: '#/components/schemas/Permissions'
+
+    PosTransactionRefusal:
+      type: object
+      description: The standard error envelope, with the refusal reason as `message`.
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+          description: One of the refusal reasons the create operation documents.
+
+    CardAcceptorAddress:
+      type: object
+      required: [country, city]
+      properties:
+        country:
+          type: string
+          pattern: ^[A-Z]{2}$
+          description: ISO 3166-1 alpha-2 country code.
+          example: IE
+        city:
+          type: string
+        cityShort:
+          type: string
+          maxLength: 13
+          description: Abbreviated city name for card-network messages with tighter length limits.
+        state:
+          type: string
+          description: State or province, when the country uses one.
+        county:
+          type: string
+        postCode:
+          type: string
+          maxLength: 10
+        streetAddress:
+          type: string
+          maxLength: 48
+
+    ContactInfo:
+      type: object
+      properties:
+        websiteUrl:
+          type: string
+          maxLength: 255
+        phoneNumber:
+          type: string
+          maxLength: 13
+        customerSupportPhoneNumber:
+          type: string
+          maxLength: 13
+        email:
+          type: string
+        additional:
+          type: string
+          maxLength: 25
+          description: Free-text additional contact detail.
+
+    Location:
+      type: object
+      required: [name, address, contactInfo]
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        accountId:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+        status:
+          type: string
+          readOnly: true
+        acceptorName:
+          type: string
+          readOnly: true
+          description: The owning account's card-acceptor name, resolved for display; not settable here.
+        address:
+          $ref: '#/components/schemas/CardAcceptorAddress'
+        contactInfo:
+          $ref: '#/components/schemas/ContactInfo'
+        created:
+          type: string
+          readOnly: true
+        updated:
+          type: string
+          readOnly: true
+
+    LocationWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/Location'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    LocationsPage:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationWithPermissions'
+        totalCount:
+          type: integer
+        totalElements:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+        hasNext:
+          type: boolean
+        hasPrevious:
+          type: boolean
+        offset:
+          type: integer
+        facets:
+          type: array
+          items: {}
+          description: Facet metadata Vinr's own dashboard uses to render filter dropdowns (`status`, `city`, `state`, `country`, `created`); safe to ignore in an API integration.
+        columns:
+          type: array
+          items: {}
+        permissions:
+          $ref: '#/components/schemas/Permissions'
+
+    TerminalOutputCapability:
+      type: string
+      enum: [UNKNOWN, NONE, PRINTING_ONLY, DISPLAY_ONLY, PRINTING_AND_DISPLAY]
+
+    TerminalLocationType:
+      type: string
+      enum: [ON_PREMISES, OFF_PREMISES, OFF_PREMISES_CARDHOLDER, NOT_USED, ON_PREMISES_CARDHOLDER, ADDITIONAL]
+      description: Where the terminal is deployed relative to the merchant's premises, in card-network terms.
+
+    TerminalCatLevel:
+      type: string
+      enum: [NOT_CAT, LEVEL1, LEVEL2, LEVEL3, LEVEL4, LEVEL6, LEVEL7, MPOS]
+      description: Cardholder-Activated Terminal level, in card-network terms. `NOT_CAT` for an ordinary attended terminal.
+
+    TerminalProfile:
+      type: object
+      description: The terminal's card-network capability profile — sent once at creation and read back on every response.
+      properties:
+        magstripeReadCapable:
+          type: boolean
+        EMVReadCapable:
+          type: boolean
+        contactlessReadCapable:
+          type: boolean
+        keyEntryCapable:
+          type: boolean
+        OCRReadCapable:
+          type: boolean
+        QRReadCapable:
+          type: boolean
+          description: Mastercard Merchant Presented QR (MPQR) support.
+        BarcodeReadCapable:
+          type: boolean
+          description: Mastercard Merchant Presented QR (MPQR) support.
+        partialAuthorizationCapable:
+          type: boolean
+        mPOS:
+          type: boolean
+        attended:
+          type: boolean
+        purchaseAmountOnlyApproval:
+          type: boolean
+        pinEntry:
+          type: boolean
+        maxPINCharacters:
+          type: integer
+          minimum: 4
+          maximum: 12
+          default: 4
+        outputCapability:
+          $ref: '#/components/schemas/TerminalOutputCapability'
+        TleCompliant:
+          type: boolean
+          description: Certified for Terminal Line Encryption.
+        UkptDukptCompliant:
+          type: boolean
+          description: Certified for Unique/Derived Key Per Terminal.
+        singleTapCapable:
+          type: boolean
+        terminalLocation:
+          $ref: '#/components/schemas/TerminalLocationType'
+        catLevel:
+          $ref: '#/components/schemas/TerminalCatLevel'
+
+    TerminalRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        terminalId:
+          type: string
+          description: The 8-character terminal id (TID).
+        name:
+          type: string
+          description: Nullable human label for this terminal.
+        locationId:
+          type: string
+          format: uuid
+          readOnly: true
+        locationName:
+          type: string
+          readOnly: true
+          description: Present only on the account-wide terminal list.
+        status:
+          type: string
+          readOnly: true
+        terminalSerialNo:
+          type: string
+        terminalCPUSerialNo:
+          type: string
+          format: byte
+          description: The device's CPU serial number, base64-encoded.
+        deassociatedAt:
+          type: string
+          readOnly: true
+          description: When this terminal was last removed from a location, if it ever was.
+        profile:
+          $ref: '#/components/schemas/TerminalProfile'
+        externalPosEnabled:
+          type: boolean
+          readOnly: true
+          description: Whether cloud-initiated POS transactions may run on this terminal. Read-only here; set it through `PATCH .../external-pos`.
+        acceptanceProfile:
+          type: string
+          enum: [RETAIL, EV_CHARGING]
+          readOnly: true
+          description: Null means this terminal inherits its location's profile. Read-only here; set it through `PATCH .../acceptance-profile`.
+        allowedMccs:
+          type: array
+          readOnly: true
+          items:
+            type: string
+          description: Empty means this terminal inherits its location's list. Read-only here; set it through `PATCH .../allowed-mccs`.
+        created:
+          type: string
+          readOnly: true
+        updated:
+          type: string
+          readOnly: true
+
+    TerminalRecordWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/TerminalRecord'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    TerminalsPage:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TerminalRecordWithPermissions'
+        totalCount:
+          type: integer
+        totalElements:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        totalPages:
+          type: integer
+        hasNext:
+          type: boolean
+        hasPrevious:
+          type: boolean
+        offset:
+          type: integer
+        facets:
+          type: array
+          items: {}
+          description: Facet metadata Vinr's own dashboard uses to render filter dropdowns (`status`, `location`, `created`); safe to ignore in an API integration.
+        columns:
+          type: array
+          items: {}
+        permissions:
+          $ref: '#/components/schemas/Permissions'
+
+    TerminalNamePatch:
+      type: object
+      properties:
+        name:
+          type: string
+          description: A blank value clears the name to null.
+
+    ManualEnrollmentRequest:
+      type: object
+      required: [serialNumber]
+      properties:
+        serialNumber:
+          type: string
+        apiKey:
+          type: string
+          description: A pre-issued device API key to keep, in the `api_` + 32 hex characters shape. Leave blank to have Vinr generate one.
+
+    ManualEnrollmentResponse:
+      type: object
+      properties:
+        terminal:
+          $ref: '#/components/schemas/TerminalRecord'
+        apiKey:
+          type: string
+          description: The device's API key. Shown once, here — store it, it cannot be read back later.
+
+    ManualEnrollmentConflict:
+      type: object
+      description: The shape returned specifically by a duplicate-serial `409` on this route (not the standard error envelope used elsewhere in this API).
+      properties:
+        error:
+          type: string
+          example: 'Terminal serial number is already active: N86-0021938'
+
+    ActivateDeviceResponse:
+      type: object
+      properties:
+        code:
+          type: string
+          description: The 6-digit activation code to enter on the device.
+          example: '246810'
+        expiresAt:
+          type: string
+          description: When the code stops being redeemable, 15 minutes after it was minted.
+
+    AccountTerminalSettings:
+      type: object
+      required: [defaultLanguage, countryCode, currencyCode]
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        accountId:
+          type: string
+          format: uuid
+          readOnly: true
+        defaultLanguage:
+          type: string
+          description: BCP 47 language-region tag, e.g. `en-IE`.
+          example: en-IE
+        countryCode:
+          type: string
+          description: ISO 3166-1 alpha-2 country code.
+          example: IE
+        currencyCode:
+          type: string
+          description: ISO 4217 alpha-3 currency code.
+          example: EUR
+        receiptHeader:
+          type: string
+        receiptFooter:
+          type: string
+        transactionTimeout:
+          type: integer
+          description: Seconds a terminal waits for the cardholder before abandoning a transaction.
+        maxPinLength:
+          type: integer
+        maxCashbackAmount:
+          type: integer
+          description: In minor units.
+        minPurchaseAmount:
+          type: integer
+          description: In minor units.
+        minHoldAmount:
+          type: integer
+          description: In minor units.
+        captureDelay:
+          type: integer
+          description: Seconds between authorization and Vinr's normal capture cycle.
+        tipsEnabled:
+          type: boolean
+        tipPresets:
+          type: string
+          description: Preset tip amounts the terminal offers, in the terminal's own encoded form.
+        cashbackEnabled:
+          type: boolean
+        randomizePinPad:
+          type: boolean
+        contactlessLimitNoCdcvm:
+          type: string
+          description: Contactless limit above which a cardholder verification method is required.
+        cvmRequiredLimit:
+          type: string
+        txPurchase:
+          type: boolean
+        txReverse:
+          type: boolean
+        txTips:
+          type: boolean
+        txRefund:
+          type: boolean
+        txBalance:
+          type: boolean
+        txPreAuth:
+          type: boolean
+          description: Whether preauthorization (and therefore `INCREMENT_PREAUTH`) is supported.
+        txCapture:
+          type: boolean
+          description: Whether a separate capture step is supported.
+        txVerification:
+          type: boolean
+        txCashback:
+          type: boolean
+        txMoto:
+          type: boolean
+          description: Mail-order/telephone-order transactions.
+        schemeVisa:
+          type: boolean
+        schemeMastercard:
+          type: boolean
+        schemeUnionpay:
+          type: boolean
+        schemeAmex:
+          type: boolean
+        timezone:
+          type: string
+        dateFormat:
+          type: string
+        timeFormat:
+          type: string
+        datetimeFormat:
+          type: string
+        use24HourFormat:
+          type: boolean
+        statisticsReportsPerDay:
+          type: integer
+          minimum: 0
+          maximum: 24
+        created:
+          type: string
+          readOnly: true
+        updated:
+          type: string
+          readOnly: true
+
+    AccountTerminalSettingsWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/AccountTerminalSettings'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    LocationTerminalSettings:
+      type: object
+      description: The same fields as the account-level document, but every one is an optional override — absent means inherit.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        locationId:
+          type: string
+          format: uuid
+          readOnly: true
+        accountId:
+          type: string
+          format: uuid
+          readOnly: true
+        defaultLanguage:
+          type: string
+        countryCode:
+          type: string
+        currencyCode:
+          type: string
+        receiptHeader:
+          type: string
+        receiptFooter:
+          type: string
+        transactionTimeout:
+          type: integer
+        maxPinLength:
+          type: integer
+        maxCashbackAmount:
+          type: integer
+        minPurchaseAmount:
+          type: integer
+        minHoldAmount:
+          type: integer
+        captureDelay:
+          type: integer
+        tipsEnabled:
+          type: boolean
+        tipPresets:
+          type: string
+        cashbackEnabled:
+          type: boolean
+        randomizePinPad:
+          type: boolean
+        acceptanceProfile:
+          type: string
+          enum: [RETAIL, EV_CHARGING]
+          description: No account-level default exists above this one; unset at both this level and the terminal composes to `RETAIL`.
+        allowedMccs:
+          type: array
+          items:
+            type: string
+          description: This location's own allowed-MCC rows — a three-state field, see the `PATCH` operation's description.
+        contactlessLimitNoCdcvm:
+          type: string
+        cvmRequiredLimit:
+          type: string
+        txPurchase:
+          type: boolean
+        txReverse:
+          type: boolean
+        txTips:
+          type: boolean
+        txRefund:
+          type: boolean
+        txBalance:
+          type: boolean
+        txPreAuth:
+          type: boolean
+        txCapture:
+          type: boolean
+        txVerification:
+          type: boolean
+        txCashback:
+          type: boolean
+        txMoto:
+          type: boolean
+        schemeVisa:
+          type: boolean
+        schemeMastercard:
+          type: boolean
+        schemeUnionpay:
+          type: boolean
+        schemeAmex:
+          type: boolean
+        timezone:
+          type: string
+        dateFormat:
+          type: string
+        timeFormat:
+          type: string
+        datetimeFormat:
+          type: string
+        use24HourFormat:
+          type: boolean
+        statisticsReportsPerDay:
+          type: integer
+          minimum: 0
+          maximum: 24
+        created:
+          type: string
+          readOnly: true
+        updated:
+          type: string
+          readOnly: true
+
+    LocationTerminalSettingsWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/LocationTerminalSettings'
+        - type: object
+          properties:
+            permissions:
+              $ref: '#/components/schemas/Permissions'
+
+    LocationTerminalUser:
+      type: object
+      required: [displayName, role, pin]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Generated when omitted on a `PUT`; may also be set explicitly and must then be unique within the list.
+        locationId:
+          type: string
+          format: uuid
+          readOnly: true
+        accountId:
+          type: string
+          format: uuid
+          readOnly: true
+        userId:
+          type: string
+          description: The id an operator types in on the terminal. Defaults to `id` when omitted; must be unique within the list.
+          example: jane
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [supervisor, cashier]
+        pin:
+          type: string
+          pattern: ^[0-9]{4}$
+          description: Exactly 4 digits. Returned in the clear on every read — there is no masked variant.
+          example: '1234'
+        active:
+          type: boolean
+          description: Defaults to `true` when omitted.
+        created:
+          type: string
+          readOnly: true
+        updated:
+          type: string
+          readOnly: true
+
+    ValidationErrorResponse:
+      type: object
+      description: Bean-validation failure on the request body.
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Validation Failed
+        violations:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+    GenericErrorResponse:
+      type: object
+      description: The standard error envelope used everywhere in this API outside of `POST /pos-transactions` refusals and the manual-enrollment serial conflict.
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string

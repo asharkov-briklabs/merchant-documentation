@@ -1,0 +1,48 @@
+---
+title: OpenCart
+description: Install and configure the VINR extension for OpenCart, offer VINR payment methods at checkout, refund from the admin, test, and go live.
+status: confirmed
+questions: ["Q-PLUG-06", "Q-PLUG-01"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+The VINR extension for OpenCart adds VINR as a payment extension. VINR engineering is confirming the
+supported OpenCart versions (3.x and 4.x), the download location and the integration type; this
+page states the confirmed details as they arrive.
+
+## Install
+
+1. Upload the extension package in **Extensions → Installer**, then enable it under
+   **Extensions → Extensions → Payments**.
+2. Edit the extension: paste your VINR [API key](/docs/developers/api-keys), your checkout
+   configuration id if any, the order statuses to set on success and failure, and the geo zones it
+   applies to.
+3. Keep **Test** mode until verified, then switch to **Live**.
+
+## What the shopper sees
+
+VINR appears among the payment methods at checkout; the shopper pays on `checkout.vinr.com` or in
+embedded card fields, and the order status changes once the extension has verified the result with
+VINR.
+
+## Refunds
+
+Refund from the order's **Refund** action in the admin; the extension sends it to VINR's
+[Transactions API](/api-reference/transaction-operations).
+
+## Testing and go-live
+
+Test with a low-value live order you then refund — the sandbox is not open yet — and run the
+[go-live checklist](/docs/get-started/go-live/checklist).
+
+## Troubleshooting
+
+See [Troubleshooting](/docs/developers/troubleshooting); include the extension and OpenCart versions when you
+contact [support](/docs/support).
+
+## Related
+
+- [All plugins](/docs/payments/plugins)
+- [Checkout](/docs/payments/checkout)
+- [Refunds](/docs/payments/operations/refunds)

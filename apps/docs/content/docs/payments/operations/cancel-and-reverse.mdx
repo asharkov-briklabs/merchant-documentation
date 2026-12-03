@@ -1,0 +1,304 @@
+---
+title: "Cancel and reverse"
+description: "Release an authorization you no longer intend to capture."
+status: verified
+source: "https://docs.vinr.com/docs/payments/operations/cancel-and-reverse"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+**Available with the [Direct API](/docs/payments/direct-api).** A hosted checkout or
+Elements payment is released through the same calls once you hold its `transactionRef`. See
+[Reverse a checkout, Elements or in-person payment](#reverse-a-checkout-elements-or-in-person-payment)
+below. An in-person payment has its own equivalent, covered on the
+[Cloud POS refunds and reversals](/docs/payments/in-person/cloud-pos/refunds) page.
+
+An authorization reserves funds on the cardholder's account until you capture it, it
+expires, or you release it yourself. Release it as soon as you know you won't be taking the
+money. For example, an order gets cancelled, stock falls through, or a customer changes their mind. The
+hold then comes off the card promptly instead of sitting until the scheme's own timeout.
+
+VINR gives you two ways to release a hold. Which one applies depends on how much of the
+authorization you want back.
+
+<Callout type="info">
+A `transactionRef` from an authorization that has not yet been captured.
+</Callout>
+
+## Cancel — release the whole authorization
+
+[`cancelAuthorization`](/api-reference/authorizations#cancel-fully-reverse-an-authorization) is a one-call
+shorthand for a full reversal: no body, no amount to compute. Use it when you're releasing
+the entire authorized amount and capture hasn't started.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .POST(HttpRequest.BodyPublishers.ofString(""))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 4550, "currency": "EUR" }
+}
+```
+
+Cancel is not valid once capture has started. It's also not valid for an authorization you've
+already started capturing in stages (multi-clearing). Reverse the exact remaining amount
+with `reverseAuthorization` instead (below).
+
+## Reverse — release all or part of the hold
+
+[`reverseAuthorization`](/api-reference/authorizations#reverse-partially-or-fully-an-authorization) takes an
+explicit `amount` and works before the authorization has cleared:
+
+- **Amount equals the full authorized amount** — the whole hold is released. This is the same
+  outcome as `cancelAuthorization`.
+- **Amount is less than the authorized amount** — a partial reversal. The difference comes
+  off the cardholder's hold immediately. The authorization stays open for the remaining
+  amount. You can still capture or reverse that remainder later.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{ "amount": { "value": 1500, "currency": "EUR" } }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 1500,
+      "currency": "EUR"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1500,
+            "currency": "EUR",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1500,
+      'currency' => 'EUR'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1500,
+        "currency": "EUR"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1500,
+        "currency": "EUR"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 1500, "currency": "EUR" }
+}
+```
+
+The `amount` you send can never exceed the currently authorized (uncaptured) amount.
+
+### Reversing a multi-clearing authorization
+
+Once you've started capturing an authorization in stages (see [multiple partial
+captures](/docs/payments/scenarios/capture#multiple-partial-captures-multi-clearing)), only one
+reversal is allowed against it. It must cover **exactly** the remaining, not-yet-captured
+amount. You can't partially reverse a multi-clearing authorization down further. You also
+can't reverse it at all while a capture in the sequence is still in flight.
+
+## What happens to the customer's hold
+
+Both calls tell the issuing bank to release the reserved funds at once. A payment you cancel or
+reverse before it clears never clears. The issuing bank decides when those funds actually
+reappear as available balance on the cardholder's account. VINR doesn't control that
+timeline. Most issuers clear a reversal within a few days, some
+sooner.
+
+## Reverse a checkout, Elements or in-person payment
+
+A hosted-checkout session's result and an Elements intent's read return the payment's
+`transactionRef` once it has succeeded. You can use it to reverse the payment before it clears.
+Call the Transactions API's [`reverseTransaction`](/api-reference/transaction-operations#reverse-a-transaction).
+Once the transaction carries clearing data, a reversal returns `409`;
+[refund](/docs/payments/operations/refunds) it instead.
+See [Reverse before clearing starts](/docs/payments/operations/refunds#reverse-before-clearing-starts).
+An authorization you held on purpose
+([`captureMethod`](/docs/payments/scenarios/capture#hold-a-checkout-payment)) can also be released with
+`cancelAuthorization` or `reverseAuthorization` as above. For a payment whose result did not carry a
+`transactionRef`, [find it](/docs/payments/operations/find-a-payment) first. A terminal also has its
+own POS-level reversal; see [Refunds and reversals](/docs/payments/in-person/cloud-pos/refunds).
+
+## Next steps
+
+<Cards>
+<Card title="Refunds" href="/docs/payments/operations/refunds">For money that's already been captured, a reversal is the wrong tool; use a refund instead.</Card>
+<Card title="Response codes" href="/docs/developers/response-codes">For what a non-`2xxx` code on these calls means.</Card>
+</Cards>
+
+
+## Related
+
+- [Adjust an authorization](/docs/payments/scenarios/adjust-authorization) if you want to
+  change the amount rather than release it.

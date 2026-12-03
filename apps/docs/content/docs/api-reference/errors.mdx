@@ -1,162 +1,168 @@
 ---
 title: Errors
-description: The structured error object and every error type VINR returns.
-priority: "P1"
-lastUpdated: "2026-05-30"
+description: How each VINR API reports an error — the Payments API's 200-with-a-code model, and the HTTP-status envelopes of the Checkout, Transactions and In-person APIs.
+priority: "P0"
+lastUpdated: "2026-10-08"
 ---
 
-Every failed VINR API call returns a consistent, machine-readable error object alongside a meaningful HTTP status code. This page documents that object, the full set of error types and codes, and patterns for handling them reliably in production.
+VINR's APIs report errors in two different ways. Know which API you are calling before you write
+error-handling code against it.
 
-## HTTP status codes
-
-VINR follows conventional HTTP semantics. The status code tells you the *class* of failure; the JSON body tells you the specifics.
-
-| Status | Meaning | Retry? |
+| API | Processed outcome | Request errors |
 |---|---|---|
-| `200` / `201` | Success | — |
-| `400` | Invalid request — malformed JSON or failed validation | No (fix the request) |
-| `401` | Authentication failed — missing or invalid API key | No |
-| `402` | Payment required — the underlying charge was declined | Maybe (depends on decline reason) |
-| `403` | Forbidden — key lacks permission for this resource | No |
-| `404` | Resource not found | No |
-| `409` | Conflict — idempotency key reused with a different payload | No |
-| `422` | Unprocessable — request is valid but cannot be fulfilled in the current state | No |
-| `429` | Rate limited — too many requests | Yes (with backoff) |
-| `500` / `502` / `503` | Server error on VINR's side | Yes (with backoff) |
+| Payments API | Always **HTTP 200** with a numeric `code` | `400` validation, `401` auth, generic body for anything else |
+| Checkout API | Real HTTP status | `{ "error": { "code", "message", "details" } }` |
+| Transactions API | Real HTTP status | `{ "status", "error", "message" }` |
+| In-person API | Real HTTP status | `{ "status", "error", "message" }`, plus `violations[]` on validation failures |
 
-<Callout type="info">
-A `2xx` status always means the request succeeded. VINR never returns `200` with an error body, so you can branch on the status code before parsing.
-</Callout>
+Every response, success or error, carries a `Brik-Trace-Id` header — see
+[Request IDs](/api-reference/request-ids).
 
-## Error object
+## Payments API
 
-Failed responses return a single top-level `error` object. The fields are stable and safe to switch on programmatically.
+A **processed** transaction — approved or declined by the issuer — always comes back as HTTP 200 with a
+numeric `code`. A decline is not an HTTP error. See [Response codes](/api-reference/response-codes) for
+what each code means; this section is about requests VINR never got as far as attempting.
+
+<ApiExample
+  id="errors-payments-400"
+  title="Validation error"
+  method="POST"
+  path="/payments/authorization"
+  request={{
+    curl: `curl -X POST "https://edge.vinr.com/payments/authorization" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "method": { "card": { "pan": "4761739001011133", "expiry": "2712" } } }'`,
+  }}
+  response={`HTTP/1.1 400 Bad Request
+
+{ "reason": "Amount is mandatory" }`}
+/>
+
+**`400` — the request itself was invalid.** A required field was missing or a value failed
+validation. No transaction was attempted. The body is one of two shapes depending on how many fields
+failed:
+
+```json
+{ "reason": "Amount is mandatory" }
+```
+
+```json
+{ "reasons": ["Amount is mandatory", "Card number is mandatory"] }
+```
+
+**`401` — the `X-Api-Key` header was missing or wasn't recognized.** The body is empty.
+
+**Any other HTTP status** — malformed JSON, an invalid enum value, or an unhandled server error —
+carries a generic body:
 
 ```json
 {
-  "error": {
-    "type": "card_error",
-    "code": "card_declined",
-    "decline_code": "insufficient_funds",
-    "message": "The card was declined due to insufficient funds.",
-    "param": "payment_method",
-    "doc_url": "https://docs.vinr.com/docs/api-reference/errors#card_declined",
-    "request_id": "req_8Fq2zX1m4Kd",
-    "resource": "pay_3Nf0kLp9aQ"
-  }
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "invalidValue": "not-a-currency",
+  "path": "amount.currency"
 }
 ```
 
-<TypeTable
-  type={{
-    type: { type: "string", description: "High-level category: api_error, card_error, validation_error, authentication_error, rate_limit_error, idempotency_error, or invalid_request_error" },
-    code: { type: "string", description: "Stable, granular machine code. Always present. Switch on this, never on message." },
-    decline_code: { type: "string", description: "Issuer decline reason. Present only when code is card_declined.", default: "undefined" },
-    message: { type: "string", description: "Human-readable explanation. Safe to log; do not show raw to end users." },
-    param: { type: "string", description: "The request field that caused a validation_error.", default: "undefined" },
-    doc_url: { type: "string", description: "Deep link to documentation for this code.", default: "undefined" },
-    request_id: { type: "string", description: "Unique ID for the request. Include this when contacting support." },
-    resource: { type: "string", description: "ID of the affected resource, when applicable (e.g. pay_…).", default: "undefined" },
+`invalidValue` and `path` are present only when VINR knows what failed to parse and where. `traceId`
+equals the `Brik-Trace-Id` header.
+
+### Processor errors are still HTTP 200
+
+A capture that cannot be performed, an increment on a closed authorization, a `transactionRef` that
+doesn't exist — these are *processed* outcomes, returned as HTTP 200 with a `7xxx` code and a
+human-readable `additionalDetails`. Always branch on `code`, never on the HTTP status alone.
+
+## Checkout API
+
+Every `/checkout/*` call uses a real HTTP status, and every error response has the same envelope:
+
+```json
+{ "error": { "code": "PAYMENT_FAILED", "message": "Payment failed", "details": {} } }
+```
+
+`error.code` determines the HTTP status — always the same status for the same code:
+
+| HTTP status | `error.code` |
+|---|---|
+| `400` | `BAD_REQUEST` — also returned by `GET /checkout/session/{id}/result` while the session has not reached `completed` |
+| `404` | `NOT_FOUND` |
+| `406` | `PAYMENT_FAILED` — the attempt was declined or rejected, or the intent's attempt limit (3) was reached |
+| `500` | `INTERNAL_ERROR`, `TOKEN_DECRYPTION_FAILED`, `ENCRYPTION_ERROR`, `APPLE_PAY_DECRYPTION_ERROR` |
+| `503` | `CONFIGURATION_ERROR`, `CERTIFICATE_ERROR` |
+
+`error.details` carries extra context that depends on `code` — often just the `sessionId`, sometimes
+an empty object.
+
+<ApiExample
+  id="errors-checkout-404"
+  title="Checkout error envelope"
+  method="GET"
+  path="/checkout/session/{id}/result"
+  request={{
+    curl: `curl "https://edge.vinr.com/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result"`,
   }}
+  response={`HTTP/1.1 404 Not Found
+
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Resource not found",
+    "details": { "sessionId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f" }
+  }
+}`}
 />
 
-## Error types and codes
+## Transactions API
 
-The `type` field groups errors into categories. The `code` field is the value you should branch on.
+A standard envelope on every error, with the HTTP status repeated in the body:
 
-| `type` | Common `code` values | Status |
-|---|---|---|
-| `authentication_error` | `invalid_api_key`, `expired_api_key` | `401` |
-| `invalid_request_error` | `resource_missing`, `unknown_parameter`, `livemode_mismatch` | `400` / `404` |
-| `validation_error` | `parameter_missing`, `parameter_invalid`, `amount_too_small` | `400` |
-| `card_error` | `card_declined`, `expired_card`, `incorrect_cvc`, `processing_error` | `402` |
-| `idempotency_error` | `idempotency_key_in_use`, `idempotency_payload_mismatch` | `409` |
-| `rate_limit_error` | `too_many_requests` | `429` |
-| `api_error` | `internal_error`, `service_unavailable` | `5xx` |
-
-### Card decline codes
-
-When `code` is `card_declined`, inspect `decline_code` to decide whether a retry could ever succeed.
-
-| `decline_code` | Meaning | Customer action |
-|---|---|---|
-| `insufficient_funds` | Not enough balance | Try another card |
-| `do_not_honor` | Issuer rejected without detail | Contact issuing bank |
-| `lost_card` / `stolen_card` | Card reported compromised | Use a different card |
-| `authentication_required` | 3DS challenge needed | Complete authentication, then retry |
-| `expired_card` | Card past expiry | Update card details |
-
-<Callout type="warn">
-Never surface `decline_code` or the raw `message` directly to a cardholder. Issuer reason codes are intentionally vague to prevent fraud probing. Show a generic "Your card was declined" message and prompt for an alternative method.
-</Callout>
-
-## Handling errors
-
-The SDK throws a typed `VinrError` you can narrow on `type` and `code`. The example below distinguishes permanent failures from retryable ones.
-
-```ts
-import { Vinr, VinrError } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-async function charge() {
-  try {
-    return await vinr.payments.create({
-      amount: 1000,
-      currency: 'EUR',
-      returnUrl: 'https://shop.example.com/return',
-    });
-  } catch (err) {
-    if (err instanceof VinrError) {
-      switch (err.type) {
-        case 'card_error':
-          // Surface a generic message; log the precise reason.
-          console.warn(`Declined (${err.decline_code}) req=${err.request_id}`);
-          throw new Error('Your card was declined. Please try another method.');
-        case 'rate_limit_error':
-        case 'api_error':
-          // Transient — caller should retry with backoff.
-          throw err;
-        default:
-          // Programming or auth error — do not retry.
-          console.error(`Unrecoverable: ${err.code} (${err.message})`);
-          throw err;
-      }
-    }
-    throw err;
-  }
-}
+```json
+{ "status": 400, "error": "Bad Request", "message": "amount.currency must match the original transaction currency EUR" }
 ```
 
-### Retrying safely
+| Status | Meaning |
+|---|---|
+| `400` | A query parameter could not be parsed, or a request body failed the operation's checks (the message names which). |
+| `401` | Key missing, unrecognized, or lacking the `MANAGE` surface. Empty body. |
+| `403` | The key's role does not permit this action. **Plain-text body**, not JSON. |
+| `404` | Nothing at this id is visible to your scope — identical to a non-existent id, so the API cannot be used to probe for records outside your reach. |
+| `409` | The transaction has already been submitted for clearing and cannot be reversed; or a review transition is not reachable from the current status. |
+| `5xx` | A server-side failure; retry later or contact support with the time and your `txRef`. |
 
-Only retry `429` and `5xx` responses, and always retry with the *same* idempotency key so VINR can deduplicate. Use exponential backoff with jitter.
+## In-person API
 
-```ts
-async function withRetry<T>(fn: () => Promise<T>, max = 4): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      const retryable =
-        err instanceof VinrError &&
-        (err.type === 'rate_limit_error' || err.type === 'api_error');
-      if (!retryable || attempt >= max) throw err;
-      const delay = Math.min(2 ** attempt * 200, 4000) + Math.random() * 200;
-      await new Promise((r) => setTimeout(r, delay));
-    }
-  }
-}
-```
+The same envelope as the Transactions API, with two additions:
 
-<Callout type="info">
-The `request_id` is your fastest path to a resolution. When you open a support ticket, include it verbatim — it lets us trace the exact call through our logs without you sharing payloads.
-</Callout>
+- A validation failure returns `violations[]` naming each field:
 
-## Next steps
+  ```json
+  { "status": 400, "error": "Validation Failed", "violations": [{ "field": "address.country", "message": "must not be blank" }] }
+  ```
 
-<Cards>
-  <Card title="API Reference" href="/docs/api-reference" description="Endpoints, parameters, and the response envelope." />
-  <Card title="Idempotency" href="/docs/api-reference/idempotency" description="Make retries safe by deduplicating requests." />
-  <Card title="Troubleshooting" href="/docs/troubleshooting" description="Diagnose declines, webhook failures, and common integration issues." />
-</Cards>
+- `POST /pos-transactions` **refusals** put the reason in `message` and nothing else:
+
+| `message` | Status | When |
+|---|---|---|
+| `TERMINAL_NOT_FOUND` | `404` | Unknown terminal, or one outside your account |
+| `TERMINAL_NOT_ACTIVATED` | `409` | No active device bound to the terminal |
+| `EXTERNAL_POS_DISABLED` | `409` | Cloud POS has not been turned on for the terminal |
+| `TERMINAL_BUSY` | `409` | Another request is already open on this terminal |
+| `IDEMPOTENCY_MISMATCH` | `409` | Your `requestId` was reused with a different payload |
+| `UNKNOWN_OPERATION` | `400` | `operation` is not a recognized value |
+| `MALFORMED_REQUEST` | `400` | Bad addressing, a missing or negative amount, an unusable currency, or a rejected `callbackUrl` |
+| `CALLBACKS_NOT_CONFIGURED` | `503` | `callbackUrl` was supplied but this environment has no callback delivery configured |
+
+See [POS transactions](/api-reference/pos-transactions) for the full semantics, including the
+difference between an `EXPIRED` and an `UNKNOWN` outcome.
+
+## Handling errors well
+
+- **Branch on the body, not only the status.** On the Payments API a 200 can be a decline or a
+  processor error; on the Checkout API a `406` is a normal customer-facing decline.
+- **Don't retry blindly.** See [Idempotency](/api-reference/idempotency) — most money-moving calls
+  on the Payments API are not safely retryable on a timeout.
+- **Log the `Brik-Trace-Id`** of every failed request so support can find it.
+- **Keep customer messages generic.** Never surface a response code, the issuer's message, or the
+  reason for a risk decline — see [Declines and retries](/docs/payments/operations/declines).

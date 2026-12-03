@@ -1,436 +1,2876 @@
 ---
-title: Terminals
-description: Manage VINR payment terminals — activate, assign, configure, and monitor your hardware fleet.
-priority: "P1"
-lastUpdated: "2026-05-31"
+title: "Terminals"
+description: "The physical payment terminals at a location, how a new one is put into service, and its per-device settings."
+api: "In-person API"
+generated: true
+priority: "P0"
 ---
 
-Terminals represent physical payment hardware in your fleet. Use this API to activate new devices,
-assign them to locations, push configuration changes, and trigger remote actions such as reboots or
-software updates. Each terminal reports its connectivity status and last-seen timestamp so you can
-monitor fleet health programmatically.
+A **terminal** is a physical payment device at a location. Its record describes the device's own shape — TID, serial
+numbers, card-network capability profile — while the operator settings that change how it takes payments
+(cloud POS on/off, acceptance profile, allowed merchant category codes) have their own `PATCH` routes.
 
-<Callout type="info">
-**Illustrative content.** Hand-authored to demonstrate the Standard/Advanced pattern; the production
-page will be generated from the VINR OpenAPI spec (roadmap item #1). Field names are representative.
-</Callout>
+Putting a device into service is two steps: create the terminal record, then mint an activation code with
+`POST .../activate-device` and enter it on the device. For stock you already hold, `POST .../manual-enrollments`
+does both in one call and returns the device API key once.
+
+Address a terminal by its `terminalId` or by the serial number printed on the box — never both, never neither.
+Guides: [Add and manage terminals](/docs/payments/in-person/setup/terminals), [Activate a terminal](/docs/payments/in-person/setup/activate).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>GET</code> [`/accounts/{accountId}/terminals`](#list-every-terminal-under-an-account) — List every terminal under an account
+- <code>GET</code> [`/accounts/{accountId}/locations/{locationId}/terminals`](#list-terminals-at-a-location) — List terminals at a location
+- <code>POST</code> [`/accounts/{accountId}/locations/{locationId}/terminals`](#create-a-terminal) — Create a terminal
+- <code>POST</code> [`/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments`](#enroll-a-terminal-by-serial-number-without-an-activation-code) — Enroll a terminal by serial number, without an activation code
+- <code>GET</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}`](#get-a-terminal) — Get a terminal
+- <code>PUT</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}`](#update-a-terminal) — Update a terminal
+- <code>PATCH</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}`](#rename-a-terminal) — Rename a terminal
+- <code>DELETE</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}`](#remove-a-terminal) — Remove a terminal
+- <code>PATCH</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location`](#move-a-terminal-to-another-location) — Move a terminal to another location
+- <code>PATCH</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos`](#turn-cloud-pos-on-or-off-for-a-terminal) — Turn cloud POS on or off for a terminal
+- <code>PATCH</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile`](#override-the-acceptance-profile-for-one-terminal) — Override the acceptance profile for one terminal
+- <code>PATCH</code> [`/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs`](#replace-a-terminals-allowed-merchant-category-codes) — Replace a terminal's allowed merchant category codes
+- <code>POST</code> [`/accounts/{accountId}/locations/{locationId}/activate-device`](#mint-an-activation-code-for-a-new-device-at-this-location) — Mint an activation code for a new device at this location
+
+</EndpointList>
 
 ## The terminal object
 
 <Attributes>
-  <Attribute name="id" type="string">
-    Unique identifier for the terminal, e.g. `term_3Nx8`.
-  </Attribute>
-  <Attribute name="model" type="string">
-    Hardware model identifier, e.g. `nexgo_n92`.
-  </Attribute>
-  <Attribute name="serialNumber" type="string">
-    Manufacturer serial number printed on the device.
-  </Attribute>
-  <Attribute name="status" type="enum">
-    One of `online`, `offline`, `needs_attention`, or `deactivated`.
-  </Attribute>
-  <Attribute name="locationId" type="string">
-    The identifier of the [location](/docs/api-reference/payments) the terminal is assigned to,
-    e.g. `loc_7Yz4`.
-  </Attribute>
-  <Attribute name="softwareVersion" type="string">
-    Firmware and application version string currently running on the device, e.g. `3.14.2`.
-  </Attribute>
-  <Attribute name="lastSeen" type="integer">
-    Unix timestamp of the most recent successful connection to the VINR cloud.
-  </Attribute>
-  <Attribute name="batteryLevel" type="integer | null">
-    Battery charge percentage from `0` to `100`. `null` for mains-powered devices that do not
-    report battery state.
-  </Attribute>
-  <Attribute name="createdAt" type="integer">
-    Unix timestamp when the terminal was first activated.
-  </Attribute>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="terminalId" type="string">
+
+The 8-character terminal id (TID).
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Nullable human label for this terminal.
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="locationName" type="string">
+
+Present only on the account-wide terminal list.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="status" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="terminalSerialNo" type="string">
+
+</Attribute>
+<Attribute name="terminalCPUSerialNo" type="string (base64)">
+
+The device's CPU serial number, base64-encoded.
+
+</Attribute>
+<Attribute name="deassociatedAt" type="string">
+
+When this terminal was last removed from a location, if it ever was.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="profile" type="object" expandable>
+
+The terminal's card-network capability profile — sent once at creation and read back on every response.
+
+<Attributes>
+<Attribute name="magstripeReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="EMVReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="contactlessReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="keyEntryCapable" type="boolean">
+
+</Attribute>
+<Attribute name="OCRReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="QRReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="BarcodeReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="partialAuthorizationCapable" type="boolean">
+
+</Attribute>
+<Attribute name="mPOS" type="boolean">
+
+</Attribute>
+<Attribute name="attended" type="boolean">
+
+</Attribute>
+<Attribute name="purchaseAmountOnlyApproval" type="boolean">
+
+</Attribute>
+<Attribute name="pinEntry" type="boolean">
+
+</Attribute>
+<Attribute name="maxPINCharacters" type="integer">
+
+Default: `4`.
+
+</Attribute>
+<Attribute name="outputCapability" type="enum">
+
+Possible values: `UNKNOWN`, `NONE`, `PRINTING_ONLY`, `DISPLAY_ONLY`, `PRINTING_AND_DISPLAY`.
+
+</Attribute>
+<Attribute name="TleCompliant" type="boolean">
+
+Certified for Terminal Line Encryption.
+
+</Attribute>
+<Attribute name="UkptDukptCompliant" type="boolean">
+
+Certified for Unique/Derived Key Per Terminal.
+
+</Attribute>
+<Attribute name="singleTapCapable" type="boolean">
+
+</Attribute>
+<Attribute name="terminalLocation" type="enum">
+
+Where the terminal is deployed relative to the merchant's premises, in card-network terms.
+
+Possible values: `ON_PREMISES`, `OFF_PREMISES`, `OFF_PREMISES_CARDHOLDER`, `NOT_USED`, `ON_PREMISES_CARDHOLDER`, `ADDITIONAL`.
+
+</Attribute>
+<Attribute name="catLevel" type="enum">
+
+Cardholder-Activated Terminal level, in card-network terms. `NOT_CAT` for an ordinary attended terminal.
+
+Possible values: `NOT_CAT`, `LEVEL1`, `LEVEL2`, `LEVEL3`, `LEVEL4`, `LEVEL6`, `LEVEL7`, `MPOS`.
+
+</Attribute>
 </Attributes>
 
-## Activate a terminal
+</Attribute>
+<Attribute name="externalPosEnabled" type="boolean">
 
-Pair a new device to your account using the activation code displayed on the terminal's setup screen.
-Optionally assign it to a location at activation time. On success the terminal is returned with
-`status: "online"`.
+Whether cloud-initiated POS transactions may run on this terminal. Read-only here; set it through `PATCH .../external-pos`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="acceptanceProfile" type="enum">
+
+Null means this terminal inherits its location's profile. Read-only here; set it through `PATCH .../acceptance-profile`.
+
+Possible values: `RETAIL`, `EV_CHARGING`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="allowedMccs" type="array of string">
+
+Empty means this terminal inherits its location's list. Read-only here; set it through `PATCH .../allowed-mccs`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="activate-terminal"
-  title="Activate a terminal"
-  method="POST"
-  path="/v1/terminals/activate"
-  request={{
-    curl: `curl -X POST https://api.vinr.com/v1/terminals/activate \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d activationCode=ACT-7X9K-2M4P \\
-  -d locationId=loc_7Yz4`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const terminal = await vinr.terminals.activate({
-  activationCode: 'ACT-7X9K-2M4P',
-  locationId: 'loc_7Yz4',
-});`,
-  }}
+  id="in-person-terminals-terminalrecord"
+  title="The terminal object"
+  request={{}}
   response={`{
-  "id": "term_3Nx8",
-  "model": "nexgo_n92",
-  "serialNumber": "SN-00482910",
-  "status": "online",
-  "locationId": "loc_7Yz4",
-  "softwareVersion": "3.14.2",
-  "lastSeen": 1748649600,
-  "batteryLevel": 87,
-  "createdAt": 1748649600
+  "terminalId": "A1B2C3D4",
+  "name": "Till 1",
+  "terminalSerialNo": "N86-0022014",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": false,
+    "OCRReadCapable": false,
+    "QRReadCapable": false,
+    "BarcodeReadCapable": false,
+    "partialAuthorizationCapable": false,
+    "mPOS": false,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "PRINTING_AND_DISPLAY",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  }
 }`}
 />
 
-## Retrieve a terminal
+## The terminal profile object
 
-Fetch a single terminal by its ID.
+The card-network capability profile, sent once at creation and read back on every response.
+
+The terminal's card-network capability profile — sent once at creation and read back on every response.
+
+<Attributes>
+<Attribute name="magstripeReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="EMVReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="contactlessReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="keyEntryCapable" type="boolean">
+
+</Attribute>
+<Attribute name="OCRReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="QRReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="BarcodeReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="partialAuthorizationCapable" type="boolean">
+
+</Attribute>
+<Attribute name="mPOS" type="boolean">
+
+</Attribute>
+<Attribute name="attended" type="boolean">
+
+</Attribute>
+<Attribute name="purchaseAmountOnlyApproval" type="boolean">
+
+</Attribute>
+<Attribute name="pinEntry" type="boolean">
+
+</Attribute>
+<Attribute name="maxPINCharacters" type="integer">
+
+Default: `4`.
+
+</Attribute>
+<Attribute name="outputCapability" type="enum">
+
+Possible values: `UNKNOWN`, `NONE`, `PRINTING_ONLY`, `DISPLAY_ONLY`, `PRINTING_AND_DISPLAY`.
+
+</Attribute>
+<Attribute name="TleCompliant" type="boolean">
+
+Certified for Terminal Line Encryption.
+
+</Attribute>
+<Attribute name="UkptDukptCompliant" type="boolean">
+
+Certified for Unique/Derived Key Per Terminal.
+
+</Attribute>
+<Attribute name="singleTapCapable" type="boolean">
+
+</Attribute>
+<Attribute name="terminalLocation" type="enum">
+
+Where the terminal is deployed relative to the merchant's premises, in card-network terms.
+
+Possible values: `ON_PREMISES`, `OFF_PREMISES`, `OFF_PREMISES_CARDHOLDER`, `NOT_USED`, `ON_PREMISES_CARDHOLDER`, `ADDITIONAL`.
+
+</Attribute>
+<Attribute name="catLevel" type="enum">
+
+Cardholder-Activated Terminal level, in card-network terms. `NOT_CAT` for an ordinary attended terminal.
+
+Possible values: `NOT_CAT`, `LEVEL1`, `LEVEL2`, `LEVEL3`, `LEVEL4`, `LEVEL6`, `LEVEL7`, `MPOS`.
+
+</Attribute>
+</Attributes>
 
 <ApiExample
-  id="retrieve-terminal"
-  title="Retrieve a terminal"
+  id="in-person-terminals-terminalprofile"
+  title="The terminal profile object"
+  request={{}}
+  response={`{}`}
+/>
+
+## List every terminal under an account
+
+<Endpoint method="GET" path="/accounts/{accountId}/terminals" auth={true} />
+
+<p className="api-guide-link">Guides: [Pagination](/docs/developers/pagination) · [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+Read-only, account-wide view across every location — writes stay on the location-scoped
+terminal routes below. Each row carries its own `locationId` and `locationName`. `query`
+matches terminal name, TID and serial number; the `location` filter takes one or more
+location ids.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="query" type="string">
+
+Free-text search, matched against the fields each list endpoint documents.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+Default: `0`.
+
+</Attribute>
+<Attribute name="size" type="integer">
+
+Default: `20`.
+
+</Attribute>
+<Attribute name="sortby" type="string">
+
+A sortable column key from this endpoint's response, optionally prefixed with `-` for descending.
+
+</Attribute>
+<Attribute name="location" type="array of string (UUID)">
+
+Narrow to one or more location ids.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `TerminalsPage`
+
+A page of terminals under the account, across every location.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-listaccountterminals"
+  title="List every terminal under an account"
   method="GET"
-  path="/v1/terminals/{id}"
+  path="/accounts/{accountId}/terminals"
   request={{
-    curl: `curl https://api.vinr.com/v1/terminals/term_3Nx8 \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `import { Vinr } from '@vinr/sdk';
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
 
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const terminal = await vinr.terminals.retrieve('term_3Nx8');`,
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
   }}
   response={`{
-  "id": "term_3Nx8",
-  "model": "nexgo_n92",
-  "serialNumber": "SN-00482910",
-  "status": "online",
-  "locationId": "loc_7Yz4",
-  "softwareVersion": "3.14.2",
-  "lastSeen": 1748649600,
-  "batteryLevel": 87,
-  "createdAt": 1748649600
+  "results": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "terminalId": "string",
+      "name": "string",
+      "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "locationName": "string",
+      "status": "string",
+      "terminalSerialNo": "string",
+      "terminalCPUSerialNo": "string",
+      "deassociatedAt": "string",
+      "profile": {
+        "magstripeReadCapable": true,
+        "EMVReadCapable": true,
+        "contactlessReadCapable": true,
+        "keyEntryCapable": true,
+        "OCRReadCapable": true,
+        "QRReadCapable": true,
+        "BarcodeReadCapable": true,
+        "partialAuthorizationCapable": true,
+        "mPOS": true,
+        "attended": true,
+        "purchaseAmountOnlyApproval": true,
+        "pinEntry": true,
+        "maxPINCharacters": 4,
+        "outputCapability": "UNKNOWN",
+        "TleCompliant": true,
+        "UkptDukptCompliant": true,
+        "singleTapCapable": true,
+        "terminalLocation": "ON_PREMISES",
+        "catLevel": "NOT_CAT"
+      },
+      "externalPosEnabled": true,
+      "acceptanceProfile": "RETAIL",
+      "allowedMccs": [
+        "string"
+      ],
+      "created": "string",
+      "updated": "string",
+      "permissions": {}
+    }
+  ],
+  "totalCount": 1,
+  "totalElements": 1,
+  "page": 1,
+  "pageSize": 1,
+  "totalPages": 1,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 1,
+  "facets": [],
+  "columns": [],
+  "permissions": {}
+}`}
+/>
+
+## List terminals at a location
+
+<Endpoint method="GET" path="/accounts/{accountId}/locations/{locationId}/terminals" auth={true} />
+
+<p className="api-guide-link">Guide: [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="query" type="string">
+
+Free-text search, matched against the fields each list endpoint documents.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+Default: `0`.
+
+</Attribute>
+<Attribute name="size" type="integer">
+
+Default: `20`.
+
+</Attribute>
+<Attribute name="sortby" type="string">
+
+A sortable column key from this endpoint's response, optionally prefixed with `-` for descending.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `TerminalsPage`
+
+A page of terminals at the location.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-listterminals"
+  title="List terminals at a location"
+  method="GET"
+  path="/accounts/{accountId}/locations/{locationId}/terminals"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "results": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "terminalId": "string",
+      "name": "string",
+      "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "locationName": "string",
+      "status": "string",
+      "terminalSerialNo": "string",
+      "terminalCPUSerialNo": "string",
+      "deassociatedAt": "string",
+      "profile": {
+        "magstripeReadCapable": true,
+        "EMVReadCapable": true,
+        "contactlessReadCapable": true,
+        "keyEntryCapable": true,
+        "OCRReadCapable": true,
+        "QRReadCapable": true,
+        "BarcodeReadCapable": true,
+        "partialAuthorizationCapable": true,
+        "mPOS": true,
+        "attended": true,
+        "purchaseAmountOnlyApproval": true,
+        "pinEntry": true,
+        "maxPINCharacters": 4,
+        "outputCapability": "UNKNOWN",
+        "TleCompliant": true,
+        "UkptDukptCompliant": true,
+        "singleTapCapable": true,
+        "terminalLocation": "ON_PREMISES",
+        "catLevel": "NOT_CAT"
+      },
+      "externalPosEnabled": true,
+      "acceptanceProfile": "RETAIL",
+      "allowedMccs": [
+        "string"
+      ],
+      "created": "string",
+      "updated": "string",
+      "permissions": {}
+    }
+  ],
+  "totalCount": 1,
+  "totalElements": 1,
+  "page": 1,
+  "pageSize": 1,
+  "totalPages": 1,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 1,
+  "facets": [],
+  "columns": [],
+  "permissions": {}
+}`}
+/>
+
+## Create a terminal
+
+<Endpoint method="POST" path="/accounts/{accountId}/locations/{locationId}/terminals" auth={true} />
+
+<p className="api-guide-link">Guide: [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Registers a terminal record ahead of
+provisioning a physical device to it — pair this with `POST .../activate-device` to bind a
+device. For a serial-backed device you already hold stock for, `POST .../manual-enrollments`
+does both steps in one call.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="terminalId" type="string">
+
+The 8-character terminal id (TID).
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Nullable human label for this terminal.
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="locationName" type="string">
+
+Present only on the account-wide terminal list.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="status" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="terminalSerialNo" type="string">
+
+</Attribute>
+<Attribute name="terminalCPUSerialNo" type="string (base64)">
+
+The device's CPU serial number, base64-encoded.
+
+</Attribute>
+<Attribute name="deassociatedAt" type="string">
+
+When this terminal was last removed from a location, if it ever was.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="profile" type="object" expandable>
+
+The terminal's card-network capability profile — sent once at creation and read back on every response.
+
+<Attributes>
+<Attribute name="magstripeReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="EMVReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="contactlessReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="keyEntryCapable" type="boolean">
+
+</Attribute>
+<Attribute name="OCRReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="QRReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="BarcodeReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="partialAuthorizationCapable" type="boolean">
+
+</Attribute>
+<Attribute name="mPOS" type="boolean">
+
+</Attribute>
+<Attribute name="attended" type="boolean">
+
+</Attribute>
+<Attribute name="purchaseAmountOnlyApproval" type="boolean">
+
+</Attribute>
+<Attribute name="pinEntry" type="boolean">
+
+</Attribute>
+<Attribute name="maxPINCharacters" type="integer">
+
+Default: `4`.
+
+</Attribute>
+<Attribute name="outputCapability" type="enum">
+
+Possible values: `UNKNOWN`, `NONE`, `PRINTING_ONLY`, `DISPLAY_ONLY`, `PRINTING_AND_DISPLAY`.
+
+</Attribute>
+<Attribute name="TleCompliant" type="boolean">
+
+Certified for Terminal Line Encryption.
+
+</Attribute>
+<Attribute name="UkptDukptCompliant" type="boolean">
+
+Certified for Unique/Derived Key Per Terminal.
+
+</Attribute>
+<Attribute name="singleTapCapable" type="boolean">
+
+</Attribute>
+<Attribute name="terminalLocation" type="enum">
+
+Where the terminal is deployed relative to the merchant's premises, in card-network terms.
+
+Possible values: `ON_PREMISES`, `OFF_PREMISES`, `OFF_PREMISES_CARDHOLDER`, `NOT_USED`, `ON_PREMISES_CARDHOLDER`, `ADDITIONAL`.
+
+</Attribute>
+<Attribute name="catLevel" type="enum">
+
+Cardholder-Activated Terminal level, in card-network terms. `NOT_CAT` for an ordinary attended terminal.
+
+Possible values: `NOT_CAT`, `LEVEL1`, `LEVEL2`, `LEVEL3`, `LEVEL4`, `LEVEL6`, `LEVEL7`, `MPOS`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="externalPosEnabled" type="boolean">
+
+Whether cloud-initiated POS transactions may run on this terminal. Read-only here; set it through `PATCH .../external-pos`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="acceptanceProfile" type="enum">
+
+Null means this terminal inherits its location's profile. Read-only here; set it through `PATCH .../acceptance-profile`.
+
+Possible values: `RETAIL`, `EV_CHARGING`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="allowedMccs" type="array of string">
+
+Empty means this terminal inherits its location's list. Read-only here; set it through `PATCH .../allowed-mccs`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The terminal was created.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-createterminal"
+  title="Create a terminal"
+  method="POST"
+  path="/accounts/{accountId}/locations/{locationId}/terminals"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "terminalId": "A1B2C3D4",
+    "name": "Till 1",
+    "terminalSerialNo": "N86-0022014",
+    "profile": {
+      "magstripeReadCapable": true,
+      "EMVReadCapable": true,
+      "contactlessReadCapable": true,
+      "keyEntryCapable": false,
+      "OCRReadCapable": false,
+      "QRReadCapable": false,
+      "BarcodeReadCapable": false,
+      "partialAuthorizationCapable": false,
+      "mPOS": false,
+      "attended": true,
+      "purchaseAmountOnlyApproval": true,
+      "pinEntry": true,
+      "maxPINCharacters": 4,
+      "outputCapability": "PRINTING_AND_DISPLAY",
+      "TleCompliant": true,
+      "UkptDukptCompliant": true,
+      "singleTapCapable": true,
+      "terminalLocation": "ON_PREMISES",
+      "catLevel": "NOT_CAT"
+    }
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    terminalId: 'A1B2C3D4',
+    name: 'Till 1',
+    terminalSerialNo: 'N86-0022014',
+    profile: {
+      magstripeReadCapable: true,
+      EMVReadCapable: true,
+      contactlessReadCapable: true,
+      keyEntryCapable: false,
+      OCRReadCapable: false,
+      QRReadCapable: false,
+      BarcodeReadCapable: false,
+      partialAuthorizationCapable: false,
+      mPOS: false,
+      attended: true,
+      purchaseAmountOnlyApproval: true,
+      pinEntry: true,
+      maxPINCharacters: 4,
+      outputCapability: 'PRINTING_AND_DISPLAY',
+      TleCompliant: true,
+      UkptDukptCompliant: true,
+      singleTapCapable: true,
+      terminalLocation: 'ON_PREMISES',
+      catLevel: 'NOT_CAT'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "A1B2C3D4",
+        "name": "Till 1",
+        "terminalSerialNo": "N86-0022014",
+        "profile": {
+            "magstripeReadCapable": True,
+            "EMVReadCapable": True,
+            "contactlessReadCapable": True,
+            "keyEntryCapable": False,
+            "OCRReadCapable": False,
+            "QRReadCapable": False,
+            "BarcodeReadCapable": False,
+            "partialAuthorizationCapable": False,
+            "mPOS": False,
+            "attended": True,
+            "purchaseAmountOnlyApproval": True,
+            "pinEntry": True,
+            "maxPINCharacters": 4,
+            "outputCapability": "PRINTING_AND_DISPLAY",
+            "TleCompliant": True,
+            "UkptDukptCompliant": True,
+            "singleTapCapable": True,
+            "terminalLocation": "ON_PREMISES",
+            "catLevel": "NOT_CAT",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => 'A1B2C3D4',
+    'name' => 'Till 1',
+    'terminalSerialNo' => 'N86-0022014',
+    'profile' => [
+      'magstripeReadCapable' => true,
+      'EMVReadCapable' => true,
+      'contactlessReadCapable' => true,
+      'keyEntryCapable' => false,
+      'OCRReadCapable' => false,
+      'QRReadCapable' => false,
+      'BarcodeReadCapable' => false,
+      'partialAuthorizationCapable' => false,
+      'mPOS' => false,
+      'attended' => true,
+      'purchaseAmountOnlyApproval' => true,
+      'pinEntry' => true,
+      'maxPINCharacters' => 4,
+      'outputCapability' => 'PRINTING_AND_DISPLAY',
+      'TleCompliant' => true,
+      'UkptDukptCompliant' => true,
+      'singleTapCapable' => true,
+      'terminalLocation' => 'ON_PREMISES',
+      'catLevel' => 'NOT_CAT'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "A1B2C3D4",
+      "name": "Till 1",
+      "terminalSerialNo": "N86-0022014",
+      "profile": {
+        "magstripeReadCapable": true,
+        "EMVReadCapable": true,
+        "contactlessReadCapable": true,
+        "keyEntryCapable": false,
+        "OCRReadCapable": false,
+        "QRReadCapable": false,
+        "BarcodeReadCapable": false,
+        "partialAuthorizationCapable": false,
+        "mPOS": false,
+        "attended": true,
+        "purchaseAmountOnlyApproval": true,
+        "pinEntry": true,
+        "maxPINCharacters": 4,
+        "outputCapability": "PRINTING_AND_DISPLAY",
+        "TleCompliant": true,
+        "UkptDukptCompliant": true,
+        "singleTapCapable": true,
+        "terminalLocation": "ON_PREMISES",
+        "catLevel": "NOT_CAT"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "A1B2C3D4",
+      "name": "Till 1",
+      "terminalSerialNo": "N86-0022014",
+      "profile": {
+        "magstripeReadCapable": true,
+        "EMVReadCapable": true,
+        "contactlessReadCapable": true,
+        "keyEntryCapable": false,
+        "OCRReadCapable": false,
+        "QRReadCapable": false,
+        "BarcodeReadCapable": false,
+        "partialAuthorizationCapable": false,
+        "mPOS": false,
+        "attended": true,
+        "purchaseAmountOnlyApproval": true,
+        "pinEntry": true,
+        "maxPINCharacters": 4,
+        "outputCapability": "PRINTING_AND_DISPLAY",
+        "TleCompliant": true,
+        "UkptDukptCompliant": true,
+        "singleTapCapable": true,
+        "terminalLocation": "ON_PREMISES",
+        "catLevel": "NOT_CAT"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Enroll a terminal by serial number, without an activation code
+
+<Endpoint method="POST" path="/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments" auth={true} />
+
+<p className="api-guide-link">Guide: [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. For stock you already hold outside
+the normal activation-code flow: creates the terminal record and returns the device API key
+in one call, so there is no separate `POST .../activate-device` step. Leave `apiKey` blank
+(or omit it) to have VINR generate one; a supplied value must already look like a VINR-
+generated key (`api_` followed by 32 lowercase hex characters).
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="serialNumber" type="string" required>
+
+</Attribute>
+<Attribute name="apiKey" type="string">
+
+A pre-issued device API key to keep, in the `api_` + 32 hex characters shape. Leave blank to have VINR generate one.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `ManualEnrollmentResponse`
+
+The terminal was enrolled.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `409` | The serial number is already active on another terminal. |
+
+<ApiExample
+  id="in-person-manuallyenrollterminal"
+  title="Enroll a terminal by serial number, without an activation code"
+  method="POST"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "serialNumber": "N86-0021938"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    serialNumber: 'N86-0021938'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "serialNumber": "N86-0021938",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'serialNumber' => 'N86-0021938'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "serialNumber": "N86-0021938"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments")
+{
+    Content = new StringContent("""
+{
+      "serialNumber": "N86-0021938"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "terminal": {
+    "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "terminalId": "string",
+    "name": "string",
+    "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "locationName": "string",
+    "status": "string",
+    "terminalSerialNo": "string",
+    "terminalCPUSerialNo": "string",
+    "deassociatedAt": "string",
+    "profile": {
+      "magstripeReadCapable": true,
+      "EMVReadCapable": true,
+      "contactlessReadCapable": true,
+      "keyEntryCapable": true,
+      "OCRReadCapable": true,
+      "QRReadCapable": true,
+      "BarcodeReadCapable": true,
+      "partialAuthorizationCapable": true,
+      "mPOS": true,
+      "attended": true,
+      "purchaseAmountOnlyApproval": true,
+      "pinEntry": true,
+      "maxPINCharacters": 4,
+      "outputCapability": "UNKNOWN",
+      "TleCompliant": true,
+      "UkptDukptCompliant": true,
+      "singleTapCapable": true,
+      "terminalLocation": "ON_PREMISES",
+      "catLevel": "NOT_CAT"
+    },
+    "externalPosEnabled": true,
+    "acceptanceProfile": "RETAIL",
+    "allowedMccs": [
+      "string"
+    ],
+    "created": "string",
+    "updated": "string"
+  },
+  "apiKey": "string"
+}`}
+/>
+
+## Get a terminal
+
+<Endpoint method="GET" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}" auth={true} />
+
+<p className="api-guide-link">Guides: [Add and manage terminals](/docs/payments/in-person/setup/terminals) · [Refunds and reversals](/docs/payments/in-person/cloud-pos/refunds)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `TerminalRecordWithPermissions`
+
+The terminal.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-getterminal"
+  title="Get a terminal"
+  method="GET"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string",
+  "permissions": {}
 }`}
 />
 
 ## Update a terminal
 
-Reassign a terminal to a different location or set a human-readable display name. Only the fields
-you include are changed.
+<Endpoint method="PUT" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}" auth={true} />
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Describes the device's own shape —
+its TID, its serials, its read capabilities — not the operator settings that have their own
+routes below (`externalPosEnabled`, `acceptanceProfile`, `allowedMccs` are read-only in this
+body and untouched by it; write them through their own `PATCH` routes).
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="terminalId" type="string">
+
+The 8-character terminal id (TID).
+
+</Attribute>
+<Attribute name="name" type="string">
+
+Nullable human label for this terminal.
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="locationName" type="string">
+
+Present only on the account-wide terminal list.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="status" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="terminalSerialNo" type="string">
+
+</Attribute>
+<Attribute name="terminalCPUSerialNo" type="string (base64)">
+
+The device's CPU serial number, base64-encoded.
+
+</Attribute>
+<Attribute name="deassociatedAt" type="string">
+
+When this terminal was last removed from a location, if it ever was.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="profile" type="object" expandable>
+
+The terminal's card-network capability profile — sent once at creation and read back on every response.
+
+<Attributes>
+<Attribute name="magstripeReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="EMVReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="contactlessReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="keyEntryCapable" type="boolean">
+
+</Attribute>
+<Attribute name="OCRReadCapable" type="boolean">
+
+</Attribute>
+<Attribute name="QRReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="BarcodeReadCapable" type="boolean">
+
+Mastercard Merchant Presented QR (MPQR) support.
+
+</Attribute>
+<Attribute name="partialAuthorizationCapable" type="boolean">
+
+</Attribute>
+<Attribute name="mPOS" type="boolean">
+
+</Attribute>
+<Attribute name="attended" type="boolean">
+
+</Attribute>
+<Attribute name="purchaseAmountOnlyApproval" type="boolean">
+
+</Attribute>
+<Attribute name="pinEntry" type="boolean">
+
+</Attribute>
+<Attribute name="maxPINCharacters" type="integer">
+
+Default: `4`.
+
+</Attribute>
+<Attribute name="outputCapability" type="enum">
+
+Possible values: `UNKNOWN`, `NONE`, `PRINTING_ONLY`, `DISPLAY_ONLY`, `PRINTING_AND_DISPLAY`.
+
+</Attribute>
+<Attribute name="TleCompliant" type="boolean">
+
+Certified for Terminal Line Encryption.
+
+</Attribute>
+<Attribute name="UkptDukptCompliant" type="boolean">
+
+Certified for Unique/Derived Key Per Terminal.
+
+</Attribute>
+<Attribute name="singleTapCapable" type="boolean">
+
+</Attribute>
+<Attribute name="terminalLocation" type="enum">
+
+Where the terminal is deployed relative to the merchant's premises, in card-network terms.
+
+Possible values: `ON_PREMISES`, `OFF_PREMISES`, `OFF_PREMISES_CARDHOLDER`, `NOT_USED`, `ON_PREMISES_CARDHOLDER`, `ADDITIONAL`.
+
+</Attribute>
+<Attribute name="catLevel" type="enum">
+
+Cardholder-Activated Terminal level, in card-network terms. `NOT_CAT` for an ordinary attended terminal.
+
+Possible values: `NOT_CAT`, `LEVEL1`, `LEVEL2`, `LEVEL3`, `LEVEL4`, `LEVEL6`, `LEVEL7`, `MPOS`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="externalPosEnabled" type="boolean">
+
+Whether cloud-initiated POS transactions may run on this terminal. Read-only here; set it through `PATCH .../external-pos`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="acceptanceProfile" type="enum">
+
+Null means this terminal inherits its location's profile. Read-only here; set it through `PATCH .../acceptance-profile`.
+
+Possible values: `RETAIL`, `EV_CHARGING`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="allowedMccs" type="array of string">
+
+Empty means this terminal inherits its location's list. Read-only here; set it through `PATCH .../allowed-mccs`.
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The updated terminal.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
 
 <ApiExample
-  id="update-terminal"
+  id="in-person-updateterminal"
   title="Update a terminal"
-  method="POST"
-  path="/v1/terminals/{id}"
+  method="PUT"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"
   request={{
-    curl: `curl -X POST https://api.vinr.com/v1/terminals/term_3Nx8 \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d locationId=loc_2Qr9 \\
-  -d displayName="Counter 3"`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const terminal = await vinr.terminals.update('term_3Nx8', {
-  locationId: 'loc_2Qr9',
-  displayName: 'Counter 3',
-});`,
-  }}
-  response={`{
-  "id": "term_3Nx8",
-  "model": "nexgo_n92",
-  "serialNumber": "SN-00482910",
-  "status": "online",
-  "locationId": "loc_2Qr9",
-  "softwareVersion": "3.14.2",
-  "lastSeen": 1748649600,
-  "batteryLevel": 87,
-  "createdAt": 1748649600
-}`}
-/>
-
-## List terminals
-
-Returns a paginated list of terminals, newest first. Filter by location or status to scope results.
-
-| Parameter | Type | Description |
-|---|---|---|
-| `locationId` | string | Return only terminals assigned to this location. |
-| `status` | enum | Filter by `online`, `offline`, `needs_attention`, or `deactivated`. |
-| `limit` | integer | Number of results to return. Default `10`, max `100`. |
-| `starting_after` | string | Cursor for forward pagination — the `id` of the last item from the previous page. |
-
-<ApiExample
-  id="list-terminals"
-  title="List terminals"
-  method="GET"
-  path="/v1/terminals"
-  request={{
-    curl: `curl "https://api.vinr.com/v1/terminals?locationId=loc_7Yz4&status=online&limit=10" \\
-  -H "X-Api-Key: $VINR_SECRET_KEY"`,
-    node: `import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const terminals = await vinr.terminals.list({
-  locationId: 'loc_7Yz4',
-  status: 'online',
-  limit: 10,
-});`,
-  }}
-  response={`{
-  "object": "list",
-  "data": [
-    {
-      "id": "term_3Nx8",
-      "model": "nexgo_n92",
-      "serialNumber": "SN-00482910",
-      "status": "online",
-      "locationId": "loc_7Yz4",
-      "softwareVersion": "3.14.2",
-      "lastSeen": 1748649600,
-      "batteryLevel": 87,
-      "createdAt": 1748649600
-    }
-  ],
-  "has_more": false
-}`}
-/>
-
-## Configure a terminal
-
-Push a configuration payload to a specific terminal. The device applies changes on its next sync
-cycle (typically within 30 seconds while online).
-
-<ApiExample
-  id="configure-terminal"
-  title="Configure a terminal"
-  method="POST"
-  path="/v1/terminals/{id}/configure"
-  request={{
-    curl: `curl -X POST https://api.vinr.com/v1/terminals/term_3Nx8/configure \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
+    curl: `curl -X PUT "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "tip": {
-      "mode": "percentage",
-      "suggestions": [10, 15, 20]
-    },
-    "receipt": {
-      "channels": ["print", "sms"],
-      "requireConsent": true
-    },
-    "display": {
-      "idleMessage": "Welcome to Acme Coffee"
-    },
-    "offlineMode": {
-      "enabled": true,
-      "maxAmount": 5000,
-      "maxQueue": 50
+    "terminalId": "A1B2C3D4",
+    "name": "Till 1",
+    "terminalSerialNo": "N86-0022014",
+    "profile": {
+      "magstripeReadCapable": true,
+      "EMVReadCapable": true,
+      "contactlessReadCapable": true,
+      "keyEntryCapable": false,
+      "OCRReadCapable": false,
+      "QRReadCapable": false,
+      "BarcodeReadCapable": false,
+      "partialAuthorizationCapable": false,
+      "mPOS": false,
+      "attended": true,
+      "purchaseAmountOnlyApproval": true,
+      "pinEntry": true,
+      "maxPINCharacters": 4,
+      "outputCapability": "PRINTING_AND_DISPLAY",
+      "TleCompliant": true,
+      "UkptDukptCompliant": true,
+      "singleTapCapable": true,
+      "terminalLocation": "ON_PREMISES",
+      "catLevel": "NOT_CAT"
     }
   }'`,
-    node: `import { Vinr } from '@vinr/sdk';
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    terminalId: 'A1B2C3D4',
+    name: 'Till 1',
+    terminalSerialNo: 'N86-0022014',
+    profile: {
+      magstripeReadCapable: true,
+      EMVReadCapable: true,
+      contactlessReadCapable: true,
+      keyEntryCapable: false,
+      OCRReadCapable: false,
+      QRReadCapable: false,
+      BarcodeReadCapable: false,
+      partialAuthorizationCapable: false,
+      mPOS: false,
+      attended: true,
+      purchaseAmountOnlyApproval: true,
+      pinEntry: true,
+      maxPINCharacters: 4,
+      outputCapability: 'PRINTING_AND_DISPLAY',
+      TleCompliant: true,
+      UkptDukptCompliant: true,
+      singleTapCapable: true,
+      terminalLocation: 'ON_PREMISES',
+      catLevel: 'NOT_CAT'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
 
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const terminal = await vinr.terminals.configure('term_3Nx8', {
-  tip: {
-    mode: 'percentage',
-    suggestions: [10, 15, 20],
-  },
-  receipt: {
-    channels: ['print', 'sms'],
-    requireConsent: true,
-  },
-  display: {
-    idleMessage: 'Welcome to Acme Coffee',
-  },
-  offlineMode: {
-    enabled: true,
-    maxAmount: 5000,
-    maxQueue: 50,
-  },
-});`,
+response = requests.put(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "A1B2C3D4",
+        "name": "Till 1",
+        "terminalSerialNo": "N86-0022014",
+        "profile": {
+            "magstripeReadCapable": True,
+            "EMVReadCapable": True,
+            "contactlessReadCapable": True,
+            "keyEntryCapable": False,
+            "OCRReadCapable": False,
+            "QRReadCapable": False,
+            "BarcodeReadCapable": False,
+            "partialAuthorizationCapable": False,
+            "mPOS": False,
+            "attended": True,
+            "purchaseAmountOnlyApproval": True,
+            "pinEntry": True,
+            "maxPINCharacters": 4,
+            "outputCapability": "PRINTING_AND_DISPLAY",
+            "TleCompliant": True,
+            "UkptDukptCompliant": True,
+            "singleTapCapable": True,
+            "terminalLocation": "ON_PREMISES",
+            "catLevel": "NOT_CAT",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => 'A1B2C3D4',
+    'name' => 'Till 1',
+    'terminalSerialNo' => 'N86-0022014',
+    'profile' => [
+      'magstripeReadCapable' => true,
+      'EMVReadCapable' => true,
+      'contactlessReadCapable' => true,
+      'keyEntryCapable' => false,
+      'OCRReadCapable' => false,
+      'QRReadCapable' => false,
+      'BarcodeReadCapable' => false,
+      'partialAuthorizationCapable' => false,
+      'mPOS' => false,
+      'attended' => true,
+      'purchaseAmountOnlyApproval' => true,
+      'pinEntry' => true,
+      'maxPINCharacters' => 4,
+      'outputCapability' => 'PRINTING_AND_DISPLAY',
+      'TleCompliant' => true,
+      'UkptDukptCompliant' => true,
+      'singleTapCapable' => true,
+      'terminalLocation' => 'ON_PREMISES',
+      'catLevel' => 'NOT_CAT'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "A1B2C3D4",
+      "name": "Till 1",
+      "terminalSerialNo": "N86-0022014",
+      "profile": {
+        "magstripeReadCapable": true,
+        "EMVReadCapable": true,
+        "contactlessReadCapable": true,
+        "keyEntryCapable": false,
+        "OCRReadCapable": false,
+        "QRReadCapable": false,
+        "BarcodeReadCapable": false,
+        "partialAuthorizationCapable": false,
+        "mPOS": false,
+        "attended": true,
+        "purchaseAmountOnlyApproval": true,
+        "pinEntry": true,
+        "maxPINCharacters": 4,
+        "outputCapability": "PRINTING_AND_DISPLAY",
+        "TleCompliant": true,
+        "UkptDukptCompliant": true,
+        "singleTapCapable": true,
+        "terminalLocation": "ON_PREMISES",
+        "catLevel": "NOT_CAT"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "A1B2C3D4",
+      "name": "Till 1",
+      "terminalSerialNo": "N86-0022014",
+      "profile": {
+        "magstripeReadCapable": true,
+        "EMVReadCapable": true,
+        "contactlessReadCapable": true,
+        "keyEntryCapable": false,
+        "OCRReadCapable": false,
+        "QRReadCapable": false,
+        "BarcodeReadCapable": false,
+        "partialAuthorizationCapable": false,
+        "mPOS": false,
+        "attended": true,
+        "purchaseAmountOnlyApproval": true,
+        "pinEntry": true,
+        "maxPINCharacters": 4,
+        "outputCapability": "PRINTING_AND_DISPLAY",
+        "TleCompliant": true,
+        "UkptDukptCompliant": true,
+        "singleTapCapable": true,
+        "terminalLocation": "ON_PREMISES",
+        "catLevel": "NOT_CAT"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
   }}
   response={`{
-  "id": "term_3Nx8",
-  "model": "nexgo_n92",
-  "serialNumber": "SN-00482910",
-  "status": "online",
-  "locationId": "loc_7Yz4",
-  "softwareVersion": "3.14.2",
-  "lastSeen": 1748649600,
-  "batteryLevel": 87,
-  "createdAt": 1748649600
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
 }`}
 />
 
-The `config` body accepts the following top-level keys:
+## Rename a terminal
+
+<Endpoint method="PATCH" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}" auth={true} />
+
+<p className="api-guide-link">Guide: [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. A blank name clears it back to `null`.
+
+### Parameters
+
+**Path parameters**
 
 <Attributes>
-  <Attribute name="tip" type="object">
-    Tipping settings for this terminal.
-    <Attributes>
-      <Attribute name="mode" type="enum">
-        `percentage` or `fixed`. Controls whether suggestion amounts are treated as percentages of
-        the transaction total or fixed currency amounts.
-      </Attribute>
-      <Attribute name="suggestions" type="integer[]">
-        Up to four tip suggestions shown on-screen, e.g. `[10, 15, 20]` for 10 %, 15 %, 20 %.
-      </Attribute>
-    </Attributes>
-  </Attribute>
-  <Attribute name="receipt" type="object">
-    Receipt delivery settings.
-    <Attributes>
-      <Attribute name="channels" type="string[]">
-        One or more of `print`, `email`, `sms`. The device offers only the channels listed here.
-      </Attribute>
-      <Attribute name="requireConsent" type="boolean">
-        When `true` the customer must actively choose a receipt channel; no receipt is sent silently.
-      </Attribute>
-    </Attributes>
-  </Attribute>
-  <Attribute name="display" type="object">
-    Screen content settings.
-    <Attributes>
-      <Attribute name="idleMessage" type="string">
-        Text shown on the idle/attract screen, up to 60 characters.
-      </Attribute>
-    </Attributes>
-  </Attribute>
-  <Attribute name="offlineMode" type="object">
-    Controls behavior when the device loses connectivity.
-    <Attributes>
-      <Attribute name="enabled" type="boolean">
-        When `true` the terminal can authorize transactions locally while offline.
-      </Attribute>
-      <Attribute name="maxAmount" type="integer">
-        Maximum amount (in smallest currency unit) that may be authorized offline per transaction.
-      </Attribute>
-      <Attribute name="maxQueue" type="integer">
-        Maximum number of transactions held in the offline queue before the terminal stops accepting
-        payments.
-      </Attribute>
-    </Attributes>
-  </Attribute>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
 </Attributes>
 
-## Send a remote action
+**Request body**
 
-Dispatch an action to a terminal. VINR enqueues the command and delivers it the next time the device
-checks in. The response is a `terminalAction` object, not the terminal itself.
+<Attributes>
+<Attribute name="name" type="string">
+
+A blank value clears the name to null.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The renamed terminal.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
 
 <ApiExample
-  id="terminal-action"
-  title="Send a remote action"
-  method="POST"
-  path="/v1/terminals/{id}/actions"
+  id="in-person-renameterminal"
+  title="Rename a terminal"
+  method="PATCH"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"
   request={{
-    curl: `curl -X POST https://api.vinr.com/v1/terminals/term_3Nx8/actions \\
-  -H "X-Api-Key: $VINR_SECRET_KEY" \\
-  -d action=reboot`,
-    node: `import { Vinr } from '@vinr/sdk';
+    curl: `curl -X PATCH "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "name": "Till 2"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: 'Till 2'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
 
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-const terminalAction = await vinr.terminals.sendAction('term_3Nx8', {
-  action: 'reboot',
-});`,
+response = requests.patch(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "name": "Till 2",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'name' => 'Till 2'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "name": "Till 2"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5")
+{
+    Content = new StringContent("""
+{
+      "name": "Till 2"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
   }}
   response={`{
-  "id": "tact_8Wq1",
-  "terminalId": "term_3Nx8",
-  "action": "reboot",
-  "status": "queued",
-  "createdAt": 1748649600
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
 }`}
 />
 
-The `terminalAction` object fields:
+## Remove a terminal
+
+<Endpoint method="DELETE" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}" auth={true} />
+
+<p className="api-guide-link">Guide: [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN` only. Deassociates the terminal from its location and clears its active device binding.
+
+### Parameters
+
+**Path parameters**
 
 <Attributes>
-  <Attribute name="id" type="string">
-    Unique identifier for the action, e.g. `tact_8Wq1`.
-  </Attribute>
-  <Attribute name="terminalId" type="string">
-    The terminal this action targets.
-  </Attribute>
-  <Attribute name="action" type="enum">
-    One of `reboot` (restart the device), `update` (trigger a software update check), or `lock`
-    (prevent new transactions until unlocked via the Dashboard or API).
-  </Attribute>
-  <Attribute name="status" type="enum">
-    Lifecycle state: `queued` → `processing` → `completed` or `failed`.
-  </Attribute>
-  <Attribute name="createdAt" type="integer">
-    Unix timestamp when the action was created.
-  </Attribute>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
 </Attributes>
 
-<Accordions>
-<Accordion title="Advanced — bulk configure via location and terminal webhooks">
+### Returns
 
-**Bulk configure an entire location**
+**`204`**
 
-Instead of configuring each terminal individually, push a configuration template to all terminals
-at a location with a single call. Terminals inherit the location config; per-terminal overrides
-applied via `POST /v1/terminals/:id/configure` take precedence.
+The terminal was removed.
 
-```bash
-curl -X PUT https://api.vinr.com/v1/locations/loc_7Yz4/terminal-config \
-  -H "X-Api-Key: $VINR_SECRET_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "tip": { "mode": "percentage", "suggestions": [10, 15, 20] },
-    "receipt": { "channels": ["print"], "requireConsent": false },
-    "display": { "idleMessage": "Welcome" },
-    "offlineMode": { "enabled": true, "maxAmount": 5000, "maxQueue": 50 }
-  }'
-```
+**Errors**
 
-```ts
-await vinr.locations.updateTerminalConfig('loc_7Yz4', {
-  tip: { mode: 'percentage', suggestions: [10, 15, 20] },
-  receipt: { channels: ['print'], requireConsent: false },
-  display: { idleMessage: 'Welcome' },
-  offlineMode: { enabled: true, maxAmount: 5000, maxQueue: 50 },
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-deleteterminal"
+  title="Remove a terminal"
+  method="DELETE"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"
+  request={{
+    curl: `curl -X DELETE "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
 });
-```
+const result = await response.json();`,
+    python: `import os
+import requests
 
-**Terminal connectivity webhooks**
+response = requests.delete(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+/>
 
-Subscribe to `terminal.online` and `terminal.offline` events to react to fleet connectivity
-changes in real time — for example, alerting staff when a device goes offline during trading
-hours.
+## Move a terminal to another location
 
-```json
+<Endpoint method="PATCH" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location" auth={true} />
+
+<p className="api-guide-link">Guide: [Add and manage terminals](/docs/payments/in-person/setup/terminals)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. The destination must be another location under the same account.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="targetLocationId" type="string (UUID)" required>
+
+Another location under the same account to move this terminal to.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The terminal, now under its new location.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `409` | The terminal has already moved since you last read it. |
+
+<ApiExample
+  id="in-person-moveterminal"
+  title="Move a terminal to another location"
+  method="PATCH"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location"
+  request={{
+    curl: `curl -X PATCH "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "targetLocationId": "0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    targetLocationId: '0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "targetLocationId": "0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'targetLocationId' => '0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
 {
-  "type": "terminal.offline",
-  "data": {
-    "id": "term_3Nx8",
-    "locationId": "loc_7Yz4",
-    "lastSeen": 1748649600
-  }
-}
-```
+      "targetLocationId": "0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location")
+{
+    Content = new StringContent("""
+{
+      "targetLocationId": "0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
+}`}
+/>
 
-Register your endpoint via the [Webhook Endpoints API](/docs/api-reference/webhook-endpoints) and
-filter for the `terminal.*` event category.
+## Turn cloud POS on or off for a terminal
 
-</Accordion>
-</Accordions>
+<Endpoint method="PATCH" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos" auth={true} />
 
-## Next steps
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
 
-<Cards>
-  <Card title="Terminal management guide" href="/docs/payments/in-person/terminal-management" />
-  <Card title="Terminal Payments API" href="/docs/api-reference/payments" />
-  <Card title="Events" href="/docs/api-reference/events" />
-</Cards>
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface —
+the same predicate as **Terminal settings**, because this is a per-terminal payment setting
+rather than a fact about the device record. `POST /pos-transactions` against this terminal
+is refused with `EXTERNAL_POS_DISABLED` until it is turned on here. The change reaches an
+already-activated device promptly, over the same sync path used for any other setting
+change.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="enabled" type="boolean" required>
+
+Whether cloud-initiated POS transactions may run on this terminal.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The terminal, with the setting applied.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-setterminalexternalpos"
+  title="Turn cloud POS on or off for a terminal"
+  method="PATCH"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos"
+  request={{
+    curl: `curl -X PATCH "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "enabled": true
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    enabled: true
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "enabled": True,
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'enabled' => true
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "enabled": true
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos")
+{
+    Content = new StringContent("""
+{
+      "enabled": true
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Override the acceptance profile for one terminal
+
+<Endpoint method="PATCH" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile" auth={true} />
+
+<p className="api-guide-link">Guides: [Terminal settings](/docs/payments/in-person/setup/settings) · [Terminal software and updates](/docs/payments/in-person/terminal-software)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface.
+`null` clears the override so the terminal inherits its location's profile again — the
+composed value a device reads is `terminal ?? location ?? RETAIL`. Setting `EV_CHARGING`
+only names the kind of acceptance point the terminal stands at; it does not by itself make
+`chargingSessionId` required on `POST /pos-transactions` — the terminal owns that refusal,
+and `txPreAuth`/`txCapture` must also be enabled (see **Terminal settings**) for the
+charging lifecycle to run at all.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="acceptanceProfile" type="enum">
+
+Null clears the override so the terminal inherits its location's profile.
+
+Possible values: `RETAIL`, `EV_CHARGING`.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The terminal, with the override applied.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-setterminalacceptanceprofile"
+  title="Override the acceptance profile for one terminal"
+  method="PATCH"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile"
+  request={{
+    curl: `curl -X PATCH "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "acceptanceProfile": "EV_CHARGING"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    acceptanceProfile: 'EV_CHARGING'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "acceptanceProfile": "EV_CHARGING",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'acceptanceProfile' => 'EV_CHARGING'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "acceptanceProfile": "EV_CHARGING"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile")
+{
+    Content = new StringContent("""
+{
+      "acceptanceProfile": "EV_CHARGING"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Replace a terminal's allowed merchant category codes
+
+<Endpoint method="PATCH" path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface.
+Replaces the whole list — not a delta. An empty (or omitted) list removes the terminal's own
+rows so it inherits its location's list again; the composed value is
+`terminal ?? location ?? account`, most-specific-wins. Your account's own MCC is always
+permitted and must not be listed here.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="terminalId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="allowedMccs" type="array of string">
+
+The full replacement list of four-digit merchant category codes.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [TerminalRecord](/api-reference/terminals#the-terminal-object)
+
+The terminal, with the allowed-MCC list applied.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-setterminalallowedmccs"
+  title="Replace a terminal's allowed merchant category codes"
+  method="PATCH"
+  path="/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs"
+  request={{
+    curl: `curl -X PATCH "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "allowedMccs": [
+      "7542",
+      "5542"
+    ]
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    allowedMccs: [
+      '7542',
+      '5542'
+    ]
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "allowedMccs": [
+            "7542",
+            "5542",
+        ],
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'allowedMccs' => [
+      '7542',
+      '5542'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "allowedMccs": [
+        "7542",
+        "5542"
+      ]
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs")
+{
+    Content = new StringContent("""
+{
+      "allowedMccs": [
+        "7542",
+        "5542"
+      ]
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "terminalId": "string",
+  "name": "string",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationName": "string",
+  "status": "string",
+  "terminalSerialNo": "string",
+  "terminalCPUSerialNo": "string",
+  "deassociatedAt": "string",
+  "profile": {
+    "magstripeReadCapable": true,
+    "EMVReadCapable": true,
+    "contactlessReadCapable": true,
+    "keyEntryCapable": true,
+    "OCRReadCapable": true,
+    "QRReadCapable": true,
+    "BarcodeReadCapable": true,
+    "partialAuthorizationCapable": true,
+    "mPOS": true,
+    "attended": true,
+    "purchaseAmountOnlyApproval": true,
+    "pinEntry": true,
+    "maxPINCharacters": 4,
+    "outputCapability": "UNKNOWN",
+    "TleCompliant": true,
+    "UkptDukptCompliant": true,
+    "singleTapCapable": true,
+    "terminalLocation": "ON_PREMISES",
+    "catLevel": "NOT_CAT"
+  },
+  "externalPosEnabled": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Mint an activation code for a new device at this location
+
+<Endpoint method="POST" path="/accounts/{accountId}/locations/{locationId}/activate-device" auth={true} />
+
+<p className="api-guide-link">Guide: [Activate a terminal](/docs/payments/in-person/setup/activate)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Generates a fresh 6-digit code on
+every call — there is no code pool to draw from. Give the code to the device being set up;
+it expires in 15 minutes.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `ActivateDeviceResponse`
+
+The activation code.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-activatedevice"
+  title="Mint an activation code for a new device at this location"
+  method="POST"
+  path="/accounts/{accountId}/locations/{locationId}/activate-device"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .POST(HttpRequest.BodyPublishers.ofString(""))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "code": "246810",
+  "expiresAt": "2026-09-24T10:45:00"
+}`}
+/>
+

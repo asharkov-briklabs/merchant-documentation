@@ -52,7 +52,7 @@ export function SiteNav({ t, activeKey, fluid }: SiteNavProps) {
           <div className="flex items-center gap-2 justify-end">
             <ThemeToggle />
             <a
-              href="https://dashboard.vinr.com"
+              href="https://id.vinr.com/"
               target="_blank"
               rel="noopener noreferrer"
               className="flex h-8 items-center rounded-md border border-white/[0.14] px-3.5 text-[13px] font-medium text-vinr-50 transition-colors duration-[120ms] hover:bg-white/[0.08]"
@@ -82,7 +82,7 @@ export function SiteNav({ t, activeKey, fluid }: SiteNavProps) {
               {t.apiReference}
             </Link>
             <Link
-              href="/docs/troubleshooting/support"
+              href="/docs/support"
               className="flex h-8 items-center rounded-md px-2.5 text-[13px] font-medium text-vinr-50/[0.72] transition-colors duration-[120ms] hover:bg-white/[0.08] hover:text-vinr-50"
             >
               {t.help}
@@ -93,3 +93,4 @@ export function SiteNav({ t, activeKey, fluid }: SiteNavProps) {
     </nav>
   );
 }
+ 

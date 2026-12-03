@@ -1,0 +1,62 @@
+---
+title: Offline payments
+description: Store-and-forward card payments when a terminal loses connectivity — what is allowed offline, the limits, who bears the risk, and how stored payments are forwarded and reported.
+status: confirmed
+questions: ["Q-POS-09"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+<Callout type="info" title="Requires enablement">
+Offline payments are switched on per merchant by VINR after a risk review. Contact your VINR account
+manager to enable them.
+</Callout>
+
+With offline payments enabled, a terminal that cannot reach VINR keeps trading: it approves a
+card payment locally, stores it, and **forwards** it for authorization as soon as the connection
+returns. The customer leaves with the goods; you carry the risk until the stored payment is
+authorized.
+
+## When the terminal goes offline
+
+The terminal detects that VINR is unreachable — no Wi-Fi or mobile data, or an upstream outage — and
+switches to offline acceptance for transactions that qualify. It shows an **offline** indicator on
+screen and prints "offline" on the receipt. See [Network and connectivity](/docs/payments/in-person/network)
+for failover between Wi-Fi and SIM, which usually avoids going offline at all.
+
+## What is allowed offline
+
+| Allowed | Not allowed |
+|---|---|
+| Sales by **chip (EMV)** and **contactless** | Magnetic-stripe and keyed (MOTO) entry |
+| Amounts up to the **per-transaction offline limit** | Refunds and reversals |
+| Up to the **total offline limit** across stored transactions | Pre-authorizations, increments and captures |
+| Cards whose chip approves the offline authorization | Cards the chip declines offline, and non-card instruments |
+
+The per-transaction and total limits are set by VINR when the feature is enabled; VINR engineering
+is confirming the values and whether they can be set per store. Once the total limit is reached the
+terminal declines further offline sales until it has forwarded the stored ones.
+
+## Forwarding and your risk
+
+Stored transactions are forwarded automatically when the terminal is back online, in the order they
+were taken, and authorized with the issuer at that moment. A forwarded transaction can be
+**declined** — insufficient funds, a blocked card — and in that case the money never arrives. The
+merchant bears that risk: there is no recourse to the cardholder through VINR, so keep offline limits
+low and use offline mode only to bridge short outages.
+
+A terminal holds stored transactions until they are forwarded; VINR engineering is confirming the
+maximum holding period after which unsent transactions expire.
+
+## How offline payments appear in reports
+
+Forwarded transactions appear in the Transactions API and the Dashboard with their original terminal
+timestamp and an offline indicator, and settle in the cycle in which they were authorized, not the one
+in which they were taken. A declined forward shows as a declined transaction against the same sale;
+reconcile these against your terminal's offline receipts.
+
+## Related
+
+- [Network and connectivity](/docs/payments/in-person/network)
+- [Supported terminals](/docs/payments/in-person/terminals)
+- [End of day and terminal totals](/docs/payments/in-person/end-of-day)

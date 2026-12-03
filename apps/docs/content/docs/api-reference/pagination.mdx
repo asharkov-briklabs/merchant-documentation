@@ -1,144 +1,141 @@
 ---
 title: Pagination
-description: Page through list endpoints with cursor-based pagination.
+description: How list endpoints on the Transactions and In-person APIs page, sort and filter their results.
 priority: "P1"
-lastUpdated: "2026-05-30"
+lastUpdated: "2026-10-08"
 ---
 
-Every VINR list endpoint — payments, invoices, settlements, points transactions, and more — returns results in pages. VINR uses cursor-based pagination rather than numeric page offsets, so results stay stable and fast even while new records are being created underneath you.
+List endpoints — [transactions](/api-reference/transactions#list-transactions),
+[POS transactions](/api-reference/pos-transactions#list-pos-transaction-requests),
+[locations](/api-reference/locations#list-locations-under-an-account) and
+[terminals](/api-reference/terminals#list-every-terminal-under-an-account) — share one
+**offset-based** paging model. There is no cursor and no `starting_after`; you ask for a page by its
+offset and size.
 
-## Why cursors, not offsets
+The Payments and Checkout APIs have no list endpoints.
 
-Offset pagination (`?page=3`) re-scans the table on every request and silently skips or duplicates rows when records are inserted or deleted between calls. A cursor is an opaque pointer to a specific position in a stable, descending-by-`created_at` ordering. Paging forward from a cursor always returns the next slice exactly once, regardless of writes happening concurrently.
+## Query parameters
 
-<Callout type="warn">
-Cursors are opaque. Do not parse, decode, or construct them yourself — the format is internal and may change without notice. Treat each cursor as a string you received from VINR and hand back unmodified.
-</Callout>
+| Parameter | Type | Default | |
+|---|---|---|---|
+| `offset` | integer ≥ 0 | `0` | Number of rows to skip. |
+| `size` | integer ≥ 1 | `20` | Rows per page. |
+| `sortby` | string | — | A sortable column key, optionally prefixed with `-` for descending (`-date`). Each endpoint documents which keys are sortable; on transactions only `date` and `status` are. |
+| `query` | string | — | Free-text search or, on transactions, a filter mini-language — see below. |
 
-## Cursor parameters
-
-List endpoints accept the following query parameters:
-
-<TypeTable
-  type={{
-    limit: { type: "number", description: "Page size, between 1 and 100", default: "25" },
-    starting_after: { type: "string", description: "Object ID to page forward from; returns records created before this one" },
-    ending_before: { type: "string", description: "Object ID to page backward from; returns records created after this one" },
-  }}
-/>
-
-`starting_after` and `ending_before` take a resource ID (for example `pay_8sQ2...`), not a separate token. Use the ID of the last item on the current page to fetch the next page. The two are mutually exclusive — sending both returns a `400`.
-
-## Response envelope
-
-List responses share a consistent envelope. The `data` array holds the resources for the current page; `page` carries the metadata you need to iterate.
-
-```json
-{
-  "object": "list",
-  "data": [
-    { "id": "pay_8sQ2hT1aZ", "object": "payment", "amount": 1000, "currency": "EUR" },
-    { "id": "pay_7rP1gS0bY", "object": "payment", "amount": 2500, "currency": "EUR" }
-  ],
-  "page": {
-    "has_more": true,
-    "next_cursor": "pay_7rP1gS0bY",
-    "total_estimate": 1842
-  }
-}
-```
-
-<TypeTable
-  type={{
-    "object": { type: "string", description: "Always 'list' for collection responses" },
-    "data": { type: "array", description: "The resources on this page, newest first" },
-    "page.has_more": { type: "boolean", description: "True if more records exist after this page" },
-    "page.next_cursor": { type: "string | null", description: "ID to pass as starting_after for the next page; null on the last page" },
-    "page.total_estimate": { type: "number", description: "Approximate total match count; not exact, do not use for paging logic" },
-  }}
-/>
-
-<Callout type="info">
-`total_estimate` is a cached approximation for display ("about 1,800 payments"). Never derive a page count or loop bound from it — drive iteration off `has_more` and `next_cursor` only.
-</Callout>
-
-## Iterating fully
-
-The SDK exposes an async iterator that handles cursors for you. Prefer it over manual paging.
-
-<Tabs items={["SDK auto-paginate", "Manual loop", "Raw REST"]}>
-<Tab value="SDK auto-paginate">
-
-```ts
-import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-// Streams every matching payment, fetching pages lazily as you consume them.
-for await (const payment of vinr.payments.list({ limit: 100 })) {
-  console.log(payment.id, payment.amount);
-}
-```
-
-</Tab>
-<Tab value="Manual loop">
-
-```ts
-import { Vinr } from '@vinr/sdk';
-
-const vinr = new Vinr({ secretKey: process.env.VINR_SECRET_KEY });
-
-let cursor: string | undefined;
+<ApiExample
+  id="pagination-example"
+  title="Page through transactions"
+  method="GET"
+  path="/transactions"
+  request={{
+    curl: `curl "https://api.vinr.com/transactions?offset=40&size=20&sortby=-date" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `let offset = 0;
+const size = 100;
 do {
-  const res = await vinr.payments.list({ limit: 100, startingAfter: cursor });
-  for (const payment of res.data) {
-    console.log(payment.id, payment.amount);
-  }
-  cursor = res.page.has_more ? res.page.next_cursor ?? undefined : undefined;
-} while (cursor);
-```
+  const url = new URL('https://api.vinr.com/transactions');
+  url.searchParams.set('offset', String(offset));
+  url.searchParams.set('size', String(size));
+  url.searchParams.set('sortby', '-date');
+  const page = await fetch(url, { headers: { 'X-Api-Key': process.env.VINR_API_KEY } }).then((r) => r.json());
+  for (const row of page.results) handle(row);
+  offset += size;
+  if (!page.hasNext) break;
+} while (true);`,
+    python: `import os, requests
 
-</Tab>
-<Tab value="Raw REST">
+offset, size = 0, 100
+while True:
+    page = requests.get(
+        "https://api.vinr.com/transactions",
+        headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+        params={"offset": offset, "size": size, "sortby": "-date"},
+    ).json()
+    for row in page["results"]:
+        handle(row)
+    if not page["hasNext"]:
+        break
+    offset += size`,
+  }}
+  response={`{
+  "results": [ { "transactionRef": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122", "status": "SETTLED", "amount": 1999, "currency": "EUR" } ],
+  "totalCount": 1284,
+  "totalElements": 1284,
+  "page": 2,
+  "pageSize": 20,
+  "totalPages": 65,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 40,
+  "facets": [],
+  "columns": [],
+  "permissions": { "view": true }
+}`}
+/>
 
-```bash
-# First page
-curl https://api.vinr.com/v1/payments?limit=100 \
-  -H "X-Api-Key: $VINR_SECRET_KEY"
+## The page object
 
-# Next page: pass the last ID from the previous response
-curl "https://api.vinr.com/v1/payments?limit=100&starting_after=pay_7rP1gS0bY" \
-  -H "X-Api-Key: $VINR_SECRET_KEY"
-```
+Every list returns the same envelope around `results`:
 
-</Tab>
-</Tabs>
+<Attributes>
+<Attribute name="results" type="array">
 
-When iterating manually, stop when `has_more` is `false`. Do not loop on a fixed count, and never assume a page is empty just because it is smaller than `limit` — only the final page reliably contains fewer items.
+The rows on this page. Each row carries a `permissions` object on `GET` responses.
 
-## Combining with filters
+</Attribute>
+<Attribute name="totalCount" type="integer">
 
-Cursors are stable across most filters (date ranges, `status`, `customer`), so you can page through a filtered set the same way. Keep the filter parameters identical on every request in a sequence — changing a filter mid-iteration invalidates the cursor and returns a `400`.
+Total rows matching the request across all pages. `totalElements` carries the same value.
 
-```bash
-curl "https://api.vinr.com/v1/invoices?status=open&created_after=2026-05-01T00:00:00Z&limit=50" \
-  -H "X-Api-Key: $VINR_SECRET_KEY"
-```
+</Attribute>
+<Attribute name="page" type="integer">
 
-## Limits
+Zero-based page index derived from `offset` and `pageSize`.
 
-- **Default page size** is 25; **maximum** is 100. Requesting more than 100 is clamped to 100, not rejected.
-- **Cursor lifetime** is 24 hours. A `next_cursor` older than that returns `400 cursor_expired`; restart from the first page.
-- **Deep iteration** is rate limited like any other call. For large exports (more than ~50,000 records), use the [Bulk export](/docs/operations) jobs instead of paging in a tight loop.
+</Attribute>
+<Attribute name="pageSize" type="integer">
 
-<Callout type="warn">
-For backfills and reconciliation, page **backward in time** with the default newest-first order and persist the last processed ID. On the next run, page forward from that ID with `starting_after` to pick up only what is new.
-</Callout>
+The `size` that was applied.
 
-## Next steps
+</Attribute>
+<Attribute name="totalPages" type="integer">
 
-<Cards>
-  <Card title="API Reference" href="/docs/api-reference" description="Endpoints, objects, and authentication for the VINR API." />
-  <Card title="Rate limits" href="/docs/api-reference/rate-limits" description="Throughput tiers and how to handle 429 responses while iterating." />
-  <Card title="Webhooks" href="/docs/integration" description="React to new records in real time instead of polling list endpoints." />
-</Cards>
+Number of pages at this `pageSize`.
+
+</Attribute>
+<Attribute name="hasNext" type="boolean">
+
+Whether another page follows. Use this, not `totalCount` arithmetic, to decide when to stop.
+
+</Attribute>
+<Attribute name="hasPrevious" type="boolean">
+
+Whether a page precedes this one.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+The `offset` that was applied.
+
+</Attribute>
+<Attribute name="facets" type="array">
+
+Facet metadata VINR's own dashboard uses to render filter dropdowns. Safe to ignore in an API integration.
+
+</Attribute>
+<Attribute name="columns" type="array">
+
+Column metadata for the dashboard. Safe to ignore.
+
+</Attribute>
+<Attribute name="permissions" type="object">
+
+Which actions your credential's role permits on this resource, keyed by action name.
+
+</Attribute>
+</Attributes>
+
+## Full guide
+
+The complete guide, with every case and example, is in Developer resources: [Pagination](/docs/developers/pagination).

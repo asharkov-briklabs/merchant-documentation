@@ -1,45 +1,90 @@
 ---
-title: Payments
-description: Understanding payment methods, flows, and transaction lifecycle on VINR.
-lastUpdated: "2026-05-31"
+title: "Payments"
+description: "Accept card and wallet payments online and in person with VINR."
+pageType: landing
+status: verified
+lastUpdated: "2026-11-29"
+priority: "P0"
 ---
 
-## Payment Methods
+Take a payment on a page VINR hosts, in your own page, from your server, or on a terminal.
 
-VINR supports a comprehensive range of payment methods across European markets:
+<Cards>
+<Card title="Choose your integration" href="/docs/get-started/choose-integration">Compare the online integrations field by field.</Card>
+</Cards>
 
-### Cards
-- Visa, Mastercard, Amex
-- 3D Secure 2.0 authentication
-- Tokenization for recurring payments
+## Most popular
 
-### Bank Transfers
-- SEPA Direct Debit
-- SEPA Credit Transfer
-- Instant SEPA (SCT Inst)
+<Cards>
+<Card title="Checkout quickstart" href="/docs/get-started/quickstarts/checkout">A hosted payment page in two server calls.</Card>
+<Card title="Cloud POS quickstart" href="/docs/get-started/quickstarts/cloud-pos">Run a sale on a terminal from your till.</Card>
+</Cards>
 
-### Local Methods
-- iDEAL (Netherlands)
-- Bancontact (Belgium)
-- Giropay (Germany)
-- Przelewy24 (Poland)
+## Online
 
-### Alternative
-- Stablecoin payments (USDC, USDT)
-- Open Banking (PSD2)
+<Cards>
+<Card title="Online payments overview" href="/docs/payments/online">How the online integrations relate.</Card>
+<Card title="Checkout" href="/docs/payments/checkout">A payment page VINR hosts and brands for you.</Card>
+<Card title="Payment links" href="/docs/payments/payment-links">A link or QR code that opens Checkout. No code.</Card>
+<Card title="Elements" href="/docs/payments/elements">VINR card fields inside your own page.</Card>
+<Card title="Direct API" href="/docs/payments/direct-api">Card or token data from your own server.</Card>
+<Card title="Mobile apps" href="/docs/payments/mobile-apps">Take payments inside an iOS or Android app.</Card>
+</Cards>
 
-## Payment Lifecycle
+## In person
 
-```
-Created → Processing → Completed
-                    ↘ Failed
-                    ↘ Expired
-```
+<Cards>
+<Card title="How in-person payments work" href="/docs/payments/in-person">Standalone, Cloud POS or local integration.</Card>
+<Card title="Supported terminals" href="/docs/payments/in-person/terminals">The models, languages and what the cashier sees.</Card>
+<Card title="Set up locations and terminals" href="/docs/payments/in-person/setup">Locations, activation, settings and users.</Card>
+<Card title="Cloud POS" href="/docs/payments/in-person/cloud-pos">Drive a terminal from your point-of-sale system.</Card>
+<Card title="Local integration" href="/docs/payments/in-person/local">Connect your till to a terminal over your own network.</Card>
+</Cards>
 
-Every payment moves through a defined state machine. Subscribe to [webhooks](/docs/integration/webhooks) to track state changes in real-time.
+## Payment methods
 
-## Guides
+<Cards>
+<Card title="Payment methods" href="/docs/payments/payment-methods">What you can accept, and where.</Card>
+<Card title="Cards" href="/docs/payments/payment-methods/cards">Card schemes and how card payments behave.</Card>
+<Card title="Apple Pay" href="/docs/payments/payment-methods/apple-pay">On Checkout, Elements and the Direct API.</Card>
+<Card title="Google Pay" href="/docs/payments/payment-methods/google-pay">On Checkout, Elements and the Direct API.</Card>
+<Card title="Click to Pay" href="/docs/payments/payment-methods/click-to-pay">On Checkout.</Card>
+</Cards>
 
-- [Payment Methods](/docs/payments/payment-methods) — Detailed method-specific guides
-- [Refunds](/docs/payments/refunds) — Processing refunds
-- [Recurring Payments](/docs/payments/recurring-payments) — Subscriptions and tokenization
+## Authentication
+
+<Cards>
+<Card title="3-D Secure" href="/docs/payments/3d-secure">How authentication works on VINR.</Card>
+<Card title="Handle a challenge" href="/docs/payments/3d-secure/handle-a-challenge">Show the issuer's challenge and resume the payment.</Card>
+<Card title="SCA exemptions" href="/docs/payments/3d-secure/exemptions">When a challenge can be skipped.</Card>
+</Cards>
+
+## Payment scenarios
+
+<Cards>
+<Card title="Authorize now, capture later" href="/docs/payments/scenarios/capture">Hold funds and capture when you fulfil.</Card>
+<Card title="Adjust an authorization" href="/docs/payments/scenarios/adjust-authorization">Change the held amount.</Card>
+<Card title="Save a card" href="/docs/payments/scenarios/save-a-card">Keep a card as a token.</Card>
+<Card title="Recurring payments" href="/docs/payments/scenarios/recurring">Charge a saved card on a schedule.</Card>
+<Card title="Merchant-initiated charges" href="/docs/payments/scenarios/merchant-initiated">Charge when the customer is not present.</Card>
+<Card title="Verify a card" href="/docs/payments/scenarios/verify-a-card">Check a card without charging it.</Card>
+</Cards>
+
+## After the payment
+
+<Cards>
+<Card title="Find a payment" href="/docs/payments/operations/find-a-payment">In the Dashboard or the Transactions API.</Card>
+<Card title="Cancel and reverse" href="/docs/payments/operations/cancel-and-reverse">Release a hold before it clears.</Card>
+<Card title="Refunds" href="/docs/payments/operations/refunds">Return money after capture.</Card>
+<Card title="Declines and retries" href="/docs/payments/operations/declines">Tell soft from hard declines.</Card>
+<Card title="Receipts" href="/docs/payments/operations/receipts">What your customers receive.</Card>
+<Card title="Disputes" href="/docs/payments/operations/disputes">When a cardholder disputes a payment.</Card>
+</Cards>
+
+## More guides
+
+- [Phone and mail orders](/docs/payments/direct-api/phone-and-mail-orders)
+- [Network and wallet tokens](/docs/payments/direct-api/network-tokens)
+- [Pay by link in store](/docs/payments/payment-links/in-store)
+- [Online and in-store together](/docs/payments/in-person/online-and-in-store)
+- [API reference](/api-reference)

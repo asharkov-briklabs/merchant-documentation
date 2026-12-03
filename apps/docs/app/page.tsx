@@ -6,8 +6,6 @@ import { HeroMeshBg } from "./components/hero-mesh-bg";
 import { CodeCard } from "./components/code-card";
 import { SearchTrigger } from "./components/search-trigger";
 import { getTranslations } from "@/lib/translations";
-import { CATEGORY_BY_SLUG } from "@/lib/taxonomy";
-import type { Category } from "@/lib/schema";
 import { SITE_URL } from "@/lib/site-url";
 
 export default function HomePage() {
@@ -32,7 +30,7 @@ export default function HomePage() {
       <SiteNav t={t} activeKey="docs" />
 
       {/* Hero */}
-      <section className="relative overflow-hidden border-b border-white/[0.06] bg-vinr-900 px-10 pb-20 pt-[72px]">
+      <section className="relative overflow-hidden border-b border-white/[0.06] bg-vinr-900 px-5 pb-16 pt-14 md:px-10 md:pb-20 md:pt-[72px]">
         <HeroMeshBg />
         <div className="relative z-[2] mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-16 md:grid-cols-2">
           {/* Left column */}
@@ -45,7 +43,7 @@ export default function HomePage() {
               </span>
             </div>
 
-            <h1 className="mb-[18px] text-[52px] font-bold leading-[1.06] tracking-[-0.025em] text-vinr-50">
+            <h1 className="mb-[18px] text-[34px] sm:text-[44px] md:text-[52px] font-bold leading-[1.06] tracking-[-0.025em] text-vinr-50">
               {t.heroTitleLine1}
               <br />
               {t.heroTitleLine2} <span className="text-vinr-300">{t.heroTitleAccent}</span>
@@ -59,30 +57,40 @@ export default function HomePage() {
               <SearchTrigger placeholder={t.searchPlaceholder} variant="dark" />
             </div>
 
-            <div className="flex items-center gap-5">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
               <TrackedLink
-                href="/docs/getting-started/quick-start"
+                href="/docs/get-started"
                 eventLabel="get_started"
                 eventLocation="hero"
-                className="flex h-10 items-center gap-1.5 rounded-lg bg-vinr-500 px-5 text-sm font-medium text-white transition-colors hover:bg-vinr-600"
+                className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-vinr-500 px-5 text-sm font-medium text-white transition-colors hover:bg-vinr-600"
               >
                 {t.getStartedCta}
               </TrackedLink>
               <TrackedLink
-                href="/api-reference"
-                eventLabel="api_reference"
+                href="/docs/get-started/business"
+                eventLabel="business_track"
                 eventLocation="hero"
-                className="text-sm font-medium text-white/50 transition-colors hover:text-vinr-50"
+                className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.18] px-5 text-sm font-medium text-vinr-50 transition-colors hover:bg-white/[0.08]"
               >
-                {t.apiReference}
+                I run a business →
               </TrackedLink>
-              <span className="text-xs text-white/20">·</span>
-              <Link
-                href="/docs/payments"
-                className="text-sm font-medium text-white/50 transition-colors hover:text-vinr-50"
-              >
-                {t.payments}
-              </Link>
+              <span className="flex items-center gap-3 whitespace-nowrap">
+                <TrackedLink
+                  href="/api-reference"
+                  eventLabel="api_reference"
+                  eventLocation="hero"
+                  className="text-sm font-medium text-white/50 transition-colors hover:text-vinr-50"
+                >
+                  {t.apiReference}
+                </TrackedLink>
+                <span className="text-xs text-white/20">·</span>
+                <Link
+                  href="/docs/payments/online"
+                  className="text-sm font-medium text-white/50 transition-colors hover:text-vinr-50"
+                >
+                  {t.payments}
+                </Link>
+              </span>
             </div>
           </div>
 
@@ -94,20 +102,20 @@ export default function HomePage() {
       </section>
 
       {/* Documentation intro + quick links (Stripe-style) */}
-      <section className="border-b border-zinc-200 bg-white px-10 pt-16 pb-14">
+      <section className="border-b border-zinc-200 bg-white px-5 pt-14 pb-12 md:px-10 md:pt-16 md:pb-14">
         <div className="mx-auto max-w-[1100px]">
           <h2 className="text-[32px] font-bold tracking-[-0.02em] text-vinr-700">Documentation</h2>
-          <p className="mt-2 max-w-[560px] text-[17px] leading-[1.5] text-zinc-500">
+          <p className="mt-2 max-w-[560px] text-[17px] leading-[1.5] text-[#4b5563]">
             Explore our guides and examples to integrate VINR.
           </p>
           <div className="mt-6 flex items-center gap-5">
             <TrackedLink
-              href="/docs/getting-started/quick-start"
+              href="/docs/get-started"
               eventLabel="get_started"
               eventLocation="docs_intro"
               className="flex h-10 items-center gap-1.5 rounded-lg bg-vinr-700 px-5 text-sm font-medium text-white transition-colors hover:bg-vinr-800"
             >
-              {t.getStartedCta}
+              Get started →
             </TrackedLink>
             <a href="#browse-by-product" className="text-sm font-medium text-vinr-600 transition-colors hover:text-vinr-800">
               Explore all products →
@@ -138,7 +146,7 @@ export default function HomePage() {
       </section>
 
       {/* Try it out */}
-      <section className="border-b border-zinc-200 bg-zinc-50 px-10 py-14">
+      <section className="border-b border-zinc-200 bg-zinc-50 px-5 py-12 md:px-10 md:py-14">
         <div className="mx-auto max-w-[1100px]">
           <h2 className="mb-6 text-[22px] font-bold tracking-[-0.01em] text-vinr-700">Try it out</h2>
           <div className="grid grid-cols-1 gap-6 md:grid-cols-[300px_1fr] md:gap-8">
@@ -152,7 +160,7 @@ export default function HomePage() {
                       "flex items-center justify-between rounded-lg px-3.5 py-2.5 text-[14px] transition-colors",
                       i === 0
                         ? "bg-vinr-100 font-medium text-vinr-700"
-                        : "text-zinc-700 hover:bg-zinc-50 hover:text-vinr-700",
+                        : "text-[#4b5563] hover:bg-zinc-50 hover:text-vinr-700",
                     ].join(" ")}
                   >
                     {task.label}
@@ -172,25 +180,22 @@ export default function HomePage() {
       </section>
 
       {/* Browse by product — Stripe-style buckets */}
-      <section id="browse-by-product" className="border-b border-zinc-200 bg-white px-10 py-16 scroll-mt-[120px]">
+      <section id="browse-by-product" className="border-b border-zinc-200 bg-white px-5 py-14 md:px-10 md:py-16 scroll-mt-[120px]">
         <div className="mx-auto max-w-[1100px]">
           <h2 className="mb-9 text-[22px] font-bold tracking-[-0.01em] text-vinr-700">{t.browseByProduct}</h2>
           <div className="flex flex-col gap-12">
             {PRODUCT_BUCKETS.map((bucket) => (
               <div key={bucket.group}>
-                <div className="mb-5 border-b border-zinc-200 pb-2.5 text-[13px] text-zinc-500">{bucket.group}</div>
+                <div className="mb-5 border-b border-zinc-200 pb-2.5 text-[13px] text-[#6b7280]">{bucket.group}</div>
                 <div className="grid grid-cols-1 gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
-                  {bucket.slugs.map((slug) => {
-                    const c = CATEGORY_BY_SLUG[slug];
-                    return (
-                      <Link key={slug} href={`/docs/${slug}`} className="group block">
-                        <div className="text-[15px] font-semibold text-vinr-600 transition-colors group-hover:text-vinr-800 group-hover:underline">
-                          {c.label}
-                        </div>
-                        <div className="mt-1 text-[13px] leading-[1.5] text-zinc-600">{c.description}</div>
-                      </Link>
-                    );
-                  })}
+                  {bucket.items.map((item) => (
+                    <Link key={item.href} href={item.href} className="group block">
+                      <div className="text-[15px] font-semibold text-vinr-600 transition-colors group-hover:text-vinr-800 group-hover:underline">
+                        {item.label}
+                      </div>
+                      <div className="mt-1 text-[13px] leading-[1.5] text-[#4b5563]">{item.description}</div>
+                    </Link>
+                  ))}
                 </div>
               </div>
             ))}
@@ -207,46 +212,80 @@ export default function HomePage() {
 
 const QUICK_LINKS: { title: string; links: { label: string; href: string }[] }[] = [
   {
-    title: "Payments",
+    title: "Online payments",
     links: [
-      { label: "Accept payments online", href: "/docs/payments" },
-      { label: "Payment methods & rails", href: "/docs/payments/payment-methods" },
-      { label: "Accept payments in-person", href: "/docs/payments/in-person" },
-      { label: "Unified commerce", href: "/docs/payments/omnichannel" },
-      { label: "Plugins", href: "/docs/payments/plugins" },
+      { label: "Checkout quickstart", href: "/docs/get-started/quickstarts/checkout" },
+      { label: "Embed card fields with Elements", href: "/docs/payments/elements" },
+      { label: "Payments API (direct)", href: "/docs/payments/direct-api" },
+      { label: "Payment links", href: "/docs/payments/payment-links" },
+      { label: "Cards, Google Pay, Apple Pay, Click to Pay", href: "/docs/payments/payment-methods" },
     ],
   },
   {
-    title: "Revenue",
+    title: "In-person and after the payment",
     links: [
-      { label: "Sell subscriptions", href: "/docs/billing/subscriptions" },
-      { label: "Offer usage-based pricing", href: "/docs/billing/usage-based-billing" },
-      { label: "Loyalty & rewards", href: "/docs/engagement" },
+      { label: "Take a payment from your POS", href: "/docs/payments/in-person/cloud-pos" },
+      { label: "Set up locations and terminals", href: "/docs/payments/in-person/setup/locations" },
+      { label: "Authorize now, capture later", href: "/docs/payments/scenarios/capture" },
+      { label: "Refunds", href: "/docs/payments/operations/refunds" },
+      { label: "Find a payment", href: "/docs/payments/operations/find-a-payment" },
     ],
   },
   {
     title: "Developers",
     links: [
-      { label: "Set up your environment", href: "/docs/getting-started/quick-start" },
+      { label: "How VINR payments work", href: "/docs/get-started/how-payments-work" },
+      { label: "API keys and environments", href: "/docs/developers/api-keys" },
       { label: "Full API reference", href: "/api-reference" },
-      { label: "Webhooks & events", href: "/docs/integration/webhooks" },
+      { label: "Response codes and declines", href: "/docs/developers/response-codes" },
+      { label: "Go-live checklist", href: "/docs/get-started/go-live/checklist" },
+      { label: "Build with AI tools (MCP server)", href: "/docs/developers/documentation-tools" },
     ],
   },
 ];
 
 const TRY_TASKS: { label: string; href: string }[] = [
-  { label: "Accept a payment", href: "/docs/guides/accept-a-payment" },
-  { label: "Collect an in-person payment", href: "/docs/guides/collect-in-person-payment" },
-  { label: "Install the WooCommerce plugin", href: "/docs/guides/install-the-woocommerce-plugin" },
-  { label: "Create a subscription", href: "/docs/billing/subscriptions/creating-subscriptions" },
-  { label: "Save & reuse cards", href: "/docs/guides/save-and-reuse-cards" },
-  { label: "Earn loyalty at checkout", href: "/docs/guides/earn-loyalty-at-checkout" },
+  { label: "Accept a payment with hosted checkout", href: "/docs/payments/checkout" },
+  { label: "Embed card fields with Elements", href: "/docs/payments/elements" },
+  { label: "Take a payment from your POS", href: "/docs/payments/in-person/cloud-pos" },
+  { label: "Authorize now, capture later", href: "/docs/payments/scenarios/capture" },
+  { label: "Save a card and charge it later", href: "/docs/payments/scenarios/save-a-card" },
+  { label: "Handle a 3DS challenge", href: "/docs/payments/3d-secure/handle-a-challenge" },
 ];
 
-const PRODUCT_BUCKETS: { group: string; slugs: Category[] }[] = [
-  { group: "Payments", slugs: ["payments", "integration", "compliance"] },
-  { group: "Revenue", slugs: ["billing", "engagement"] },
-  { group: "Money management", slugs: ["operations"] },
-  { group: "Developer tools", slugs: ["getting-started", "api-reference", "guides", "troubleshooting", "changelog"] },
+// "Browse by product", as on docs.stripe.com: every product as a card under its group.
+const PRODUCT_BUCKETS: { group: string; items: { label: string; description: string; href: string }[] }[] = [
+  {
+    group: "Payments",
+    items: [
+      { label: "Checkout", description: "A payment page VINR hosts for you", href: "/docs/payments/checkout" },
+      { label: "Payment links", description: "No-code payments by link or QR code", href: "/docs/payments/payment-links" },
+      { label: "Elements", description: "Card fields inside your own page", href: "/docs/payments/elements" },
+      { label: "Direct API", description: "Card or token data from your server", href: "/docs/payments/direct-api" },
+      { label: "In-person payments", description: "Terminals, Cloud POS and local integration", href: "/docs/payments/in-person" },
+      { label: "Payment methods", description: "Cards, Apple Pay, Google Pay, Click to Pay", href: "/docs/payments/payment-methods" },
+      { label: "3-D Secure", description: "Challenges, exemptions and SCA", href: "/docs/payments/3d-secure" },
+      { label: "Payment operations", description: "Find, cancel, reverse and refund", href: "/docs/payments/operations" },
+    ],
+  },
+  {
+    group: "Operations",
+    items: [
+      { label: "Settlement and payouts", description: "Pending, settled and paid out", href: "/docs/operations/balances" },
+      { label: "Reports", description: "Transactions, settlement, fees, chargebacks", href: "/docs/operations/reports" },
+      { label: "Risk and disputes", description: "Fraud screening, holds and chargebacks", href: "/docs/operations/risk" },
+      { label: "Compliance", description: "PCI DSS, fiscal, privacy, AML, legal", href: "/docs/operations/compliance" },
+    ],
+  },
+  {
+    group: "Developer resources",
+    items: [
+      { label: "API reference", description: "Endpoints, objects and errors", href: "/api-reference" },
+      { label: "API keys", description: "Authenticate your calls", href: "/docs/developers/api-keys" },
+      { label: "Testing", description: "Test cards and scenarios", href: "/docs/developers/testing" },
+      { label: "Response codes", description: "Every result code and what to do", href: "/docs/developers/response-codes" },
+      { label: "Developer tools", description: "OpenAPI files and the Postman collection", href: "/docs/developers/tools" },
+      { label: "Changelog", description: "API and documentation changes", href: "/docs/developers/changelog" },
+    ],
+  },
 ];
-

@@ -1,0 +1,42 @@
+---
+title: Checkout analytics
+description: What the VINR Dashboard shows about your hosted checkout sessions and payment links — sessions created, completed and abandoned, attempts, conversion and top decline reasons.
+status: confirmed
+questions: ["Q-PAY-CHK-15"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+The VINR Dashboard reports on your hosted checkout and payment links so you can see where customers
+drop out and why payments fail. The numbers come from the same sessions and attempts the
+[Checkout API](/api-reference/sessions) records.
+
+## What is shown
+
+For a period you choose, overall and per checkout configuration or payment link:
+
+| Metric | Meaning |
+|---|---|
+| Sessions created | `POST /checkout/session` calls and payment-link opens |
+| Completed | Sessions that reached `completed` |
+| Abandoned / expired | Sessions that reached `expired` or `canceled` without a successful payment |
+| Payment attempts | Process and confirm calls, including retries within a session (up to the three allowed) |
+| Conversion rate | Completed ÷ created |
+| Top decline reasons | The most frequent [response codes](/docs/developers/response-codes) behind failed attempts |
+
+VINR engineering is confirming which of these are live in the Dashboard today and the exact screen;
+this page will link to it once confirmed.
+
+## Recovering abandoned sessions
+
+VINR does not send recovery emails to customers who abandon a checkout. Run your own recovery from
+your order system: you know the customer's email (if you collected it before checkout) and the
+session id, and a new session can be created for the same cart. A notification when a session
+expires depends on merchant webhooks, which are not available yet — see
+[Webhooks](/docs/developers/callbacks).
+
+## Related
+
+- [Hosted checkout](/docs/payments/checkout)
+- [Declines and retries](/docs/payments/operations/declines)
+- [Reports](/docs/operations/reports)

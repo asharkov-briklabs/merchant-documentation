@@ -1,33 +1,481 @@
 ---
-title: Custom integration with Elements
-description: Build a fully custom payments UI using VINR Elements — individual, embeddable UI components for cards, wallets, and more.
+title: "Elements quickstart"
+description: "Embed VINR card fields in your own page; card data is encrypted inside the Elements iframe."
+status: verified
+source: "https://docs.vinr.com/docs/payments/elements"
+lastUpdated: "2026-09-25"
 priority: "P0"
-lastUpdated: "2026-06-02"
+pageType: guide
 ---
 
-VINR Elements are individual, embeddable UI components that you compose into a checkout experience that looks and behaves exactly like your product. Unlike hosted Checkout, Elements give you full control over layout and flow while VINR handles the secure card input, tokenization, and payment method rendering.
+Elements lets you keep your own checkout page while VINR owns the card fields. The customer enters
+the card number, expiry and CVV inside an iframe VINR serves. Your page never sees the raw values,
+and what reaches your server is already encrypted. Use this when you want a custom-styled checkout
+without card data ever touching your own infrastructure.
 
-## When to use Elements
+<SequenceDiagram
+  title="An Elements payment"
+  actors={["Customer's browser", "Your server", "VINR"]}
+  steps={[
+    { from: 1, to: 2, label: "POST /checkout/intent" },
+    { from: 2, to: 1, label: "id, publicKey, accountId", dashed: true },
+    { from: 1, to: 0, label: "Pass the intent to your page" },
+    { at: 0, note: "@vinr/elements encrypts the card" },
+    { from: 0, to: 1, label: "Encrypted card (token_received)" },
+    { from: 1, to: 2, label: "POST /checkout/intent/{id}/process" },
+    { from: 2, to: 1, label: "Result, or nextAction: challenge", dashed: true },
+    { at: 1, note: "Fulfil, or show the 3-D Secure challenge" },
+  ]}
+/>
 
-Use Elements when you need:
-- Full control over the checkout UI and layout
-- A checkout that feels native to your app (not a redirect)
-- Custom validation, multi-step flows, or non-standard UX
+## What you'll build
 
-For a quicker integration without custom UI, see [Build a payments page](/docs/payments/payment-page).
+A payment form embedded in your own page. Your server creates an intent, and `@vinr/elements` mounts
+encrypted card fields into it. Your server then processes the encrypted payload and handles the
+result. That includes a 3DS challenge, if the issuer asks for one.
 
-## Pages in this section
+## Before you begin
 
-- **[Quickstart guides](/docs/payments/elements/quickstart)** — Accept your first payment with Elements in minutes.
-- **[Elements](/docs/payments/elements/vinr-elements)** — Available Elements and how to use them.
-- **[Compare Checkout Sessions and PaymentIntents](/docs/payments/elements/compare-sessions-intents)** — Choose the right integration model.
-- **[Design an advanced integration](/docs/payments/elements/design-advanced-integration)** — Architecture patterns for complex payment flows.
-- **[Customize look and feel](/docs/payments/elements/customize-look-and-feel)** — Appearance API, themes, and per-element styling.
-- **[Manage payment methods](/docs/payments/elements/manage-payment-methods)** — Control which methods render in your Elements form.
-- **[Collect additional information](/docs/payments/elements/collect-additional-information)** — Address, phone, and custom fields alongside Elements.
-- **[Build a subscriptions integration](/docs/payments/elements/subscriptions)** — Set up recurring billing with Elements.
-- **[Dynamic updates](/docs/payments/elements/dynamic-updates)** — Update Element options in response to user input.
-- **[Add discounts](/docs/payments/elements/add-discounts)** — Apply coupons and promotion codes in a custom flow.
-- **[Collect taxes on your payments](/docs/payments/elements/collect-taxes)** — Integrate tax calculation into your Elements checkout.
-- **[Collect surcharges](/docs/payments/elements/collect-surcharges)** — Add card surcharges or service fees to a payment.
-- **[Redeem credits](/docs/payments/elements/redeem-credits)** — Apply customer credits or store balance at checkout.
+- A live `X-Api-Key` — see [API keys](/docs/developers/api-keys).
+- Node/npm for your frontend build.
+
+### Create a payment intent on your server
+
+Call [`POST /checkout/intent`](/api-reference/payment-intents#create-a-payment-intent) with the amount and
+currency to charge. This is the one Elements call that needs your API key. It fixes what will
+actually be charged, before the customer ever sees a card field.
+
+You can't update an intent's amount. If the order total changes, create a new intent and mount
+Elements with it.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/intent \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{ "amount": 850, "currency": "EUR", "description": "Order #10293" }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/intent', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+  body: JSON.stringify({ amount: 850, currency: 'EUR', description: 'Order #10293' }),
+});
+const intent = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 850,
+        "currency": "EUR",
+        "description": "Order #10293",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/intent');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 850,
+    'currency' => 'EUR',
+    'description' => 'Order #10293'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 850,
+      "currency": "EUR",
+      "description": "Order #10293"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent")
+{
+    Content = new StringContent("""
+{
+      "amount": 850,
+      "currency": "EUR",
+      "description": "Order #10293"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+VINR returns a `PaymentIntent` including a fresh, per-intent RSA `publicKey`:
+
+```json
+{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "1a2b3c4d-…",
+  "amount": 850,
+  "currency": "EUR",
+  "status": "created",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----"
+}
+```
+
+Send `id`, `publicKey` and `accountId` down to your frontend. Nothing else on this object is
+needed client-side.
+
+### Install the SDK
+
+```bash
+npm install @vinr/elements
+```
+
+`@vinr/elements`, installed from npm, is the only client library. There's no separate publishable
+key, script tag or CDN build to load. The package itself is what your bundler ships to the browser.
+
+### Construct the SDK and mount a card form
+
+```js
+import { VinrSDK } from '@vinr/elements';
+
+const sdk = new VinrSDK({
+  merchantId: intent.accountId,   // the accountId from the intent you just created
+  publicKey: intent.publicKey,    // per-intent RSA key, used to encrypt card data
+  secureFormsUrl: 'https://elements.vinr.com',
+  allowedOrigins: ['https://shop.example.com'],
+});
+
+const element = sdk.createStandardPaymentElement('#payment-element');
+```
+
+`merchantId` is the intent's own `accountId`, not a separate value you configure once. A new
+intent means a new `merchantId`/`publicKey` pair. `allowedOrigins` is optional. It tightens which
+origins the SDK trusts messages from, beyond same-origin and the `secureFormsUrl` origin itself. See
+the [Elements JS SDK reference](/docs/developers/sdks/elements) for every constructor option, and
+[Drop-in vs individual fields](/docs/payments/elements/drop-in-vs-fields) for which element
+to mount. If you're on React, use `VinrProvider`/`useVinrSDK`/`useVinrElement` instead. See
+[React](/docs/payments/elements/react).
+
+### Submit and receive the encrypted card
+
+```js
+document.querySelector('#pay-button').addEventListener('click', async () => {
+  await sdk.submit(intent.amount, intent.currency);
+});
+
+sdk.on('token_received', async (data) => {
+  const encryptedCard = data.payload?.card; // { payload: "<base64 ciphertext>" }
+  if (!encryptedCard) return; // check data.payload for a `success: false` error instead
+  await sendToYourServer(intent.id, encryptedCard);
+});
+```
+
+`submit()` tells the mounted iframe to encrypt what the customer typed with the intent's
+`publicKey`. The iframe posts the result back as `token_received`. The `amount`/`currency` you pass to
+`submit()` are for your own bookkeeping only; they aren't sent anywhere. What gets charged is the
+`amount`/`currency` you set when you created the intent in step 1.
+
+### Process the payment on your server
+
+Forward the encrypted payload to
+[`POST /checkout/intent/{id}/process`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent) as
+`paymentMethod.encryptedCard.payload`. This call takes no API key. The intent id in the path
+identifies which intent to process:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/intent/{id}/process \
+  -H "Content-Type: application/json" \
+  -d '{
+    "paymentMethod": { "encryptedCard": { "payload": "<base64 ciphertext from token_received>" } },
+    "billingDetails": {
+      "name": "John Smith",
+      "email": "john.smith@test.com",
+      "address": { "line1": "12 Harbour Street", "city": "Dublin", "country": "IE", "postalCode": "D01 F5P2" }
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/intent/{id}/process', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "paymentMethod": {
+      "encryptedCard": {
+        "payload": "<base64 ciphertext from token_received>"
+      }
+    },
+    "billingDetails": {
+      "name": "John Smith",
+      "email": "john.smith@test.com",
+      "address": {
+        "line1": "12 Harbour Street",
+        "city": "Dublin",
+        "country": "IE",
+        "postalCode": "D01 F5P2"
+      }
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent/{id}/process",
+    json={
+        "paymentMethod": {
+            "encryptedCard": {
+                "payload": "<base64 ciphertext from token_received>",
+            },
+        },
+        "billingDetails": {
+            "name": "John Smith",
+            "email": "john.smith@test.com",
+            "address": {
+                "line1": "12 Harbour Street",
+                "city": "Dublin",
+                "country": "IE",
+                "postalCode": "D01 F5P2",
+            },
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/intent/{id}/process');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'paymentMethod' => [
+      'encryptedCard' => [
+        'payload' => '<base64 ciphertext from token_received>'
+      ]
+    ],
+    'billingDetails' => [
+      'name' => 'John Smith',
+      'email' => 'john.smith@test.com',
+      'address' => [
+        'line1' => '12 Harbour Street',
+        'city' => 'Dublin',
+        'country' => 'IE',
+        'postalCode' => 'D01 F5P2'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent/{id}/process"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "paymentMethod": {
+        "encryptedCard": {
+          "payload": "<base64 ciphertext from token_received>"
+        }
+      },
+      "billingDetails": {
+        "name": "John Smith",
+        "email": "john.smith@test.com",
+        "address": {
+          "line1": "12 Harbour Street",
+          "city": "Dublin",
+          "country": "IE",
+          "postalCode": "D01 F5P2"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent/{id}/process")
+{
+    Content = new StringContent("""
+{
+      "paymentMethod": {
+        "encryptedCard": {
+          "payload": "<base64 ciphertext from token_received>"
+        }
+      },
+      "billingDetails": {
+        "name": "John Smith",
+        "email": "john.smith@test.com",
+        "address": {
+          "line1": "12 Harbour Street",
+          "city": "Dublin",
+          "country": "IE",
+          "postalCode": "D01 F5P2"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+VINR decrypts the payload server-side and authorizes exactly the intent's stored `amount` and
+`currency`. Nothing the browser sends can change what's charged.
+
+`billingDetails` needs the cardholder's `name`, an `email` and an `address`. The address needs
+`line1`, `city` and a valid ISO 3166-1 `country`. An attempt without them is refused with `400`
+before it is counted. Your page collects them and your server forwards them with the payload.
+
+An intent takes no other buyer details. A `shippingDetails`, `business` or `consent` in the body is
+refused with `400`, naming the field. No intent field carries a shipping option or address, so
+include any shipping cost in `amount`.
+
+The process call also takes an optional `browserData` object. Its `challengeWindowSize` is `03` when
+you omit it.
+
+### Handle the result
+
+If the response has no `nextAction`, the attempt is done. Check `status` and show the outcome. If
+`nextAction` is present, the issuer needs a 3-D Secure challenge before the payment can complete.
+Elements doesn't run the challenge for you: your page builds it, as described in
+[Handle a challenge](/docs/payments/3d-secure/handle-a-challenge). VINR completes a challenge itself
+once the bank's result is in. To learn the result, read
+[`GET /checkout/intent/{id}`](/api-reference/payment-intents#get-a-payment-intent) until `status` is final.
+The confirm stays optional: call
+[`POST /checkout/intent/{id}/confirm`](/api-reference/payment-intents#confirm-an-intent-payment-after-a-3ds-challenge) with the
+same `threeDSServerTransID` when you want the answer at once.
+
+Keep the intent across a page reload. A reload ends the page's own call. So read the intent's
+`status` from your backend before you show a result or create another intent. A new intent risks a
+second payment, because the first may still go through.
+
+Once the payment succeeds, the `process` and `confirm` responses and `GET /checkout/intent/{id}` carry
+its `transactionRef`. It's the handle for a [refund](/docs/payments/operations/refunds), a
+[reversal](/docs/payments/operations/cancel-and-reverse#reverse-a-checkout-elements-or-in-person-payment)
+or, for a held payment, a [capture](/docs/payments/scenarios/capture#hold-a-checkout-payment). Keep it
+with your order.
+
+## Hold a payment or save the card
+
+Three optional fields on `POST /checkout/intent` change what the payment does:
+
+- `captureMethod` — `manual` or `estimated` holds the payment instead of capturing it, to
+  [capture later](/docs/payments/scenarios/capture#hold-a-checkout-payment). It needs pre-authorization
+  enabled on your account; otherwise the intent is refused with `400`.
+
+- `saveCard: true` — saves the card this payment is made with. `amount` may then be `0`, to save a
+  card without charging it. The Elements form shows no save box: your own page asks the customer, then
+  sets the flag. A card paid with Apple Pay or Google Pay is never saved. Once the intent has succeeded,
+  read the token from `GET /checkout/intent/{id}` with your `X-Api-Key`. See
+  [Save a card](/docs/payments/scenarios/save-a-card#save-a-card-at-checkout).
+
+- `basket` — what the payment sells, one line per product. Each line has `sku`, `name`, `quantity` and
+  `unitPrice` (per unit, minor units of the intent's currency). Loyalty campaigns can reward the
+  products in it, including campaigns a brand pays for. The bounds: at most 100 lines; `sku` 1–64 characters of `A–Z`, `a–z`, `0–9`, `.`, `_` and `-`; `name` 1–255 characters; `quantity` 1–9999; `unitPrice` at least `0`. A basket that breaks one is refused with `400`, never trimmed. The lines may add up
+  to more than `amount`, since a promo code lowers the charge and not the list prices.
+
+Paying with a saved card is hosted-checkout only for now: an intent created with `paymentToken` is
+refused with `400`. To charge a saved card from your server, use the
+[Payments API](/docs/payments/scenarios/save-a-card#charge-a-saved-card-from-your-server).
+
+### Which calls need to go through your server
+
+Only `POST /checkout/intent` (step 1) requires your API key. Possession of the intent id authorizes
+`POST .../process` and `POST .../confirm`, like every other post-creation Checkout API call. They
+could technically be called straight from the browser.
+
+The reference integration routes all three through the merchant's own backend anyway. That's the
+pattern to follow. Your server then sees the authoritative response directly: the same body it
+uses to decide whether to fulfill the order. For a payment that went through a challenge, or after a
+reload, have your server read `GET /checkout/intent/{id}`. It returns the intent's `status` and
+`lastAttempt`, and `status` is what decides. That read also takes your `X-Api-Key`. That's how you
+get a saved card's token back; without the key the answer simply leaves it out.
+
+## Next steps
+
+<Cards>
+<Card title="Drop-in vs individual fields" href="/docs/payments/elements/drop-in-vs-fields">Choose a full form or place fields separately.</Card>
+<Card title="Appearance" href="/docs/payments/elements/appearance">Style Elements to match your page.</Card>
+<Card title="React" href="/docs/payments/elements/react">VinrProvider and the Elements hooks.</Card>
+</Cards>

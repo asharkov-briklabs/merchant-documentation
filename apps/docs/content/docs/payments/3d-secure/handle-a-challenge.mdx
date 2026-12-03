@@ -1,0 +1,457 @@
+---
+title: "Handle a challenge"
+description: "Show the issuer's challenge when a payment returns code 6000, then resume the payment."
+status: verified
+source: "https://docs.vinr.com/docs/payments/3d-secure/handle-a-challenge"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+When a payment needs the cardholder to actively confirm it, you get a challenge instead of
+an outcome. What you do next depends on which integration took the payment.
+
+##### Hosted checkout
+
+Nothing to build. The hosted checkout page runs the whole challenge itself. It POSTs the
+challenge request to the issuer's ACS inside a hidden iframe and waits for the cardholder to
+complete it. Then it completes the payment on your behalf and redirects the browser back to your
+`successUrl` or `cancelUrl`. Your server learns the final outcome the same way it always does.
+It calls [`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session) once the
+browser returns.
+
+##### Elements
+
+Elements encrypts card data and gives you back a token, but it doesn't run the 3DS
+challenge for you. You build that part in your own page, once. Use the challenge fields that
+[`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent) returns:
+
+### Read the challenge from `nextAction`
+
+```json
+{
+  "status": "authentication_required",
+  "nextAction": {
+    "type": "challenge",
+    "redirectUrl": "https://acs.example.com/challenge",
+    "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a",
+    "acsTransID": "8f1a2b3c-4d5e-6f7a-9c2a-1f2b3c4d5e6f",
+    "messageVersion": "2.2.0",
+    "challengeWindowSize": "03"
+  }
+}
+```
+
+### Post the challenge request to the ACS in a hidden iframe
+
+Build a form that POSTs to `nextAction.redirectUrl`, the ACS challenge URL. Target an iframe
+sized to `challengeWindowSize`, and send a base64-encoded CReq body:
+
+```html
+<iframe name="threeds-challenge" style="width: 500px; height: 600px;"></iframe>
+<form method="POST" action="{nextAction.redirectUrl}" target="threeds-challenge">
+  <input type="hidden" name="creq" value="{base64(JSON.stringify({
+    threeDSServerTransID,
+    acsTransID,
+    messageVersion,
+    messageType: 'CReq',
+    challengeWindowSize,
+  }))}" />
+</form>
+```
+
+The cardholder completes the challenge (OTP, bank app, biometric) inside that iframe.
+
+### Wait for the result
+
+The ACS posts its result to VINR's 3DS server, not to a page of yours. The server answers with a
+blank page inside your challenge iframe, and that page posts
+`{ type: '3DS-authentication-complete', threeDSServerTransID }` to its parent window. The message
+is a hint. It carries the id and no outcome, and any frame can post one. So accept it only from
+your iframe's `contentWindow` and for the `threeDSServerTransID` you are waiting on.
+
+VINR completes the payment itself a few seconds after the bank's result is in, even if your page is
+gone. On that message, or on a timer if it never comes, read
+[`getPaymentIntent`](/api-reference/payment-intents#get-a-payment-intent) until `status` is final.
+`lastAttempt` shows the latest attempt's status and how many attempts are left. `status` stays authoritative:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f', {
+  method: 'GET',
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+var request = new HttpRequestMessage(HttpMethod.Get, "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Confirming is optional and gives the shopper an immediate answer. Call
+[`confirmPaymentIntent`](/api-reference/payment-intents#confirm-an-intent-payment-after-a-3ds-challenge) with the same
+`threeDSServerTransID`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '{ "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a" }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm",
+    json={
+        "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'threeDSServerTransID' => '3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm")
+{
+    Content = new StringContent("""
+{
+      "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Neither call needs an `X-Api-Key`. The intent id in the path is the credential, same as every
+other browser-facing `/checkout/*` call.
+
+The confirm is idempotent. Once the payment has finished, it answers the stored outcome. If VINR
+is completing the payment at that moment, it waits briefly and answers the result. It returns
+`in_progress` only if that wait runs out. A confirm made before the bank's result has arrived
+answers `in_progress` at once. Confirm again later.
+
+Starting a new payment attempt on the intent ends the open challenge. If that challenge is
+already being completed, the new attempt is refused. It answers the first attempt's outcome, or
+`in_progress`.
+
+A reload ends your page's own wait. Keep the intent id. Read the intent's `status` from your
+backend before you show a result or create another intent. A new intent risks a second payment.
+
+##### Direct API
+
+A `code` of `6000` on
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization) or
+[`createSubscription`](/api-reference/subscriptions#create-a-subscription-initial-charge) means the response
+body is a `ThreeDSChallengeResponse`, not the usual outcome:
+
+```json
+{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "6000",
+  "message": "Challenge Required by 3DS server",
+  "challenge": {
+    "challengeUrl": "https://acs.example.com/challenge",
+    "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a",
+    "acsTransID": "8f1a2b3c-4d5e-6f7a-9c2a-1f2b3c4d5e6f",
+    "messageVersion": "2.2.0",
+    "challengeWindowSize": "03"
+  }
+}
+```
+
+Run the challenge with `challengeUrl` in the cardholder's browser. Use the same CReq POST pattern
+as the Elements flow above. Then call
+[`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge) with
+the same `transactionRef` and `threeDSServerTransID`:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "authentication": {
+      "type": "internal",
+      "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "authentication": {
+      "type": "internal",
+      "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "authentication": {
+            "type": "internal",
+            "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'authentication' => [
+      'type' => 'internal',
+      'threeDSServerTransID' => '3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "authentication": {
+        "type": "internal",
+        "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue")
+{
+    Content = new StringContent("""
+{
+      "authentication": {
+        "type": "internal",
+        "threeDSServerTransID": "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Send the exact `threeDSServerTransID` the challenge returned. A mismatched or missing value
+is rejected. The response is a normal `AuthorizationResponse` unless the scheme issues a
+second challenge. In that case you get another `ThreeDSChallengeResponse` and repeat the
+step.
+
+A challenge still unfinished when its window (30 minutes) ends expires. A later `/continue` is
+declined with code `6003`, and nothing is sent to the
+card scheme. Repeating a `/continue` after the payment finished returns the original outcome
+again, with the same `code`. A `/continue` that races another one still in flight is answered
+with `7090`. The other call completes the payment.
+
+<SequenceDiagram
+  title="A 3-D Secure challenge on the Payments API"
+  actors={["Customer's browser", "Your server", "VINR", "Card issuer"]}
+  steps={[
+    { from: 1, to: 2, label: "POST /payments/authorization" },
+    { from: 2, to: 3, label: "Authentication request" },
+    { from: 3, to: 2, label: "Challenge required", dashed: true },
+    { from: 2, to: 1, label: "challengeUrl, threeDSServerTransID", dashed: true },
+    { from: 1, to: 0, label: "Load challengeUrl in an iframe" },
+    { from: 0, to: 3, label: "Cardholder completes the challenge" },
+    { from: 3, to: 2, label: "Authentication result", dashed: true },
+    { from: 0, to: 1, label: "Completion message from the iframe" },
+    { from: 1, to: 2, label: "POST /payments/{transactionRef}/continue" },
+    { from: 2, to: 1, label: "Authorization result", dashed: true },
+  ]}
+/>
+
+## Challenge window sizes
+
+`challengeWindowSize` tells you how large a window the ACS expects to render the challenge
+in. `01` is the smallest (a compact 250×400 frame) and `05` is a full-screen challenge.
+Match your iframe or webview to the size the challenge response gave you. Don't guess a
+fixed size.
+
+## Next steps
+
+<Cards>
+<Card title="Use your own 3DS provider" href="/docs/payments/3d-secure/own-3ds">Pass through an authentication you ran yourself instead.</Card>
+<Card title="SCA exemptions" href="/docs/payments/3d-secure/exemptions">What each exemption means and who can claim it.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Declines and retries" href="/docs/payments/operations/declines">what's worth retrying after a challenge fails.</Card>
+<Card title="Response codes" href="/docs/developers/response-codes">the `6xxx` range.</Card>
+</Cards>

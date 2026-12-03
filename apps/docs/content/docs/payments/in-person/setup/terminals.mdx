@@ -1,0 +1,810 @@
+---
+title: "Add and manage terminals"
+description: "Add terminals to a location and manage them, in the VINR Dashboard or with the API."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/setup/terminals"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+A terminal record belongs to exactly one location. Adding a new terminal in the VINR Dashboard is the
+[activation](/docs/payments/in-person/setup/activate) flow; the tasks below cover everything else.
+
+## List terminals
+
+##### In the VINR Dashboard
+
+**Payments → In-Store → Terminals.** Columns: Terminal ID, Name, Location, Serial number, Status,
+Created.
+
+Roles: `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+
+##### With the API
+
+Across every location on the account:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/terminals \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/terminals', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/{accountId}/terminals",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/terminals');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/terminals"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/{accountId}/terminals");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+See [`listAccountTerminals`](/api-reference/terminals#list-every-terminal-under-an-account). Narrow to one
+location with [`listTerminals`](/api-reference/terminals#list-terminals-at-a-location):
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+## View a terminal's details
+
+##### In the VINR Dashboard
+
+Open a terminal's row to see its capabilities — which card entry methods it supports, its output
+type, and its card-network certification details.
+
+Roles: `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId} \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+See [`getTerminal`](/api-reference/terminals#get-a-terminal). The `profile` object is the
+terminal's card-network capability profile, set once at creation.
+
+## Add a terminal
+
+##### In the VINR Dashboard
+
+Use [Activate a terminal](/docs/payments/in-person/setup/activate) — activation creates the terminal record
+and binds it to a device in one flow.
+
+##### With the API
+
+For a fresh device, register the terminal record first, then mint an activation code (see
+[Activate a terminal](/docs/payments/in-person/setup/activate)):
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals \
+  -X POST \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({}),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+    ,
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+  
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{}
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals")
+{
+    Content = new StringContent("""
+{}
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+See [`createTerminal`](/api-reference/terminals#create-a-terminal).
+
+For a serial-backed device you already hold in stock, enroll it in one call instead — this returns
+the device API key, so there's no separate activation step:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments \
+  -X POST \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"serialNumber": "N86-0021938"}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "serialNumber": "N86-0021938"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "serialNumber": "N86-0021938",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'serialNumber' => 'N86-0021938'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "serialNumber": "N86-0021938"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/manual-enrollments")
+{
+    Content = new StringContent("""
+{
+      "serialNumber": "N86-0021938"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Store the returned `apiKey` — it's shown once and can't be read back later. See
+[`manuallyEnrollTerminal`](/api-reference/terminals#enroll-a-terminal-by-serial-number-without-an-activation-code). Roles: `ADMIN`,
+`OPERATIONS` or `STORE_MANAGER` — the last means a person signed in to the VINR Dashboard for one location,
+not an API key; use an Operations key throughout this page's "With the API" examples.
+
+## Move a terminal to another location
+
+##### In the VINR Dashboard
+
+On the terminal's row, choose **Move to location…**.
+
+Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location \
+  -X PATCH \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"targetLocationId": "..."}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "targetLocationId": "..."
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "targetLocationId": "...",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'targetLocationId' => '...'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "targetLocationId": "..."
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/location")
+{
+    Content = new StringContent("""
+{
+      "targetLocationId": "..."
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The destination must be another location under the same account. You can't move a terminal to
+another account. See
+[`moveTerminal`](/api-reference/terminals#move-a-terminal-to-another-location).
+
+## Rename a terminal
+
+##### In the VINR Dashboard
+
+Not available in the VINR Dashboard.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId} \
+  -X PATCH \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Till 2"}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "name": "Till 2"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "name": "Till 2",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'name' => 'Till 2'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "name": "Till 2"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}")
+{
+    Content = new StringContent("""
+{
+      "name": "Till 2"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+A blank name clears it back to `null`. Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. See
+[`renameTerminal`](/api-reference/terminals#rename-a-terminal).
+
+## Remove a terminal
+
+##### In the VINR Dashboard
+
+Not available in the VINR Dashboard.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId} \
+  -X DELETE \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.delete(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Deassociates the terminal from its location and clears its active device binding. If a terminal is
+lost or stolen, remove it this way. Roles: `ADMIN` only. See [`deleteTerminal`](/api-reference/terminals#remove-a-terminal).
+
+## Next steps
+
+<Cards>
+<Card title="Activate a terminal" href="/docs/payments/in-person/setup/activate">pair a device to a location.</Card>
+<Card title="Terminal settings" href="/docs/payments/in-person/setup/settings">cloud POS, acceptance profile, allowed MCCs.</Card>
+</Cards>

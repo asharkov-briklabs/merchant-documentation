@@ -1,0 +1,139 @@
+---
+title: "Build with AI tools"
+description: "Connect your AI coding assistant to the VINR docs: the MCP server, llms.txt and llms-full.txt, a Markdown copy of every page, the OpenAPI documents and the Postman collection."
+pageType: guide
+status: verified
+lastUpdated: "2026-12-03"
+priority: "P0"
+---
+
+These docs are written for people. They are also built for tools, including AI coding assistants such as Claude, Cursor and GitHub Copilot.
+Give your assistant the docs, and it writes your VINR integration from VINR's own pages instead of guessing.
+
+| Tool | What it gives your assistant | Address |
+|---|---|---|
+| MCP server | Search and read the docs and API schemas while it works | `https://docs.vinr.com/api/mcp` |
+| llms.txt | An index of every page, with one line each | [`/llms.txt`](/llms.txt) |
+| llms-full.txt | The full text of every page in one file | [`/llms-full.txt`](/llms-full.txt) |
+| Markdown pages | One page as plain Markdown | **View as Markdown** under each title |
+| OpenAPI documents | The exact request and response schemas | [`/openapi/`](#openapi-documents) |
+
+## Connect the MCP server
+
+The VINR docs MCP server lets an assistant search these docs and read any page while it codes. It uses the Model Context Protocol, an open standard most AI coding tools support.
+The server is read-only and public. It needs no API key, and it can't see your VINR account or make payments.
+
+<Tabs items={["Claude Code", "Cursor", "VS Code", "Claude Desktop", "Other tools"]}>
+<Tab value="Claude Code">
+
+Run this once in your terminal:
+
+```bash
+claude mcp add --transport http vinr-docs https://docs.vinr.com/api/mcp
+```
+
+</Tab>
+<Tab value="Cursor">
+
+Add the server to `.cursor/mcp.json` in your project, or to `~/.cursor/mcp.json` for every project:
+
+```json
+{
+  "mcpServers": {
+    "vinr-docs": { "url": "https://docs.vinr.com/api/mcp" }
+  }
+}
+```
+
+</Tab>
+<Tab value="VS Code">
+
+Add the server to `.vscode/mcp.json` in your project. Then open Copilot Chat in agent mode.
+
+```json
+{
+  "servers": {
+    "vinr-docs": { "type": "http", "url": "https://docs.vinr.com/api/mcp" }
+  }
+}
+```
+
+</Tab>
+<Tab value="Claude Desktop">
+
+Open **Settings → Connectors → Add custom connector**. Name it `VINR docs` and enter `https://docs.vinr.com/api/mcp` as the URL.
+
+</Tab>
+<Tab value="Other tools">
+
+Use the Streamable HTTP transport with the URL `https://docs.vinr.com/api/mcp`. The server needs no authentication.
+
+</Tab>
+</Tabs>
+
+### Tools the server provides
+
+| Tool | What it does |
+|---|---|
+| `search_docs` | Finds pages by keywords. You can limit it to one section: `get-started`, `payments`, `operations`, `developers` or `api-reference`. |
+| `get_page` | Returns one page as Markdown, with its code samples. Takes a URL, a path or a slug. |
+| `list_pages` | Lists every page, or every page in one section, with a one-line description. |
+| `get_openapi` | Returns one OpenAPI document: `payments`, `checkout`, `transactions` or `in-person`. |
+
+Try it: ask your assistant "Using the VINR docs, add a hosted checkout to my Express app."
+
+## Tell your assistant how to use VINR
+
+Assistants mix up payment providers. Add these rules to the instructions file your tool reads, such as `AGENTS.md`, `CLAUDE.md` or `.cursor/rules`:
+
+```md title="AGENTS.md"
+## VINR payments
+- Look up VINR behaviour in the VINR docs (MCP server `vinr-docs`, or https://docs.vinr.com/llms.txt). Don't assume another provider's API.
+- VINR has no server SDKs. Call the HTTP APIs directly, with the API key in the `X-Api-Key` header. Never expose the key in browser code.
+- In the browser, use hosted checkout or `@vinr/elements`, so card numbers never reach our server.
+- Confirm every payment on the server before fulfilling the order.
+- Use the sandbox and the test cards from https://docs.vinr.com/docs/developers/testing until we go live.
+```
+
+## llms.txt and llms-full.txt
+
+[`/llms.txt`](/llms.txt) lists every page with a one-line description, grouped by section. Give it to an assistant so it can find the right page.
+
+[`/llms-full.txt`](/llms-full.txt) holds the full text of every page in one file. Use it with tools that read a whole documentation set at once. It is large, so prefer the MCP server when your tool supports it.
+
+## A Markdown copy of every page
+
+Each page has **View as Markdown** and **Copy for LLM** under its title. They give you the page as plain Markdown, without navigation or styling. Paste it into an assistant or save it locally.
+
+## Ask about a page
+
+**Ask about this page**, under each title, opens the docs assistant with that page as the subject. Its answers come from these docs and link to the pages they came from. The search box in the header has the same assistant.
+
+## OpenAPI documents
+
+The four APIs are described by OpenAPI 3.1 documents. The [API reference](/api-reference) is generated from the same files.
+
+| API | Document |
+|---|---|
+| Payments API | [`/openapi/payments.yaml`](/openapi/payments.yaml) |
+| Checkout API | [`/openapi/checkout.yaml`](/openapi/checkout.yaml) |
+| Transactions API | [`/openapi/transactions.yaml`](/openapi/transactions.yaml) |
+| In-person API | [`/openapi/in-person.yaml`](/openapi/in-person.yaml) |
+
+Import them into your API client, or generate a typed client with a tool such as OpenAPI Generator.
+
+## Postman collection
+
+One collection covers all four APIs. See [Developer tools](/docs/developers/tools).
+
+## Stay up to date
+
+The [Changelog](/docs/developers/changelog) lists API and documentation changes by date.
+
+## Related
+
+<Cards>
+<Card title="Developer tools" href="/docs/developers/tools">The Postman collection and other tools for testing the APIs.</Card>
+<Card title="SDKs and libraries" href="/docs/developers/sdks">What VINR provides for the browser and the server.</Card>
+<Card title="Testing" href="/docs/developers/testing">The sandbox, test cards and amounts that trigger each outcome.</Card>
+</Cards>

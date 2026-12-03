@@ -1,0 +1,349 @@
+---
+title: "Refunds and reversals"
+description: "Refund or reverse an in-person payment from your POS."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/cloud-pos/refunds"
+lastUpdated: "2026-10-23"
+priority: "P0"
+pageType: guide
+---
+
+There are three ways to give money back on a payment a terminal took. They're not
+interchangeable in what they need from you.
+
+Two rules apply to all three:
+
+- A refund always references the original payment. There is no refund to a card that did not
+  pay you.
+- A payment taken **online** is never refunded on a terminal. Refund it from the VINR Dashboard or
+  the Transactions API instead.
+
+The full refund policy (window,
+original card only, timing) is on
+[Refunds](/docs/payments/operations/refunds#the-rules-every-refund-follows).
+
+## From the POS, at the terminal
+
+`operation: REFUND` requires `amountMinor` and `parentOrderCode`. The `parentOrderCode` is the
+`result.orderCode` from the transaction you're refunding (a sale or a capture):
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/pos-transactions \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-refund-1",
+    "operation": "REFUND",
+    "amountMinor": 500,
+    "currency": "EUR",
+    "parentOrderCode": "1069120310000201"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/pos-transactions', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "requestId": "order-40218-refund-1",
+    "operation": "REFUND",
+    "amountMinor": 500,
+    "currency": "EUR",
+    "parentOrderCode": "1069120310000201"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/pos-transactions",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+        "requestId": "order-40218-refund-1",
+        "operation": "REFUND",
+        "amountMinor": 500,
+        "currency": "EUR",
+        "parentOrderCode": "1069120310000201",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/pos-transactions');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'terminalId' => '0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3',
+    'requestId' => 'order-40218-refund-1',
+    'operation' => 'REFUND',
+    'amountMinor' => 500,
+    'currency' => 'EUR',
+    'parentOrderCode' => '1069120310000201'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/pos-transactions"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-refund-1",
+      "operation": "REFUND",
+      "amountMinor": 500,
+      "currency": "EUR",
+      "parentOrderCode": "1069120310000201"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/pos-transactions")
+{
+    Content = new StringContent("""
+{
+      "terminalId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+      "requestId": "order-40218-refund-1",
+      "operation": "REFUND",
+      "amountMinor": 500,
+      "currency": "EUR",
+      "parentOrderCode": "1069120310000201"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+This runs the same way as a sale: held open by default, or polled/callback-delivered. It needs
+role **Admin**, **Operations** or **Store manager**, the same as creating the original request.
+Store manager applies to a person signed in to the VINR Dashboard for one location. An API key can't
+carry it, so use an Operations key. Read the reply the same way: `status` is the delivery lifecycle,
+and `result.responseCode` is the outcome.
+See [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses).
+
+Voiding an authorization *before* it clears is a separate operation, `REVERSAL`. It has the same
+`amountMinor` + `parentOrderCode` shape. Use it instead of `REFUND` if you catch a mistake before
+the transaction has settled.
+
+## From the VINR Dashboard
+
+Open the payment, then use the **⋯** menu on it and choose refund. You can refund a partial amount
+and attach an optional note. This works for a payment taken through a terminal exactly as it does
+for one taken online.
+
+## From the Transactions API
+
+`POST /transactions/{txRef}/refund` (see
+[`refundTransaction`](/api-reference/transaction-operations#refund-a-transaction)) is **not** restricted by
+how the payment was taken. A terminal-originated transaction refunds through it exactly the same
+way a Payments API or hosted-checkout one does. It needs role **Admin**, **Operations**,
+**Finance** or **Store manager**:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund \
+  -X POST \
+  -H "X-Api-Key: api_<your_operations_key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 500, "currency": "EUR" },
+    "note": "Customer returned one item"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 500,
+      "currency": "EUR"
+    },
+    "note": "Customer returned one item"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 500,
+            "currency": "EUR",
+        },
+        "note": "Customer returned one item",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 500,
+      'currency' => 'EUR'
+    ],
+    'note' => 'Customer returned one item'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "EUR"
+      },
+      "note": "Customer returned one item"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "EUR"
+      },
+      "note": "Customer returned one item"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+- `amount.currency` must equal the original transaction's own currency. Refunding in a different
+  currency is refused, not converted.
+- `amount.value`, added to every refund already issued against this transaction, can't exceed the
+  approved amount. Refunds that were themselves declined, failed, voided or reversed don't count.
+  Several partial refunds down to zero are fine. Overshooting in one call or across several is a
+  `400`.
+- An identical retry (same transaction, same amount) after a network failure reaches the same
+  outcome rather than issuing a second refund.
+- Not every environment can reach VINR's processing platform for this call. Where inter-service
+  signing isn't configured, every call answers `503` regardless of the body. Confirm with your
+  integration contact before building against it.
+
+**Finding the `txRef`.** The Cloud POS response never carries VINR's `transactionRef`. It carries
+only the terminal's own `orderCode` and `transactionId`. To refund through this route instead of through the
+POS API, look the payment up first:
+
+- In the VINR Dashboard's transaction list, or
+- `GET /transactions` (see
+  [`listTransactions`](/api-reference/transactions#list-transactions)), narrowed with
+  `query=//channel=terminal/$s=<TID>`. The TID is the 8-character terminal id from
+  [`getTerminal`](/api-reference/terminals#get-a-terminal), not the `terminalId` UUID the POS API
+  uses. Match the row by amount and time, or by the RRN if you can read one out of
+  `result.responseMessage`.
+
+Either way, read `transactionRef` off the matching row and pass it to `refundTransaction`.
+
+## Next steps
+
+<Cards>
+<Card title="Tips" href="/docs/payments/in-person/cloud-pos/tips">add or adjust a tip on a sale before it settles.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Statuses and refusals" href="/docs/payments/in-person/cloud-pos/statuses">Reading the outcome of a POS-driven refund or reversal.</Card>
+<Card title="Idempotency and retries" href="/docs/payments/in-person/cloud-pos/idempotency">Retrying a `REFUND` request safely.</Card>
+</Cards>

@@ -1,0 +1,388 @@
+---
+title: "Terminal users"
+description: "The supervisors and cashiers who sign in on a location's terminals."
+api: "In-person API"
+generated: true
+priority: "P0"
+---
+
+**Terminal users** are the operators who sign in on a location's terminals with a user id and a 4-digit PIN. They are
+separate from your dashboard users. The list is replaced whole on every write, and PINs are returned in the clear on
+every read — treat the response as sensitive. Guide: [Terminal users](/docs/payments/in-person/setup/terminal-users).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>GET</code> [`/accounts/{accountId}/locations/{locationId}/terminal-users`](#list-a-locations-terminal-users) — List a location's terminal users
+- <code>PUT</code> [`/accounts/{accountId}/locations/{locationId}/terminal-users`](#replace-a-locations-terminal-users) — Replace a location's terminal users
+
+</EndpointList>
+
+## The terminal user object
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Generated when omitted on a `PUT`; may also be set explicitly and must then be unique within the list.
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="userId" type="string">
+
+The id an operator types in on the terminal. Defaults to `id` when omitted; must be unique within the list.
+
+</Attribute>
+<Attribute name="displayName" type="string" required>
+
+</Attribute>
+<Attribute name="role" type="enum" required>
+
+Possible values: `supervisor`, `cashier`.
+
+</Attribute>
+<Attribute name="pin" type="string" required>
+
+Exactly 4 digits. Returned in the clear on every read — there is no masked variant.
+
+</Attribute>
+<Attribute name="active" type="boolean">
+
+Defaults to `true` when omitted.
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="in-person-terminal-users-locationterminaluser"
+  title="The terminal user object"
+  request={{}}
+  response={`{}`}
+/>
+
+## List a location's terminal users
+
+<Endpoint method="GET" path="/accounts/{accountId}/locations/{locationId}/terminal-users" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal users](/docs/payments/in-person/setup/terminal-users)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER`. A store manager
+sees only the location their own grant names — that role means a person signed in to
+the VINR Dashboard for one location, not an API key; use an Operations key. Every operator on record
+at the location, including the PIN itself — there is no masked variant of this read.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [array of LocationTerminalUser](/api-reference/terminal-users#the-terminal-user-object)
+
+Every terminal user at the location.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-getlocationterminalusers"
+  title="List a location's terminal users"
+  method="GET"
+  path="/accounts/{accountId}/locations/{locationId}/terminal-users"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`[
+  {
+    "id": "0198f2c1-9a10-7bb2-9e01-3d5c4a9f1122",
+    "locationId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+    "accountId": "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+    "userId": "jane",
+    "displayName": "Jane",
+    "role": "supervisor",
+    "pin": "1234",
+    "active": true,
+    "created": "2026-08-23T10:29:41.221",
+    "updated": "2026-08-23T10:29:41.221"
+  }
+]`}
+/>
+
+## Replace a location's terminal users
+
+<Endpoint method="PUT" path="/accounts/{accountId}/locations/{locationId}/terminal-users" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal users](/docs/payments/in-person/setup/terminal-users)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. A store manager may only change the
+location their own grant names — that role means a person signed in to the VINR Dashboard for one
+location, not an API key; use an Operations key. Replaces the whole list — not a delta. Send
+an empty array to remove every operator; an absent body is refused, so a truncated request
+cannot silently lock the location's terminals out of every operator.
+
+Each entry: `displayName`, `role` (`supervisor` or `cashier`) and `pin` (exactly 4 digits)
+are required. `id` and `userId` are optional — an id is generated when omitted, and `userId`
+defaults to that id when left out; both must be unique within the list. `active` defaults to
+`true` when omitted.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+### Returns
+
+**`200`** — [array of LocationTerminalUser](/api-reference/terminal-users#the-terminal-user-object)
+
+The location's terminal users, as stored.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-updatelocationterminalusers"
+  title="Replace a location's terminal users"
+  method="PUT"
+  path="/accounts/{accountId}/locations/{locationId}/terminal-users"
+  request={{
+    curl: `curl -X PUT "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '[
+    {
+      "userId": "jane",
+      "displayName": "Jane",
+      "role": "supervisor",
+      "pin": "1234",
+      "active": true
+    },
+    {
+      "userId": "sam",
+      "displayName": "Sam",
+      "role": "cashier",
+      "pin": "5678",
+      "active": true
+    }
+  ]'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify([
+    {
+      userId: 'jane',
+      displayName: 'Jane',
+      role: 'supervisor',
+      pin: '1234',
+      active: true
+    },
+    {
+      userId: 'sam',
+      displayName: 'Sam',
+      role: 'cashier',
+      pin: '5678',
+      active: true
+    }
+  ]),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.put(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json=[
+        {
+            "userId": "jane",
+            "displayName": "Jane",
+            "role": "supervisor",
+            "pin": "1234",
+            "active": True,
+        },
+        {
+            "userId": "sam",
+            "displayName": "Sam",
+            "role": "cashier",
+            "pin": "5678",
+            "active": True,
+        },
+    ],
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    [
+      'userId' => 'jane',
+      'displayName' => 'Jane',
+      'role' => 'supervisor',
+      'pin' => '1234',
+      'active' => true
+    ],
+    [
+      'userId' => 'sam',
+      'displayName' => 'Sam',
+      'role' => 'cashier',
+      'pin' => '5678',
+      'active' => true
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+[
+      {
+        "userId": "jane",
+        "displayName": "Jane",
+        "role": "supervisor",
+        "pin": "1234",
+        "active": true
+      },
+      {
+        "userId": "sam",
+        "displayName": "Sam",
+        "role": "cashier",
+        "pin": "5678",
+        "active": true
+      }
+    ]
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users")
+{
+    Content = new StringContent("""
+[
+      {
+        "userId": "jane",
+        "displayName": "Jane",
+        "role": "supervisor",
+        "pin": "1234",
+        "active": true
+      },
+      {
+        "userId": "sam",
+        "displayName": "Sam",
+        "role": "cashier",
+        "pin": "5678",
+        "active": true
+      }
+    ]
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`[
+  {
+    "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "userId": "jane",
+    "displayName": "string",
+    "role": "supervisor",
+    "pin": "1234",
+    "active": true,
+    "created": "string",
+    "updated": "string"
+  }
+]`}
+/>
+

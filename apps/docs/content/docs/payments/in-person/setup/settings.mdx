@@ -1,0 +1,698 @@
+---
+title: "Terminal settings"
+description: "Configure how your terminals behave at the location and account level."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/setup/settings"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Terminal settings compose in three layers, most specific wins: **terminal ?? location ?? account.**
+Set a value on your account and every terminal uses it, unless a location overrides it, unless a
+terminal overrides that. To clear an override back to "inherit", send an explicit empty value for it.
+The VINR Dashboard's dialog puts this plainly: *"Clear a field to fall back to the default."*
+
+The VINR Dashboard's **Terminal settings** dialog works at the location level. Account defaults, the
+per-terminal acceptance profile and allowed-MCC overrides, and turning on cloud POS are all
+API-only. Some role lists below name `STORE_MANAGER` for one of those API-only calls. That role is a
+person signed in to the VINR Dashboard for one location. An API key can never carry it, so use an
+Operations key instead.
+
+## Location settings (overrides)
+
+##### In the VINR Dashboard
+
+On the location, open **Terminal settings**. These apply to every terminal at this location:
+
+| Field                        | Notes                                                    |
+| ---------------------------- | -------------------------------------------------------- |
+| Default language             |                                                          |
+| Country code                 |                                                          |
+| Currency code                | One currency per location                                |
+| Timezone                     |                                                          |
+| Min purchase amount          | Minor units                                              |
+| Contactless limit (no CDCVM) | Above this, a cardholder verification method is required |
+| Tips enabled                 | `tipsEnabled`                                            |
+| Tip presets                  | `tipPresets`, for example `10,15,20`. The terminal also offers a custom amount |
+| Randomize PIN pad            |                                                          |
+
+Clear a field to fall back to the account default. Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`
+to change them; `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` to view them. A store
+manager can only view and change settings at their own location — not the account-level defaults
+below.
+
+##### With the API
+
+`PATCH` is sparse: a field left out of the body is untouched, and an explicit `null` clears it back
+to the account default.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-settings \
+  -X PATCH \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"tipsEnabled": true, "tipPresets": "10,15,20"}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-settings', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "tipsEnabled": true,
+    "tipPresets": "10,15,20"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "tipsEnabled": True,
+        "tipPresets": "10,15,20",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'tipsEnabled' => true,
+    'tipPresets' => '10,15,20'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "tipsEnabled": true,
+      "tipPresets": "10,15,20"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-settings")
+{
+    Content = new StringContent("""
+{
+      "tipsEnabled": true,
+      "tipPresets": "10,15,20"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+See [`updateLocationTerminalSettings`](/api-reference/terminal-settings#update-a-locations-terminal-setting-overrides),
+[`getLocationTerminalSettings`](/api-reference/terminal-settings#get-a-locations-terminal-setting-overrides) and
+[`deleteLocationTerminalSettings`](/api-reference/terminal-settings#remove-a-locations-terminal-setting-overrides) —
+delete removes every override at once, including the location's allowed-MCC list.
+
+The full settings document carries more fields than the VINR Dashboard's dialog exposes. The same
+inherit-on-`null` rule applies to all of them:
+
+- `receiptHeader`/`receiptFooter`.
+- `transactionTimeout`, `maxPinLength`, `maxCashbackAmount`, `minHoldAmount`, `captureDelay`,
+  `cashbackEnabled` and `cvmRequiredLimit`.
+- The `tx*` flags, which choose the operations a terminal offers. See
+  [Operations a terminal offers](#operations-a-terminal-offers).
+- The `scheme*` flags: `schemeVisa`, `schemeMastercard`, `schemeUnionpay` and `schemeAmex`.
+- Display fields: `dateFormat`, `timeFormat`, `datetimeFormat`, `use24HourFormat` and
+  `statisticsReportsPerDay`.
+
+### Operations a terminal offers
+
+In standalone mode, the cashier runs every operation from the terminal's menu. Choose which
+operations are available per account or location with these flags:
+
+| Flag             | Operation                                                  |
+| ---------------- | ---------------------------------------------------------- |
+| `txPurchase`     | Purchase                                                   |
+| `txReverse`      | Reversal                                                   |
+| `txTips`         | Tips                                                       |
+| `txRefund`       | Refund                                                     |
+| `txBalance`      | Balance inquiry                                            |
+| `txPreAuth`      | Pre-authorization                                          |
+| `txCapture`      | Capture                                                    |
+| `txVerification` | Card verification                                          |
+| `txCashback`     | Cashback, capped by `maxCashbackAmount`                    |
+| `txMoto`         | MOTO key entry                                             |
+
+### Cardholder verification limits
+
+The Dashboard's **Contactless limit (no CDCVM)** is the `contactlessLimitNoCdcvm` field. Above it, a
+contactless card asks for a PIN. `cvmRequiredLimit` sets the amount above which any verification is
+required.
+
+## Account defaults
+
+##### In the VINR Dashboard
+
+Open **Settings → Payments → In Store → Terminal Defaults**. Every store's terminals follow these
+settings until the store sets its own. The screen groups them as **Regional** (language, currency,
+time zone), **Receipt** and **Limits**. Choose **Change** next to a setting to edit it.
+
+##### With the API
+
+`PUT` is a full replacement. `countryCode` is ISO 3166-1 alpha-2, `currencyCode` ISO 4217 alpha-3,
+and `defaultLanguage` a BCP 47 language-region tag (`en-IE`, not a bare `en`).
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/terminal-settings \
+  -X PUT \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"defaultLanguage": "en-IE", "countryCode": "IE", "currencyCode": "EUR"}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/terminal-settings', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "defaultLanguage": "en-IE",
+    "countryCode": "IE",
+    "currencyCode": "EUR"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.put(
+    "https://api.vinr.com/accounts/{accountId}/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "defaultLanguage": "en-IE",
+        "countryCode": "IE",
+        "currencyCode": "EUR",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'defaultLanguage' => 'en-IE',
+    'countryCode' => 'IE',
+    'currencyCode' => 'EUR'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+{
+      "defaultLanguage": "en-IE",
+      "countryCode": "IE",
+      "currencyCode": "EUR"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/{accountId}/terminal-settings")
+{
+    Content = new StringContent("""
+{
+      "defaultLanguage": "en-IE",
+      "countryCode": "IE",
+      "currencyCode": "EUR"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`404` until your first location is created — creating it seeds sensible defaults for its country.
+Roles: `ADMIN` or `OPERATIONS` to change. A store manager can't change account-wide settings and
+gets `403`. Roles to view: `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER`. A store
+manager reads (never writes) the account document their own location inherits from. See
+[`updateAccountTerminalSettings`](/api-reference/terminal-settings#replace-account-level-terminal-settings) and
+[`getAccountTerminalSettings`](/api-reference/terminal-settings#get-account-level-terminal-settings).
+
+## Acceptance profile
+
+Whether a terminal is a retail point of sale or an EV charge point. There's no account-level
+default — unset at both the location and the terminal, a terminal is `RETAIL`.
+
+##### In the VINR Dashboard
+
+Not available in the VINR Dashboard.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile \
+  -X PATCH \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"acceptanceProfile": "EV_CHARGING"}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "acceptanceProfile": "EV_CHARGING"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "acceptanceProfile": "EV_CHARGING",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'acceptanceProfile' => 'EV_CHARGING'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "acceptanceProfile": "EV_CHARGING"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/acceptance-profile")
+{
+    Content = new StringContent("""
+{
+      "acceptanceProfile": "EV_CHARGING"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+`null` clears the override so the terminal inherits its location's profile again. Setting
+`EV_CHARGING` only names the kind of acceptance point the terminal is — it doesn't by itself turn on
+EV charging operations. Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. See
+[`setTerminalAcceptanceProfile`](/api-reference/terminals#override-the-acceptance-profile-for-one-terminal).
+
+## Allowed merchant category codes
+
+##### In the VINR Dashboard
+
+Not available in the VINR Dashboard.
+
+##### With the API
+
+Replaces the whole list, not a delta. Send an empty or omitted list to remove the terminal's own
+rows and inherit the location's list again.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs \
+  -X PATCH \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"allowedMccs": ["7542", "5542"]}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "allowedMccs": [
+      "7542",
+      "5542"
+    ]
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "allowedMccs": [
+            "7542",
+            "5542",
+        ],
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'allowedMccs' => [
+      '7542',
+      '5542'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "allowedMccs": [
+        "7542",
+        "5542"
+      ]
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/allowed-mccs")
+{
+    Content = new StringContent("""
+{
+      "allowedMccs": [
+        "7542",
+        "5542"
+      ]
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Your account's own MCC is always permitted and must not be listed here. Roles: `ADMIN`,
+`OPERATIONS` or `STORE_MANAGER`. See
+[`setTerminalAllowedMccs`](/api-reference/terminals#replace-a-terminals-allowed-merchant-category-codes).
+
+## Turn on cloud POS for a terminal
+
+Required before [Cloud POS](/docs/payments/in-person/cloud-pos) can drive this terminal —
+`POST /pos-transactions` refuses it with `EXTERNAL_POS_DISABLED` until you do.
+
+##### In the VINR Dashboard
+
+Not available in the VINR Dashboard.
+
+**With the API**
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos \
+  -X PATCH \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled": true}'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "enabled": true
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "enabled": True,
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'enabled' => true
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "enabled": true
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminals/{terminalId}/external-pos")
+{
+    Content = new StringContent("""
+{
+      "enabled": true
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The change reaches an already-activated device promptly. Roles: `ADMIN`, `OPERATIONS` or
+`STORE_MANAGER`. See
+[`setTerminalExternalPos`](/api-reference/terminals#turn-cloud-pos-on-or-off-for-a-terminal).
+
+## Next steps
+
+<Cards>
+<Card title="Terminal users" href="/docs/payments/in-person/setup/terminal-users">Supervisor and cashier PINs, separate from these settings.</Card>
+<Card title="Take a payment from your POS" href="/docs/payments/in-person/cloud-pos">Once cloud POS is on.</Card>
+</Cards>
+

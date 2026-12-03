@@ -1,0 +1,69 @@
+---
+title: "Testing"
+description: "Test cards and scenarios for approvals, declines and 3DS challenges."
+status: verified
+source: "https://docs.vinr.com/docs/developers/testing"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+<Callout type="warn">
+VINR's sandbox environment is not available yet. See [API keys and environments](/docs/developers/api-keys).
+The test cards below already exercise the scenarios against the simulators that will back it.
+</Callout>
+
+## What to test
+
+Before you switch to your live key, run each of these through your integration at least once.
+Test more than just the happy path:
+
+| Scenario                          | Why it matters                                                                                                                                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A straightforward approval        | Confirms your session/intent creation, your success handling, and your [result verification](/docs/payments/checkout) all agree on what was charged.                                                             |
+| A decline                         | Confirms your UI lets the customer see the failure and try again, without treating it as a system error. See [Declines and retries](/docs/payments/operations/declines).                                                                   |
+| A frictionless 3DS authentication | The issuer authenticates the customer without a visible challenge — confirms your integration doesn't assume every payment needs a challenge screen.                                                                           |
+| A 3DS challenge                   | Confirms your page (hosted checkout does this for you; Elements and the Payments API do not) can show the challenge and resume the payment afterwards. See [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge). |
+| Canceling on hosted checkout      | Confirms the browser lands on your `cancelUrl` and your order stays unfulfilled and re-attemptable.                                                                                                                            |
+| A retried payment attempt         | Hosted checkout sessions allow a limited number of attempts (`attemptCount` / `maxAttempts` on the process/confirm response) — confirm your UI respects the limit and doesn't retry silently past it.                          |
+
+## Test cards
+
+These are the test cards for the sandbox. VINR's own end-to-end tests already use the same
+values. They drive the scenarios above against the simulated test environment that will back
+the sandbox.
+
+| Value                                                               | Result                                                  |
+| ------------------------------------------------------------------- | ------------------------------------------------------- |
+| Test PAN `4341792000000044` (Visa), expiry `12/28`, CVV `678`       | Approves, for any amount not listed below               |
+| Test PAN `5413330089600036` (Mastercard), expiry `02/28`, CVV `123` | Approves, for any amount not listed below               |
+| Amount `1005` (10.05 in the session's currency)                     | Declines — do not honor                                 |
+| Amount `650`, `5555`, or `5999`                                     | Forces a 3DS challenge instead of a frictionless result |
+
+Amounts are in the currency's minor units, matching what you send as `amount` on session, intent or
+authorization creation. Card numbers other than the two test cards skip 3-D Secure in the sandbox.
+
+When you verify a card, the cardholder name you send drives the name-check result. Two words return
+`MATCH` and one word returns `PARTIAL_MATCH`. A last name of `NOMATCH` returns `NO_MATCH`, and a last
+name of `CHALLENGE` forces a 3-D Secure challenge first. See
+[Verify a card with Elements](/docs/payments/scenarios/verify-a-card-with-elements) for the full table.
+
+The test environment has many more amount-and-field-triggered scenarios than the sandbox is likely
+to expose directly. Examples are response delays, specific scheme decline codes, AVS and CVV2 match
+flags, and EMV data echoes. If you need to test a specific network response code once the sandbox
+is live, check with [VINR support](https://support.vinr.com) for the current mapping. Don't rely on
+undocumented amounts.
+
+## Next steps
+
+<Cards>
+<Card title="Hosted checkout quickstart" href="/docs/payments/checkout">The fastest path to live — a VINR-hosted payment page.</Card>
+<Card title="Elements quickstart" href="/docs/payments/elements">Embed card fields in your own page instead.</Card>
+<Card title="Direct API quickstart" href="/docs/payments/direct-api">Send card or token data straight from your server.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">what else to check before you switch to your live key.</Card>
+</Cards>

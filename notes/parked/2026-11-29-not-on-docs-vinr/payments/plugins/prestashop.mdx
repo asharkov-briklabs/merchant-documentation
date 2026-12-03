@@ -1,0 +1,54 @@
+---
+title: PrestaShop
+description: Install and configure the VINR module for PrestaShop, offer VINR payment methods at checkout, refund from the back office, test, and go live.
+status: confirmed
+questions: ["Q-PLUG-06", "Q-PLUG-01"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+The VINR module for PrestaShop adds VINR as a payment module. VINR engineering is confirming the
+supported PrestaShop versions (1.7 and 8), the download location (PrestaShop Addons or VINR's
+repository) and whether the module redirects to hosted checkout or embeds Elements; this page
+states the confirmed details as they arrive.
+
+## Before you start
+
+- A live VINR account and an [API key](/docs/developers/api-keys) with the Developer role (or
+  Operations if the shop will issue refunds).
+- Your checkout configuration id, if any.
+
+## Install
+
+1. Download the module package and upload it in **Modules → Module Manager → Upload a module**.
+2. Open the module's **Configure** page: paste your API key, your configuration id, and choose the
+   payment methods to show at checkout.
+3. Set the mode to **Test** until verified, then **Live**.
+
+## What the shopper sees
+
+VINR appears as a payment option at the final step. The shopper pays — on `checkout.vinr.com` or in
+embedded card fields, depending on the module — and the order moves to **Payment accepted** once the
+module has verified the result with VINR. The order carries the `transactionRef` for later
+reference.
+
+## Refunds
+
+Refund from the order page in the back office (**Partial refund** or **Standard refund**); the
+module sends the refund to VINR's [Transactions API](/api-reference/transaction-operations).
+
+## Testing and go-live
+
+The VINR sandbox is not open yet; test with a low-value live order you then refund. Run the
+[go-live checklist](/docs/get-started/go-live/checklist) before switching to Live.
+
+## Troubleshooting
+
+See [Troubleshooting](/docs/developers/troubleshooting). Quote the module version, PrestaShop version and the
+`Brik-Trace-Id` from the module's log when you contact [support](/docs/support).
+
+## Related
+
+- [All plugins](/docs/payments/plugins)
+- [Checkout](/docs/payments/checkout)
+- [Refunds](/docs/payments/operations/refunds)

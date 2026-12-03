@@ -1,12 +1,13 @@
 /**
- * Source of truth for the marketing-nav mega-menu (Stripe/Adyen-style):
- * descriptive top-level categories, each opening a dropdown of that area's
- * key sub-pages.
+ * The product tabs in the header (Stripe-style): one tab per area of the docs,
+ * each with its own sidebar. A tab owns one or more top-level content folders
+ * (`sections`); the docs layout scopes the sidebar to those folders, and the
+ * tab is highlighted while the reader is inside any of them.
  *
- * NOTE: this list is maintained by hand alongside the sidebar `ROOTS`
- * (app/docs/layout.tsx) and `CategoryEnum` (lib/schema.ts). See the
- * taxonomy-consolidation work in the remediation plan for folding these into a
- * single registry.
+ * `items` are the links in the tab's dropdown — a curated shortlist, not the
+ * full sidebar. Every path here is validated by `pnpm check-links`.
+ *
+ * Keep in step with content/docs/meta.json and `CategoryEnum` (lib/schema.ts).
  */
 export interface NavLink {
   path: string;
@@ -16,9 +17,11 @@ export interface NavLink {
 }
 
 export interface NavGroup {
-  /** Section overview the category links to. */
+  /** The tab's landing page. */
   path: string;
   label: string;
+  /** Top-level content folders this tab owns (first path segment under /docs). */
+  sections: string[];
   items: NavLink[];
   /** When true, renders as a plain link instead of a dropdown trigger. */
   noDropdown?: boolean;
@@ -26,262 +29,70 @@ export interface NavGroup {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    path: "/docs/getting-started",
+    path: "/docs/get-started",
     label: "Get started",
-    noDropdown: true,
+    sections: ["get-started"],
     items: [
-      { path: "/docs/getting-started", label: "Overview" },
-      { path: "/docs/getting-started/quick-start", label: "Quick start" },
-      { path: "/docs/getting-started/authentication", label: "Authentication" },
-      { path: "/docs/getting-started/test-mode", label: "Test mode" },
-      { path: "/docs/getting-started/sdks", label: "SDKs" },
-      { path: "/docs/getting-started/go-live-checklist", label: "Go-live checklist" },
+      { path: "/docs/get-started", label: "Overview", description: "Where to begin, by what you want to do", icon: "Rocket" },
+      { path: "/docs/get-started/how-acquiring-works", label: "How VINR works", description: "The partner bank, the processor and VINR", icon: "Landmark" },
+      { path: "/docs/get-started/account", label: "Create and activate your account", description: "Apply online, what is collected, who approves", icon: "BadgeCheck" },
+      { path: "/docs/get-started/choose-integration", label: "Choose your integration", description: "Checkout, Elements or the Payments API", icon: "GitBranch" },
+      { path: "/docs/get-started/quickstarts", label: "Quickstarts", description: "A working payment in four short guides", icon: "Zap" },
+      { path: "/docs/get-started/no-code", label: "Use VINR without code", description: "Payment links and standalone terminals", icon: "MousePointerClick" },
+      { path: "/docs/get-started/go-live", label: "Go live", description: "The checklist before you switch to your live key", icon: "Flag" },
+      { path: "/docs/get-started/business", label: "For business owners", description: "Money, refunds, disputes and compliance without code", icon: "Briefcase" },
     ],
   },
   {
     path: "/docs/payments",
     label: "Payments",
+    sections: ["payments"],
     items: [
-      {
-        path: "/docs/payments",
-        label: "Overview",
-        description: "How VINR handles payments end-to-end",
-        icon: "CreditCard",
-      },
-      {
-        path: "/docs/payments/payment-page",
-        label: "Online Payments",
-        description: "Cards, wallets, links, and digital payment flows",
-        icon: "Globe",
-      },
-      {
-        path: "/docs/payments/in-person",
-        label: "In-Person Payments",
-        description: "Terminal hardware, Tap to Pay, and retail flows",
-        icon: "Store",
-      },
-      {
-        path: "/docs/payments/payment-methods",
-        label: "Payment Methods",
-        description: "Cards, bank transfers, stablecoins, and local methods",
-        icon: "Wallet",
-      },
-      {
-        path: "/docs/payments/payment-operations",
-        label: "Payment Operations",
-        description: "Monitor performance, manage cash flow, and stay compliant",
-        icon: "Wrench",
-      },
-      {
-        path: "/docs/payments/elements",
-        label: "Custom integration with Elements",
-        description: "Custom flows, flexible acquiring, and multiprocessor orchestration",
-        icon: "Code2",
-      },
-      {
-        path: "/docs/payments/beyond-payments",
-        label: "Beyond Payments",
-        description: "Stablecoin, crypto, and AI-native agentic commerce",
-        icon: "Sparkles",
-      },
-    ],
-  },
-  {
-    path: "/docs/billing",
-    label: "Revenue",
-    items: [
-      {
-        path: "/docs/billing",
-        label: "Overview",
-        description: "The full revenue lifecycle on VINR",
-        icon: "ReceiptText",
-      },
-      {
-        path: "/docs/billing/subscriptions",
-        label: "Billing",
-        description: "Subscriptions, invoices, and usage-based billing",
-        icon: "RefreshCw",
-      },
-      {
-        path: "/docs/billing/tax",
-        label: "Tax",
-        description: "Automate sales tax, VAT, and GST compliance",
-        icon: "Scale",
-      },
-      {
-        path: "/docs/billing/reporting",
-        label: "Reporting",
-        description: "Prebuilt reports, revenue recognition, and reconciliation",
-        icon: "FileBarChart2",
-      },
-      {
-        path: "/docs/billing/data",
-        label: "Data",
-        description: "Custom queries, data warehouse sync, and external imports",
-        icon: "Database",
-      },
-    ],
-  },
-  {
-    path: "/docs/engagement",
-    label: "Engagement",
-    items: [
-      { path: "/docs/engagement", label: "Overview" },
-      { path: "/docs/engagement/loyalty-accounts", label: "Loyalty accounts" },
-      { path: "/docs/engagement/earning-rules", label: "Earning rules" },
-      { path: "/docs/engagement/rewards-catalog", label: "Rewards catalog" },
-      { path: "/docs/engagement/campaigns", label: "Campaigns" },
-      { path: "/docs/engagement/referrals", label: "Referrals" },
-    ],
-  },
-  {
-    path: "/docs/platforms",
-    label: "Platforms",
-    items: [
-      {
-        path: "/docs/platforms",
-        label: "Overview",
-        description: "Marketplace and platform payments on VINR",
-        icon: "Layers",
-      },
-      {
-        path: "/docs/platforms/platform-models",
-        label: "Platform models",
-        description: "SaaS, marketplace, and PayFac models compared",
-        icon: "GitBranch",
-      },
-      {
-        path: "/docs/platforms/onboarding",
-        label: "Sub-merchant onboarding",
-        description: "Hosted, embedded, and API-driven onboarding flows",
-        icon: "UserPlus",
-      },
-      {
-        path: "/docs/platforms/verification",
-        label: "Verification & KYC/KYB",
-        description: "Identity, UBO, document requirements by country",
-        icon: "BadgeCheck",
-      },
-      {
-        path: "/docs/platforms/split-payments",
-        label: "Split payments",
-        description: "Route a charge across multiple sub-merchants",
-        icon: "ArrowLeftRight",
-      },
-      {
-        path: "/docs/platforms/fund-management",
-        label: "Fund management",
-        description: "Balance accounts, reserves, internal transfers",
-        icon: "Wallet",
-      },
-      {
-        path: "/docs/platforms/payouts",
-        label: "Payouts",
-        description: "Schedules, instant payouts, cross-border",
-        icon: "ArrowUpRight",
-      },
-      {
-        path: "/docs/platforms/platform-controls",
-        label: "Platform controls",
-        description: "Capabilities, risk rules, and spending limits",
-        icon: "SlidersHorizontal",
-      },
+      { path: "/docs/payments", label: "Overview", description: "Every way to take a payment with VINR", icon: "CreditCard" },
+      { path: "/docs/payments/checkout", label: "Checkout", description: "A VINR-hosted payment page, two server calls", icon: "Globe" },
+      { path: "/docs/payments/payment-links", label: "Payment links", description: "Share a link or a QR code; no code needed", icon: "Link" },
+      { path: "/docs/payments/elements", label: "Elements", description: "Card fields in your own page", icon: "Blocks" },
+      { path: "/docs/payments/direct-api", label: "Direct API", description: "Send card or token data from your server", icon: "Code2" },
+      { path: "/docs/payments/in-person", label: "In-person payments", description: "Terminals, Cloud POS, local integration", icon: "Store" },
+      { path: "/docs/payments/payment-methods", label: "Payment methods", description: "Cards, Apple Pay, Google Pay, Click to Pay", icon: "Wallet" },
+      { path: "/docs/payments/3d-secure", label: "3-D Secure", description: "Challenges, exemptions and SCA", icon: "ShieldCheck" },
+      { path: "/docs/payments/scenarios", label: "Payment scenarios", description: "Capture later, save a card, recurring", icon: "Repeat" },
+      { path: "/docs/payments/operations", label: "Payment operations", description: "Find, cancel, reverse, refund, declines", icon: "RotateCcw" },
     ],
   },
   {
     path: "/docs/operations",
     label: "Operations",
+    sections: ["operations"],
     items: [
-      {
-        path: "/docs/operations/account-management",
-        label: "Account & users",
-        description: "Account structure, team users, SSO, and balances",
-        icon: "Users",
-      },
-      {
-        path: "/docs/operations/payouts",
-        label: "Payouts",
-        description: "Bank, card, and internal fund transfers",
-        icon: "ArrowUpRight",
-      },
-      {
-        path: "/docs/operations/reporting",
-        label: "Reporting",
-        description: "Financial and operational report exports",
-        icon: "FileBarChart2",
-      },
-      {
-        path: "/docs/operations/reconciliation",
-        label: "Reconciliation",
-        description: "Settlement and invoice reconciliation",
-        icon: "BookCheck",
-      },
-      {
-        path: "/docs/operations/risk-management",
-        label: "Risk & fraud",
-        description: "Risk rules, profiles, and fraud prevention",
-        icon: "ShieldAlert",
-      },
-      {
-        path: "/docs/operations/disputes",
-        label: "Disputes",
-        description: "Chargebacks, defense requirements, case management",
-        icon: "MessageSquareWarning",
-      },
-      {
-        path: "/docs/operations/optimization",
-        label: "Optimization",
-        description: "Uplift: conversion, routing, and authentication",
-        icon: "TrendingUp",
-      },
-      {
-        path: "/docs/operations/monitoring-and-alerts",
-        label: "Monitoring",
-        description: "Alerts, dashboards, and performance tracking",
-        icon: "Activity",
-      },
+      { path: "/docs/operations", label: "Overview", description: "Running your account day to day", icon: "Activity" },
+      { path: "/docs/operations/balances", label: "Settlement and payouts", description: "Pending, settled, paid out", icon: "Landmark" },
+      { path: "/docs/operations/reports", label: "Reports", description: "Transactions, settlement, fees, chargebacks", icon: "FileBarChart2" },
+      { path: "/docs/operations/disputes", label: "Disputes and chargebacks", description: "Lifecycle, deadlines, evidence", icon: "MessageSquareWarning" },
+      { path: "/docs/operations/risk/fraud", label: "Fraud and risk", description: "Screening, holds and the review queue", icon: "ShieldAlert" },
+      { path: "/docs/operations/compliance", label: "Compliance", description: "PCI DSS, fiscal, privacy, AML, legal", icon: "ShieldCheck" },
     ],
   },
   {
-    path: "/docs/industries-and-markets",
-    label: "Industries and markets",
-    items: [
-      {
-        path: "/docs/industries-and-markets/industries",
-        label: "Industries",
-        description: "See what features we recommend for your industry.",
-        icon: "LayoutGrid",
-      },
-      {
-        path: "/docs/industries-and-markets/markets",
-        label: "Markets",
-        description: "Dive into guides for specific geographic markets.",
-        icon: "Store",
-      },
-      {
-        path: "/docs/industries-and-markets/peak-season",
-        label: "Peak season readiness",
-        description: "Prepare for the busiest sales period of the year.",
-        icon: "TrendingUp",
-      },
-      {
-        path: "/docs/industries-and-markets/major-sports-event",
-        label: "Major sports events",
-        description: "Handle high-volume in-person payments at live events.",
-        icon: "Trophy",
-      },
-    ],
-  },
-  {
-    path: "/api-reference",
+    path: "/docs/developers",
     label: "Developer resources",
+    sections: ["developers"],
     items: [
-      { path: "/api-reference", label: "API reference" },
-      { path: "/docs/integration", label: "Integration" },
-      { path: "/docs/integration/webhooks", label: "Webhooks" },
-      { path: "/docs/guides", label: "Guides" },
-      { path: "/docs/changelog", label: "Changelog" },
-      { path: "/docs/troubleshooting", label: "Troubleshooting" },
+      { path: "/docs/developers", label: "Overview", description: "Everything about building on VINR", icon: "Wrench" },
+      { path: "/docs/developers/api-keys", label: "API keys", description: "Authenticate, roles, environments", icon: "KeyRound" },
+      { path: "/docs/developers/testing", label: "Testing", description: "Test cards and scenarios", icon: "FlaskConical" },
+      { path: "/docs/developers/errors", label: "Errors", description: "Error responses and how to handle them", icon: "CircleAlert" },
+      { path: "/docs/developers/response-codes", label: "Response codes", description: "Every result code and what to do", icon: "ListChecks" },
+      { path: "/docs/developers/sdks", label: "SDKs and libraries", description: "Elements for the browser; HTTP samples in six languages", icon: "Package" },
+      { path: "/docs/developers/tools", label: "Developer tools", description: "OpenAPI files and the Postman collection", icon: "Hammer" },
+      { path: "/docs/developers/documentation-tools", label: "Build with AI tools", description: "MCP server, llms.txt and Markdown pages for AI assistants", icon: "Sparkles" },
+      { path: "/docs/developers/changelog", label: "Changelog", description: "API and documentation changes", icon: "History" },
     ],
   },
 ];
+
+/** The tab that owns a pathname, or null (home, API reference, support). */
+export function tabForPath(pathname: string): NavGroup | null {
+  const seg = pathname.match(/^\/docs\/([^/]+)/)?.[1];
+  return seg ? (NAV_GROUPS.find((g) => g.sections.includes(seg)) ?? null) : null;
+}

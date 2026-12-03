@@ -1,0 +1,189 @@
+---
+title: Response codes
+description: The numeric result code every processed Payments API transaction returns — what each range and each code means.
+priority: "P0"
+lastUpdated: "2026-10-08"
+---
+
+Every [Payments API](/api-reference/authorizations) call that processes a transaction returns
+**HTTP 200**, whether the issuer approved it or declined it — a decline is not an HTTP error. The real
+outcome is the numeric `code` (a string) in the response body, with a human-readable `message`
+beside it. The Transactions API uses the same families on `responseCode`, and the Checkout API maps
+the same outcomes onto its own `status` values and real HTTP statuses — see [Errors](/api-reference/errors).
+
+<ApiExample
+  id="response-codes-example"
+  title="Reading the code"
+  method="POST"
+  path="/payments/authorization"
+  request={{
+    node: `const result = await response.json();
+
+switch (result.code[0]) {
+  case '2': // approved — 2010 is a partial approval, check result.amount
+    break;
+  case '3': // soft decline — may succeed with a corrected detail or another card
+    break;
+  case '4': // risk decline — do not retry as-is
+    break;
+  case '5': // hard decline — never retry
+    break;
+  case '6': // 6000: show the 3DS challenge, then POST .../continue
+    break;
+  case '7': // processor / format error — read result.additionalDetails
+    break;
+}`,
+  }}
+  response={`{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "3051",
+  "message": "Insufficient funds",
+  "amount": { "value": 1999, "currency": "EUR" }
+}`}
+/>
+
+The first digit tells you the category before you read the rest:
+
+| Range | Category | What it means |
+|---|---|---|
+| `2xxx` | Approved | The transaction went through. |
+| `3xxx` | Soft decline | The issuer declined this attempt, but the same card may succeed on a retry — see [Declines and retries](/docs/payments/operations/declines). |
+| `4xxx` | Risk decline | VINR's own risk engine declined the transaction before it reached the issuer. |
+| `5xxx` | Hard decline | The issuer declined for a reason a retry won't fix — a closed account, a lost or stolen card. |
+| `6xxx` | Strong customer authentication | 3DS outcome; `6000` is a challenge — see [3-D Secure](/api-reference/3d-secure). |
+| `7xxx` | Processor / format error | Something about the request or the transaction's state was wrong, not a card decision. |
+| `8xxx` | Terminal / EMV kernel outcome | Card-present outcomes reported by a physical terminal. Not returned by the Payments or Checkout API. |
+
+## 2xxx — Approved
+
+| Code | Message | Meaning |
+|---|---|---|
+| `2000` | Approved | Standard approval. |
+| `2001` | Capture Approved | A [capture](/api-reference/authorizations#capture-an-authorization) succeeded. Also returned by Transactions API refunds. |
+| `2008` | Honor with ID | Approved; the issuer asked for cardholder ID at the point of sale (card-present only). |
+| `2010` | Partial approval | The issuer approved less than the requested amount. Check `amount` on the response for what actually went through. |
+| `2057` | Approved, Token request not approved | The payment succeeded but `processing.saveCard` couldn't create a token — treat the payment as successful and don't expect a `token` object. |
+| `2087` | Purchase Amount Only, No Cash Back Allowed | Card-present only. |
+| `2105` | Valid account, Anticipated amount not supported | Card-present only. |
+
+## 3xxx — Soft decline
+
+Worth a retry — with a corrected detail, a different card, or after a short wait — rather than a dead
+end. See [Declines and retries](/docs/payments/operations/declines) for what to tell the customer.
+
+| Code | Message |
+|---|---|
+| `3001` | Refer to card issuer |
+| `3003` | Invalid merchant |
+| `3005` | Declined - Do not honor |
+| `3006` | Error |
+| `3013` | Invalid amount |
+| `3019` | Re-enter transaction |
+| `3039` | Invalid/nonexistent account specified |
+| `3051` | Insufficient funds |
+| `3054` | Expired card or expiration date missing |
+| `3055` | PIN incorrect or missing |
+| `3058` | Transaction not allowed at terminal |
+| `3059` | Suspected fraud |
+| `3061` | Exceeds approval amount limit |
+| `3062` | Restricted card (card invalid in region or country) |
+| `3063` | Security violation |
+| `3064` | Transaction does not fulfill AML requirement |
+| `3065` | Exceeds Withdrawal Frequency Limit |
+| `3070` | PIN data required |
+| `3075` | PIN Tries Exceeded |
+| `3078` | Blocked, first used or special condition |
+| `3079` | Lifecycle |
+| `3082` | Policy |
+| `3086` | PIN or Cryptographic error |
+| `3091` | Issuer unavailable or switch inoperative |
+| `3092` | Unable to route transaction |
+| `3093` | Transaction cannot be completed - violation of law |
+| `3096` | System malfunction |
+| `3100` | Additional customer authentication required |
+| `3101` | Force STIP |
+| `3102` | Cash service not available |
+| `3103` | Cash request exceeds issuer or approved limit |
+| `3104` | Resubmit with different CVV2 |
+| `3105` | Transaction amount exceeds pre-authorized approval amount |
+| `3106` | Verification data failed |
+| `3107` | Blocked by cardholder |
+
+<Callout type="info" title="3100 is retried for you">
+`3100` doesn't normally reach you as a final result: if the first attempt didn't go through 3DS, VINR
+automatically retries once with 3DS forced, inside the same call. You only see `3100` if that forced
+retry also failed.
+</Callout>
+
+## 4xxx — Risk decline
+
+| Code | Message | Meaning |
+|---|---|---|
+| `4001` | Declined by risk engine | VINR's risk engine declined before submitting to the issuer. Retrying the identical request gets the identical answer. |
+
+## 5xxx — Hard decline
+
+Don't retry these — the issuer has made a decision that a retry won't reverse. Ask the customer for a
+different payment method.
+
+| Code | Message |
+|---|---|
+| `5004` | Pick up card |
+| `5007` | Pick up card, fraud |
+| `5012` | Invalid transaction |
+| `5013` | Invalid amount |
+| `5014` | Invalid account number (no such number) |
+| `5015` | No such issuer |
+| `5041` | Lost card, pick up |
+| `5043` | Stolen card, pick up |
+| `5046` | Closed account |
+| `5054` | Expired card |
+| `5057` | Transaction not permitted to cardholder |
+| `5059` | Suspected fraud |
+| `5100` | Stop this payment |
+| `5101` | Stop all future payments |
+| `5103` | Stop all merchants |
+
+## 6xxx — Strong customer authentication
+
+| Code | Message | Meaning |
+|---|---|---|
+| `6000` | Challenge Required by 3DS server | The response body is a [3DS challenge object](/api-reference/3d-secure#the-3ds-challenge-object). Show the challenge, then call `POST /payments/{transactionRef}/continue`. |
+| `6001` | Rejected from 3DS server | The 3DS server rejected the authentication attempt outright. |
+| `6002` | 3DS authentication error | A technical failure in the 3DS authentication itself, distinct from the issuer declining. |
+
+## 7xxx — Processor / format error
+
+A problem with the request or the referenced transaction's state, not a card decision — a capture
+already in progress, an amount that doesn't match, a `transactionRef` that doesn't exist.
+`additionalDetails` on the response usually names the specific problem.
+
+| Code | Message |
+|---|---|
+| `7000` | Format error |
+| `7001` | No action taken |
+| `7002` | Unsolicited reversal |
+| `7003` | Reversed (by switch) |
+| `7004` | Invalid Authorization Life Cycle |
+| `7005` | Duplicate transmission detected |
+| `7006` | Unable to go online; offline-declined |
+| `7007` | Tokenization error - token not found |
+| `7008` | Card not found in BIN table |
+| `7009` | PIN re-encryption error |
+| `7010` | Internal processing error |
+| `7011` | Authorization data not found for RRN |
+| `7012` | Scheme currently unavailable |
+| `7013` | Validation error |
+| `7014` | No such transaction |
+| `7015` | Unsupported scheme |
+| `7016` | Transaction declined |
+| `7017` | Merchant or terminal deactivated |
+| `7019` | HSM not available |
+| `7090` | Duplicate transmission |
+| `7099` | Transaction in progress |
+
+## Related
+
+- [Declines and retries](/docs/payments/operations/declines) — what's safe to retry and what to tell the customer.
+- [Errors](/api-reference/errors) — HTTP-level failures, as opposed to a processed transaction's code.

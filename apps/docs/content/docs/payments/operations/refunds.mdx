@@ -1,0 +1,585 @@
+---
+title: "Refunds"
+description: "Return money to the customer after a payment has been captured."
+status: confirmed
+questions: ["Q-AFTER-01", "Q-POS-20"]
+source: "https://docs.vinr.com/docs/payments/operations/refunds"
+lastUpdated: "2026-10-23"
+priority: "P0"
+pageType: guide
+---
+
+Once a payment is captured, the funds have moved from the issuing bank to your merchant
+account. To give money back to the customer, issue a refund. You might do this for a return,
+a cancelled service or an overcharge. A refund moves funds back from your account to the
+issuing bank. It's a separate transaction from the original payment, not an undo.
+
+<Callout type="info">
+The `transactionRef` of a **captured** authorization. VINR rejects a refund against an
+authorization that isn't captured yet. Release the hold with
+[cancel or reverse](/docs/payments/operations/cancel-and-reverse) instead.
+</Callout>
+
+<SequenceDiagram
+  title="A refund after capture"
+  actors={["Your server", "VINR", "Card issuer", "Cardholder"]}
+  steps={[
+    { from: 0, to: 1, label: "POST /transactions/{txRef}/refund (amount)" },
+    { at: 1, note: "Checks currency and the refundable total" },
+    { from: 1, to: 0, label: "Refund accepted", dashed: true },
+    { from: 1, to: 2, label: "Refund to the original card" },
+    { from: 2, to: 3, label: "Credit on the statement, usually 5 to 10 business days" },
+  ]}
+/>
+
+## The rules every refund follows
+
+- **Every refund references the original payment.** There are no unreferenced refunds: you cannot
+  send money to a card that did not pay you.
+- **Up to 180 days** after the original payment.
+- **To the original card only.** If that card is closed or replaced, the issuer forwards the
+  funds to the cardholder. A refund can't go to a different card or to a bank account.
+- **Same currency, never more than was captured** — in one refund or several partial ones.
+- **A pending refund cannot be cancelled.** Check the amount before you send it.
+- The cardholder typically sees the money within **5 to 10 business days**, depending on their
+  issuer. Refund fees are as set out in your contract.
+- **By channel:** you refund an online payment from the VINR Dashboard or the APIs, never on a
+  terminal. You refund an in-person payment on the terminal, in the Dashboard or through the
+  Transactions API. See [In-person refunds](/docs/payments/in-person/cloud-pos/refunds).
+
+## Refund a payment
+
+How you issue the refund depends on how the payment was taken.
+
+##### Direct API
+
+Call [`refundTransaction`](/api-reference/refunds#refund-a-payment) with the
+**original** `transactionRef`. That's the one the authorization call returned. Don't use a
+`transactionRef` from a later capture or increment.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 4550, "currency": "EUR" },
+    "method": {
+      "card": { "pan": "4761739001011133", "expiry": "2712" }
+    }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 4550,
+      "currency": "EUR"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712"
+      }
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 4550,
+            "currency": "EUR",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+            },
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 4550,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 4550,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 4550,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+```json
+{
+  "transactionRef": "0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f",
+  "code": "2000",
+  "message": "Approved",
+  "amount": { "value": 4550, "currency": "EUR" }
+}
+```
+
+A refund request always carries a `method`. VINR doesn't keep the raw card number from the
+original payment on file for you to reuse. You have three options:
+
+- Send the card data again.
+- Send `method.token` instead, if the original payment created a token. See
+  [Save a card](/docs/payments/scenarios/save-a-card). A `processing.preauth` authorization
+  also creates a token automatically.
+- Refund the same payment through the Transactions API or the Dashboard (below). Both need only
+  the reference, so you don't resend card data at all.
+
+A refund with a token looks like this:
+
+```json
+{
+  "amount": { "value": 4550, "currency": "EUR" },
+  "method": { "token": { "value": "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93" } }
+}
+```
+
+**Partial refunds.** Send an `amount` smaller than the captured amount to refund part of it.
+You can issue several partial refunds against the same transaction over time. Their amounts
+can never add up to more than the original captured amount.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 1000, "currency": "EUR" },
+    "method": { "card": { "pan": "4761739001011133", "expiry": "2712" } }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 1000,
+      "currency": "EUR"
+    },
+    "method": {
+      "card": {
+        "pan": "4761739001011133",
+        "expiry": "2712"
+      }
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1000,
+            "currency": "EUR",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+            },
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1000,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712'
+      ]
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1000,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712"
+        }
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1000,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712"
+        }
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+<Callout type="info">
+Only one refund may be pending against a transaction at once. VINR rejects a second refund
+request while the first is still in flight. Wait for the first to resolve before you issue
+another. Inspect its `code` to check.
+</Callout>
+
+##### Checkout / Elements
+
+A payment taken through [hosted checkout](/docs/payments/checkout) or
+[Elements](/docs/payments/elements) returns its `transactionRef` once it succeeds. You get it on
+the session result or the intent read. Keep it with your order. If you don't have it,
+[find the payment](/docs/payments/operations/find-a-payment) by amount, currency and time. Then refund
+it one of two ways:
+
+- **In the VINR Dashboard:** open the payment (**Transactions** → **Payments**). Then choose its
+  **⋯** menu → **Refund payment**. The VINR Dashboard shows this action once the payment reads
+  **Settled**. It calls the same endpoint below.
+- **With the Transactions API**, on **`api.vinr.com`**. This is a different host from
+  `edge.vinr.com`, where you took the payment itself. Call
+  [`refundTransaction`](/api-reference/transaction-operations#refund-a-transaction):
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/refund \
+  -X POST \
+  -H "X-Api-Key: api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": { "value": 500, "currency": "EUR" },
+    "note": "Customer returned one item"
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/refund', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 500,
+      "currency": "EUR"
+    },
+    "note": "Customer returned one item"
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/refund",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 500,
+            "currency": "EUR",
+        },
+        "note": "Customer returned one item",
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/refund');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 500,
+      'currency' => 'EUR'
+    ],
+    'note' => 'Customer returned one item'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/refund"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "EUR"
+      },
+      "note": "Customer returned one item"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/transactions/0197c1f4-9b2a-7e3d-8c1a-2f3b4c5d6e7f/refund")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "EUR"
+      },
+      "note": "Customer returned one item"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+Your key needs role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. `STORE_MANAGER` means a
+person signed in to the VINR Dashboard for one location, not an API key. Use an Operations key. The
+same key you use for [in-person payments](/docs/developers/api-keys) works here if it carries one of
+those roles. VINR looks up the original payment method itself. You send only the amount. Unlike a
+Direct API refund, there's no card data to resend.
+
+Two things the API enforces, exactly:
+
+- `amount.currency` must equal the transaction's own currency. VINR refuses a refund in a
+  different currency. It doesn't convert it.
+- The amount, added to every refund already issued against this transaction, can't exceed the
+  transaction's approved amount. You can issue several partial refunds over time. They can never
+  add up to more than that.
+
+##### In-person
+
+You can refund a terminal-originated payment three ways:
+
+- From the POS with `operation: REFUND`.
+- From the VINR Dashboard.
+- Through the Transactions API. This is the same route the Checkout / Elements tab above uses.
+
+See [Refunds and reversals](/docs/payments/in-person/cloud-pos/refunds) for all three. It also
+shows how to find the `transactionRef` when the Cloud POS response itself doesn't carry one.
+
+## Reverse before clearing starts
+
+This applies to a checkout, Elements or in-person payment. If it hasn't gone to clearing yet,
+reverse it instead of refunding it. The money never left the cardholder's account, so there's
+nothing to send back. Call [`reverseTransaction`](/api-reference/transaction-operations#reverse-a-transaction)
+the same way as the Transactions API refund above. Use the same host and the same roles. Once a
+transaction is submitted for clearing, VINR refuses a reversal with `409`. A refund is then the
+only option left.
+
+For a Direct API payment, release the hold before capture instead — see [Cancel and
+reverse](/docs/payments/operations/cancel-and-reverse).
+
+## Next steps
+
+<Cards>
+<Card title="Response codes" href="/docs/developers/response-codes">What a non-`2xxx` `code` on the refund response means.</Card>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">What to check before you switch to your live key.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Adjust an authorization" href="/docs/payments/scenarios/adjust-authorization">Change an amount instead of releasing or refunding it.</Card>
+</Cards>

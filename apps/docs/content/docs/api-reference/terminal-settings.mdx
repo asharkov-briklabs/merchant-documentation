@@ -1,0 +1,1590 @@
+---
+title: "Terminal settings"
+description: "Payment settings composed onto a terminal at account level and narrowed per location."
+api: "In-person API"
+generated: true
+priority: "P0"
+---
+
+**Terminal settings** control how your terminals behave: language, currency, receipts, timeouts, tips and cashback,
+contactless limits, which transaction types and card schemes are enabled. They are set once at **account** level and
+overridden sparsely per **location**; a device reads the composed result (`terminal ?? location ?? account`).
+
+The account document is a full replacement (`PUT`); the location document is a sparse patch where an explicit `null`
+clears an override so the location inherits again. Guide: [Terminal settings](/docs/payments/in-person/setup/settings).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>GET</code> [`/accounts/{accountId}/terminal-settings`](#get-account-level-terminal-settings) — Get account-level terminal settings
+- <code>PUT</code> [`/accounts/{accountId}/terminal-settings`](#replace-account-level-terminal-settings) — Replace account-level terminal settings
+- <code>GET</code> [`/accounts/{accountId}/locations/{locationId}/terminal-settings`](#get-a-locations-terminal-setting-overrides) — Get a location's terminal-setting overrides
+- <code>PATCH</code> [`/accounts/{accountId}/locations/{locationId}/terminal-settings`](#update-a-locations-terminal-setting-overrides) — Update a location's terminal-setting overrides
+- <code>DELETE</code> [`/accounts/{accountId}/locations/{locationId}/terminal-settings`](#remove-a-locations-terminal-setting-overrides) — Remove a location's terminal-setting overrides
+
+</EndpointList>
+
+## The account terminal settings object
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="defaultLanguage" type="string" required>
+
+BCP 47 language-region tag, e.g. `en-IE`.
+
+</Attribute>
+<Attribute name="countryCode" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="currencyCode" type="string" required>
+
+ISO 4217 alpha-3 currency code.
+
+</Attribute>
+<Attribute name="receiptHeader" type="string">
+
+</Attribute>
+<Attribute name="receiptFooter" type="string">
+
+</Attribute>
+<Attribute name="transactionTimeout" type="integer">
+
+Seconds a terminal waits for the cardholder before abandoning a transaction.
+
+</Attribute>
+<Attribute name="maxPinLength" type="integer">
+
+</Attribute>
+<Attribute name="maxCashbackAmount" type="integer">
+
+In minor units.
+
+</Attribute>
+<Attribute name="minPurchaseAmount" type="integer">
+
+In minor units.
+
+</Attribute>
+<Attribute name="minHoldAmount" type="integer">
+
+In minor units.
+
+</Attribute>
+<Attribute name="captureDelay" type="integer">
+
+Seconds between authorization and VINR's normal capture cycle.
+
+</Attribute>
+<Attribute name="tipsEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="tipPresets" type="string">
+
+Preset tip amounts the terminal offers, in the terminal's own encoded form.
+
+</Attribute>
+<Attribute name="cashbackEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="randomizePinPad" type="boolean">
+
+</Attribute>
+<Attribute name="contactlessLimitNoCdcvm" type="string">
+
+Contactless limit above which a cardholder verification method is required.
+
+</Attribute>
+<Attribute name="cvmRequiredLimit" type="string">
+
+</Attribute>
+<Attribute name="txPurchase" type="boolean">
+
+</Attribute>
+<Attribute name="txReverse" type="boolean">
+
+</Attribute>
+<Attribute name="txTips" type="boolean">
+
+</Attribute>
+<Attribute name="txRefund" type="boolean">
+
+</Attribute>
+<Attribute name="txBalance" type="boolean">
+
+</Attribute>
+<Attribute name="txPreAuth" type="boolean">
+
+Whether preauthorization (and therefore `INCREMENT_PREAUTH`) is supported.
+
+</Attribute>
+<Attribute name="txCapture" type="boolean">
+
+Whether a separate capture step is supported.
+
+</Attribute>
+<Attribute name="txVerification" type="boolean">
+
+</Attribute>
+<Attribute name="txCashback" type="boolean">
+
+</Attribute>
+<Attribute name="txMoto" type="boolean">
+
+Mail-order/telephone-order transactions.
+
+</Attribute>
+<Attribute name="schemeVisa" type="boolean">
+
+</Attribute>
+<Attribute name="schemeMastercard" type="boolean">
+
+</Attribute>
+<Attribute name="schemeUnionpay" type="boolean">
+
+</Attribute>
+<Attribute name="schemeAmex" type="boolean">
+
+</Attribute>
+<Attribute name="timezone" type="string">
+
+</Attribute>
+<Attribute name="dateFormat" type="string">
+
+</Attribute>
+<Attribute name="timeFormat" type="string">
+
+</Attribute>
+<Attribute name="datetimeFormat" type="string">
+
+</Attribute>
+<Attribute name="use24HourFormat" type="boolean">
+
+</Attribute>
+<Attribute name="statisticsReportsPerDay" type="integer">
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="in-person-terminal-settings-accountterminalsettings"
+  title="The account terminal settings object"
+  request={{}}
+  response={`{
+  "defaultLanguage": "en-IE",
+  "countryCode": "IE",
+  "currencyCode": "EUR",
+  "receiptHeader": "Ada Coffee",
+  "receiptFooter": "Thank you for shopping with us",
+  "transactionTimeout": 60,
+  "maxPinLength": 4,
+  "maxCashbackAmount": 5000,
+  "minPurchaseAmount": 100,
+  "minHoldAmount": 500,
+  "captureDelay": 0,
+  "tipsEnabled": true,
+  "tipPresets": "10,15,20",
+  "cashbackEnabled": false,
+  "randomizePinPad": true,
+  "contactlessLimitNoCdcvm": "5000",
+  "cvmRequiredLimit": "10000",
+  "txPurchase": true,
+  "txReverse": true,
+  "txTips": true,
+  "txRefund": true,
+  "txBalance": false,
+  "txPreAuth": true,
+  "txCapture": true,
+  "txVerification": false,
+  "txCashback": false,
+  "txMoto": false,
+  "schemeVisa": true,
+  "schemeMastercard": true,
+  "schemeUnionpay": false,
+  "schemeAmex": true,
+  "timezone": "Europe/Dublin",
+  "dateFormat": "DD/MM/YYYY",
+  "timeFormat": "HH:mm",
+  "datetimeFormat": "DD/MM/YYYY HH:mm",
+  "use24HourFormat": true,
+  "statisticsReportsPerDay": 3
+}`}
+/>
+
+## The location terminal settings object
+
+The same fields as the account document, every one an optional override — absent means inherit.
+
+The same fields as the account-level document, but every one is an optional override — absent means inherit.
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="defaultLanguage" type="string">
+
+</Attribute>
+<Attribute name="countryCode" type="string">
+
+</Attribute>
+<Attribute name="currencyCode" type="string">
+
+</Attribute>
+<Attribute name="receiptHeader" type="string">
+
+</Attribute>
+<Attribute name="receiptFooter" type="string">
+
+</Attribute>
+<Attribute name="transactionTimeout" type="integer">
+
+</Attribute>
+<Attribute name="maxPinLength" type="integer">
+
+</Attribute>
+<Attribute name="maxCashbackAmount" type="integer">
+
+</Attribute>
+<Attribute name="minPurchaseAmount" type="integer">
+
+</Attribute>
+<Attribute name="minHoldAmount" type="integer">
+
+</Attribute>
+<Attribute name="captureDelay" type="integer">
+
+</Attribute>
+<Attribute name="tipsEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="tipPresets" type="string">
+
+</Attribute>
+<Attribute name="cashbackEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="randomizePinPad" type="boolean">
+
+</Attribute>
+<Attribute name="acceptanceProfile" type="enum">
+
+No account-level default exists above this one; unset at both this level and the terminal composes to `RETAIL`.
+
+Possible values: `RETAIL`, `EV_CHARGING`.
+
+</Attribute>
+<Attribute name="allowedMccs" type="array of string">
+
+This location's own allowed-MCC rows — a three-state field, see the `PATCH` operation's description.
+
+</Attribute>
+<Attribute name="contactlessLimitNoCdcvm" type="string">
+
+</Attribute>
+<Attribute name="cvmRequiredLimit" type="string">
+
+</Attribute>
+<Attribute name="txPurchase" type="boolean">
+
+</Attribute>
+<Attribute name="txReverse" type="boolean">
+
+</Attribute>
+<Attribute name="txTips" type="boolean">
+
+</Attribute>
+<Attribute name="txRefund" type="boolean">
+
+</Attribute>
+<Attribute name="txBalance" type="boolean">
+
+</Attribute>
+<Attribute name="txPreAuth" type="boolean">
+
+</Attribute>
+<Attribute name="txCapture" type="boolean">
+
+</Attribute>
+<Attribute name="txVerification" type="boolean">
+
+</Attribute>
+<Attribute name="txCashback" type="boolean">
+
+</Attribute>
+<Attribute name="txMoto" type="boolean">
+
+</Attribute>
+<Attribute name="schemeVisa" type="boolean">
+
+</Attribute>
+<Attribute name="schemeMastercard" type="boolean">
+
+</Attribute>
+<Attribute name="schemeUnionpay" type="boolean">
+
+</Attribute>
+<Attribute name="schemeAmex" type="boolean">
+
+</Attribute>
+<Attribute name="timezone" type="string">
+
+</Attribute>
+<Attribute name="dateFormat" type="string">
+
+</Attribute>
+<Attribute name="timeFormat" type="string">
+
+</Attribute>
+<Attribute name="datetimeFormat" type="string">
+
+</Attribute>
+<Attribute name="use24HourFormat" type="boolean">
+
+</Attribute>
+<Attribute name="statisticsReportsPerDay" type="integer">
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="in-person-terminal-settings-locationterminalsettings"
+  title="The location terminal settings object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Get account-level terminal settings
+
+<Endpoint method="GET" path="/accounts/{accountId}/terminal-settings" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last reads
+the account-wide document their location inherits from; it does not admit a `PUT` on this
+route. `STORE_MANAGER` here means a person signed in to the VINR Dashboard for one location, not an
+API key; use an Operations key. `404` until a first location has been created under the
+account — the first location write seeds this document with sensible defaults for its
+country.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `AccountTerminalSettingsWithPermissions`
+
+The account's terminal settings.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-getaccountterminalsettings"
+  title="Get account-level terminal settings"
+  method="GET"
+  path="/accounts/{accountId}/terminal-settings"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "defaultLanguage": "en-IE",
+  "countryCode": "IE",
+  "currencyCode": "EUR",
+  "receiptHeader": "string",
+  "receiptFooter": "string",
+  "transactionTimeout": 1,
+  "maxPinLength": 1,
+  "maxCashbackAmount": 1,
+  "minPurchaseAmount": 1,
+  "minHoldAmount": 1,
+  "captureDelay": 1,
+  "tipsEnabled": true,
+  "tipPresets": "string",
+  "cashbackEnabled": true,
+  "randomizePinPad": true,
+  "contactlessLimitNoCdcvm": "string",
+  "cvmRequiredLimit": "string",
+  "txPurchase": true,
+  "txReverse": true,
+  "txTips": true,
+  "txRefund": true,
+  "txBalance": true,
+  "txPreAuth": true,
+  "txCapture": true,
+  "txVerification": true,
+  "txCashback": true,
+  "txMoto": true,
+  "schemeVisa": true,
+  "schemeMastercard": true,
+  "schemeUnionpay": true,
+  "schemeAmex": true,
+  "timezone": "string",
+  "dateFormat": "string",
+  "timeFormat": "string",
+  "datetimeFormat": "string",
+  "use24HourFormat": true,
+  "statisticsReportsPerDay": 1,
+  "created": "string",
+  "updated": "string",
+  "permissions": {}
+}`}
+/>
+
+## Replace account-level terminal settings
+
+<Endpoint method="PUT" path="/accounts/{accountId}/terminal-settings" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
+
+Requires role `ADMIN` or `OPERATIONS` — a store manager can't change account-wide settings
+and gets `403`. Full replacement, upserting the document if it does not exist yet. There is
+no shared terminal credential here — no admin
+password, no supervisor PIN; those are per operator, on the terminal-user routes this
+document does not cover. `countryCode` must be ISO 3166-1 alpha-2, `currencyCode` ISO 4217
+alpha-3, and `defaultLanguage` a BCP 47 language-region tag naming a known language and
+region (e.g. `en-IE`, not a bare `en`).
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="defaultLanguage" type="string" required>
+
+BCP 47 language-region tag, e.g. `en-IE`.
+
+</Attribute>
+<Attribute name="countryCode" type="string" required>
+
+ISO 3166-1 alpha-2 country code.
+
+</Attribute>
+<Attribute name="currencyCode" type="string" required>
+
+ISO 4217 alpha-3 currency code.
+
+</Attribute>
+<Attribute name="receiptHeader" type="string">
+
+</Attribute>
+<Attribute name="receiptFooter" type="string">
+
+</Attribute>
+<Attribute name="transactionTimeout" type="integer">
+
+Seconds a terminal waits for the cardholder before abandoning a transaction.
+
+</Attribute>
+<Attribute name="maxPinLength" type="integer">
+
+</Attribute>
+<Attribute name="maxCashbackAmount" type="integer">
+
+In minor units.
+
+</Attribute>
+<Attribute name="minPurchaseAmount" type="integer">
+
+In minor units.
+
+</Attribute>
+<Attribute name="minHoldAmount" type="integer">
+
+In minor units.
+
+</Attribute>
+<Attribute name="captureDelay" type="integer">
+
+Seconds between authorization and VINR's normal capture cycle.
+
+</Attribute>
+<Attribute name="tipsEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="tipPresets" type="string">
+
+Preset tip amounts the terminal offers, in the terminal's own encoded form.
+
+</Attribute>
+<Attribute name="cashbackEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="randomizePinPad" type="boolean">
+
+</Attribute>
+<Attribute name="contactlessLimitNoCdcvm" type="string">
+
+Contactless limit above which a cardholder verification method is required.
+
+</Attribute>
+<Attribute name="cvmRequiredLimit" type="string">
+
+</Attribute>
+<Attribute name="txPurchase" type="boolean">
+
+</Attribute>
+<Attribute name="txReverse" type="boolean">
+
+</Attribute>
+<Attribute name="txTips" type="boolean">
+
+</Attribute>
+<Attribute name="txRefund" type="boolean">
+
+</Attribute>
+<Attribute name="txBalance" type="boolean">
+
+</Attribute>
+<Attribute name="txPreAuth" type="boolean">
+
+Whether preauthorization (and therefore `INCREMENT_PREAUTH`) is supported.
+
+</Attribute>
+<Attribute name="txCapture" type="boolean">
+
+Whether a separate capture step is supported.
+
+</Attribute>
+<Attribute name="txVerification" type="boolean">
+
+</Attribute>
+<Attribute name="txCashback" type="boolean">
+
+</Attribute>
+<Attribute name="txMoto" type="boolean">
+
+Mail-order/telephone-order transactions.
+
+</Attribute>
+<Attribute name="schemeVisa" type="boolean">
+
+</Attribute>
+<Attribute name="schemeMastercard" type="boolean">
+
+</Attribute>
+<Attribute name="schemeUnionpay" type="boolean">
+
+</Attribute>
+<Attribute name="schemeAmex" type="boolean">
+
+</Attribute>
+<Attribute name="timezone" type="string">
+
+</Attribute>
+<Attribute name="dateFormat" type="string">
+
+</Attribute>
+<Attribute name="timeFormat" type="string">
+
+</Attribute>
+<Attribute name="datetimeFormat" type="string">
+
+</Attribute>
+<Attribute name="use24HourFormat" type="boolean">
+
+</Attribute>
+<Attribute name="statisticsReportsPerDay" type="integer">
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [AccountTerminalSettings](/api-reference/terminal-settings#the-account-terminal-settings-object)
+
+The account's terminal settings, as stored.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-updateaccountterminalsettings"
+  title="Replace account-level terminal settings"
+  method="PUT"
+  path="/accounts/{accountId}/terminal-settings"
+  request={{
+    curl: `curl -X PUT "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "defaultLanguage": "en-IE",
+    "countryCode": "IE",
+    "currencyCode": "EUR",
+    "receiptHeader": "Ada Coffee",
+    "receiptFooter": "Thank you for shopping with us",
+    "transactionTimeout": 60,
+    "maxPinLength": 4,
+    "maxCashbackAmount": 5000,
+    "minPurchaseAmount": 100,
+    "minHoldAmount": 500,
+    "captureDelay": 0,
+    "tipsEnabled": true,
+    "tipPresets": "10,15,20",
+    "cashbackEnabled": false,
+    "randomizePinPad": true,
+    "contactlessLimitNoCdcvm": "5000",
+    "cvmRequiredLimit": "10000",
+    "txPurchase": true,
+    "txReverse": true,
+    "txTips": true,
+    "txRefund": true,
+    "txBalance": false,
+    "txPreAuth": true,
+    "txCapture": true,
+    "txVerification": false,
+    "txCashback": false,
+    "txMoto": false,
+    "schemeVisa": true,
+    "schemeMastercard": true,
+    "schemeUnionpay": false,
+    "schemeAmex": true,
+    "timezone": "Europe/Dublin",
+    "dateFormat": "DD/MM/YYYY",
+    "timeFormat": "HH:mm",
+    "datetimeFormat": "DD/MM/YYYY HH:mm",
+    "use24HourFormat": true,
+    "statisticsReportsPerDay": 3
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    defaultLanguage: 'en-IE',
+    countryCode: 'IE',
+    currencyCode: 'EUR',
+    receiptHeader: 'Ada Coffee',
+    receiptFooter: 'Thank you for shopping with us',
+    transactionTimeout: 60,
+    maxPinLength: 4,
+    maxCashbackAmount: 5000,
+    minPurchaseAmount: 100,
+    minHoldAmount: 500,
+    captureDelay: 0,
+    tipsEnabled: true,
+    tipPresets: '10,15,20',
+    cashbackEnabled: false,
+    randomizePinPad: true,
+    contactlessLimitNoCdcvm: '5000',
+    cvmRequiredLimit: '10000',
+    txPurchase: true,
+    txReverse: true,
+    txTips: true,
+    txRefund: true,
+    txBalance: false,
+    txPreAuth: true,
+    txCapture: true,
+    txVerification: false,
+    txCashback: false,
+    txMoto: false,
+    schemeVisa: true,
+    schemeMastercard: true,
+    schemeUnionpay: false,
+    schemeAmex: true,
+    timezone: 'Europe/Dublin',
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: 'HH:mm',
+    datetimeFormat: 'DD/MM/YYYY HH:mm',
+    use24HourFormat: true,
+    statisticsReportsPerDay: 3
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.put(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "defaultLanguage": "en-IE",
+        "countryCode": "IE",
+        "currencyCode": "EUR",
+        "receiptHeader": "Ada Coffee",
+        "receiptFooter": "Thank you for shopping with us",
+        "transactionTimeout": 60,
+        "maxPinLength": 4,
+        "maxCashbackAmount": 5000,
+        "minPurchaseAmount": 100,
+        "minHoldAmount": 500,
+        "captureDelay": 0,
+        "tipsEnabled": True,
+        "tipPresets": "10,15,20",
+        "cashbackEnabled": False,
+        "randomizePinPad": True,
+        "contactlessLimitNoCdcvm": "5000",
+        "cvmRequiredLimit": "10000",
+        "txPurchase": True,
+        "txReverse": True,
+        "txTips": True,
+        "txRefund": True,
+        "txBalance": False,
+        "txPreAuth": True,
+        "txCapture": True,
+        "txVerification": False,
+        "txCashback": False,
+        "txMoto": False,
+        "schemeVisa": True,
+        "schemeMastercard": True,
+        "schemeUnionpay": False,
+        "schemeAmex": True,
+        "timezone": "Europe/Dublin",
+        "dateFormat": "DD/MM/YYYY",
+        "timeFormat": "HH:mm",
+        "datetimeFormat": "DD/MM/YYYY HH:mm",
+        "use24HourFormat": True,
+        "statisticsReportsPerDay": 3,
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'defaultLanguage' => 'en-IE',
+    'countryCode' => 'IE',
+    'currencyCode' => 'EUR',
+    'receiptHeader' => 'Ada Coffee',
+    'receiptFooter' => 'Thank you for shopping with us',
+    'transactionTimeout' => 60,
+    'maxPinLength' => 4,
+    'maxCashbackAmount' => 5000,
+    'minPurchaseAmount' => 100,
+    'minHoldAmount' => 500,
+    'captureDelay' => 0,
+    'tipsEnabled' => true,
+    'tipPresets' => '10,15,20',
+    'cashbackEnabled' => false,
+    'randomizePinPad' => true,
+    'contactlessLimitNoCdcvm' => '5000',
+    'cvmRequiredLimit' => '10000',
+    'txPurchase' => true,
+    'txReverse' => true,
+    'txTips' => true,
+    'txRefund' => true,
+    'txBalance' => false,
+    'txPreAuth' => true,
+    'txCapture' => true,
+    'txVerification' => false,
+    'txCashback' => false,
+    'txMoto' => false,
+    'schemeVisa' => true,
+    'schemeMastercard' => true,
+    'schemeUnionpay' => false,
+    'schemeAmex' => true,
+    'timezone' => 'Europe/Dublin',
+    'dateFormat' => 'DD/MM/YYYY',
+    'timeFormat' => 'HH:mm',
+    'datetimeFormat' => 'DD/MM/YYYY HH:mm',
+    'use24HourFormat' => true,
+    'statisticsReportsPerDay' => 3
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+{
+      "defaultLanguage": "en-IE",
+      "countryCode": "IE",
+      "currencyCode": "EUR",
+      "receiptHeader": "Ada Coffee",
+      "receiptFooter": "Thank you for shopping with us",
+      "transactionTimeout": 60,
+      "maxPinLength": 4,
+      "maxCashbackAmount": 5000,
+      "minPurchaseAmount": 100,
+      "minHoldAmount": 500,
+      "captureDelay": 0,
+      "tipsEnabled": true,
+      "tipPresets": "10,15,20",
+      "cashbackEnabled": false,
+      "randomizePinPad": true,
+      "contactlessLimitNoCdcvm": "5000",
+      "cvmRequiredLimit": "10000",
+      "txPurchase": true,
+      "txReverse": true,
+      "txTips": true,
+      "txRefund": true,
+      "txBalance": false,
+      "txPreAuth": true,
+      "txCapture": true,
+      "txVerification": false,
+      "txCashback": false,
+      "txMoto": false,
+      "schemeVisa": true,
+      "schemeMastercard": true,
+      "schemeUnionpay": false,
+      "schemeAmex": true,
+      "timezone": "Europe/Dublin",
+      "dateFormat": "DD/MM/YYYY",
+      "timeFormat": "HH:mm",
+      "datetimeFormat": "DD/MM/YYYY HH:mm",
+      "use24HourFormat": true,
+      "statisticsReportsPerDay": 3
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings")
+{
+    Content = new StringContent("""
+{
+      "defaultLanguage": "en-IE",
+      "countryCode": "IE",
+      "currencyCode": "EUR",
+      "receiptHeader": "Ada Coffee",
+      "receiptFooter": "Thank you for shopping with us",
+      "transactionTimeout": 60,
+      "maxPinLength": 4,
+      "maxCashbackAmount": 5000,
+      "minPurchaseAmount": 100,
+      "minHoldAmount": 500,
+      "captureDelay": 0,
+      "tipsEnabled": true,
+      "tipPresets": "10,15,20",
+      "cashbackEnabled": false,
+      "randomizePinPad": true,
+      "contactlessLimitNoCdcvm": "5000",
+      "cvmRequiredLimit": "10000",
+      "txPurchase": true,
+      "txReverse": true,
+      "txTips": true,
+      "txRefund": true,
+      "txBalance": false,
+      "txPreAuth": true,
+      "txCapture": true,
+      "txVerification": false,
+      "txCashback": false,
+      "txMoto": false,
+      "schemeVisa": true,
+      "schemeMastercard": true,
+      "schemeUnionpay": false,
+      "schemeAmex": true,
+      "timezone": "Europe/Dublin",
+      "dateFormat": "DD/MM/YYYY",
+      "timeFormat": "HH:mm",
+      "datetimeFormat": "DD/MM/YYYY HH:mm",
+      "use24HourFormat": true,
+      "statisticsReportsPerDay": 3
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "defaultLanguage": "en-IE",
+  "countryCode": "IE",
+  "currencyCode": "EUR",
+  "receiptHeader": "string",
+  "receiptFooter": "string",
+  "transactionTimeout": 1,
+  "maxPinLength": 1,
+  "maxCashbackAmount": 1,
+  "minPurchaseAmount": 1,
+  "minHoldAmount": 1,
+  "captureDelay": 1,
+  "tipsEnabled": true,
+  "tipPresets": "string",
+  "cashbackEnabled": true,
+  "randomizePinPad": true,
+  "contactlessLimitNoCdcvm": "string",
+  "cvmRequiredLimit": "string",
+  "txPurchase": true,
+  "txReverse": true,
+  "txTips": true,
+  "txRefund": true,
+  "txBalance": true,
+  "txPreAuth": true,
+  "txCapture": true,
+  "txVerification": true,
+  "txCashback": true,
+  "txMoto": true,
+  "schemeVisa": true,
+  "schemeMastercard": true,
+  "schemeUnionpay": true,
+  "schemeAmex": true,
+  "timezone": "string",
+  "dateFormat": "string",
+  "timeFormat": "string",
+  "datetimeFormat": "string",
+  "use24HourFormat": true,
+  "statisticsReportsPerDay": 1,
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Get a location's terminal-setting overrides
+
+<Endpoint method="GET" path="/accounts/{accountId}/locations/{locationId}/terminal-settings" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means
+a person signed in to the VINR Dashboard for one location, not an API key; use an Operations key. Only
+the fields this location overrides — every other field composes from the account defaults
+above.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `LocationTerminalSettingsWithPermissions`
+
+The location's overrides.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-getlocationterminalsettings"
+  title="Get a location's terminal-setting overrides"
+  method="GET"
+  path="/accounts/{accountId}/locations/{locationId}/terminal-settings"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "defaultLanguage": "string",
+  "countryCode": "string",
+  "currencyCode": "string",
+  "receiptHeader": "string",
+  "receiptFooter": "string",
+  "transactionTimeout": 1,
+  "maxPinLength": 1,
+  "maxCashbackAmount": 1,
+  "minPurchaseAmount": 1,
+  "minHoldAmount": 1,
+  "captureDelay": 1,
+  "tipsEnabled": true,
+  "tipPresets": "string",
+  "cashbackEnabled": true,
+  "randomizePinPad": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "contactlessLimitNoCdcvm": "string",
+  "cvmRequiredLimit": "string",
+  "txPurchase": true,
+  "txReverse": true,
+  "txTips": true,
+  "txRefund": true,
+  "txBalance": true,
+  "txPreAuth": true,
+  "txCapture": true,
+  "txVerification": true,
+  "txCashback": true,
+  "txMoto": true,
+  "schemeVisa": true,
+  "schemeMastercard": true,
+  "schemeUnionpay": true,
+  "schemeAmex": true,
+  "timezone": "string",
+  "dateFormat": "string",
+  "timeFormat": "string",
+  "datetimeFormat": "string",
+  "use24HourFormat": true,
+  "statisticsReportsPerDay": 1,
+  "created": "string",
+  "updated": "string",
+  "permissions": {}
+}`}
+/>
+
+## Update a location's terminal-setting overrides
+
+<Endpoint method="PATCH" path="/accounts/{accountId}/locations/{locationId}/terminal-settings" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in
+to the VINR Dashboard for one location, not an API key; use an Operations key. Sparse: a field left
+out of the body is untouched, an explicit `null` clears the override so the location
+inherits the account default again. `allowedMccs` is the one field with three states rather than two: omit it to
+leave the location's own list untouched, send `[]` or `null` to delete it and inherit again,
+or send a list to replace it whole. `acceptanceProfile` has no account-level default above
+it — unset at both the location and the terminal composes to `RETAIL`. The same bounds as
+`PUT` above apply to `countryCode`, `currencyCode` and `defaultLanguage` when present.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+The same fields as the account-level document, but every one is an optional override — absent means inherit.
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="defaultLanguage" type="string">
+
+</Attribute>
+<Attribute name="countryCode" type="string">
+
+</Attribute>
+<Attribute name="currencyCode" type="string">
+
+</Attribute>
+<Attribute name="receiptHeader" type="string">
+
+</Attribute>
+<Attribute name="receiptFooter" type="string">
+
+</Attribute>
+<Attribute name="transactionTimeout" type="integer">
+
+</Attribute>
+<Attribute name="maxPinLength" type="integer">
+
+</Attribute>
+<Attribute name="maxCashbackAmount" type="integer">
+
+</Attribute>
+<Attribute name="minPurchaseAmount" type="integer">
+
+</Attribute>
+<Attribute name="minHoldAmount" type="integer">
+
+</Attribute>
+<Attribute name="captureDelay" type="integer">
+
+</Attribute>
+<Attribute name="tipsEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="tipPresets" type="string">
+
+</Attribute>
+<Attribute name="cashbackEnabled" type="boolean">
+
+</Attribute>
+<Attribute name="randomizePinPad" type="boolean">
+
+</Attribute>
+<Attribute name="acceptanceProfile" type="enum">
+
+No account-level default exists above this one; unset at both this level and the terminal composes to `RETAIL`.
+
+Possible values: `RETAIL`, `EV_CHARGING`.
+
+</Attribute>
+<Attribute name="allowedMccs" type="array of string">
+
+This location's own allowed-MCC rows — a three-state field, see the `PATCH` operation's description.
+
+</Attribute>
+<Attribute name="contactlessLimitNoCdcvm" type="string">
+
+</Attribute>
+<Attribute name="cvmRequiredLimit" type="string">
+
+</Attribute>
+<Attribute name="txPurchase" type="boolean">
+
+</Attribute>
+<Attribute name="txReverse" type="boolean">
+
+</Attribute>
+<Attribute name="txTips" type="boolean">
+
+</Attribute>
+<Attribute name="txRefund" type="boolean">
+
+</Attribute>
+<Attribute name="txBalance" type="boolean">
+
+</Attribute>
+<Attribute name="txPreAuth" type="boolean">
+
+</Attribute>
+<Attribute name="txCapture" type="boolean">
+
+</Attribute>
+<Attribute name="txVerification" type="boolean">
+
+</Attribute>
+<Attribute name="txCashback" type="boolean">
+
+</Attribute>
+<Attribute name="txMoto" type="boolean">
+
+</Attribute>
+<Attribute name="schemeVisa" type="boolean">
+
+</Attribute>
+<Attribute name="schemeMastercard" type="boolean">
+
+</Attribute>
+<Attribute name="schemeUnionpay" type="boolean">
+
+</Attribute>
+<Attribute name="schemeAmex" type="boolean">
+
+</Attribute>
+<Attribute name="timezone" type="string">
+
+</Attribute>
+<Attribute name="dateFormat" type="string">
+
+</Attribute>
+<Attribute name="timeFormat" type="string">
+
+</Attribute>
+<Attribute name="datetimeFormat" type="string">
+
+</Attribute>
+<Attribute name="use24HourFormat" type="boolean">
+
+</Attribute>
+<Attribute name="statisticsReportsPerDay" type="integer">
+
+</Attribute>
+<Attribute name="created" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+<Attribute name="updated" type="string">
+
+Read-only: returned on responses, ignored on requests.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [LocationTerminalSettings](/api-reference/terminal-settings#the-location-terminal-settings-object)
+
+The location's overrides, as stored.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed validation. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-updatelocationterminalsettings"
+  title="Update a location's terminal-setting overrides"
+  method="PATCH"
+  path="/accounts/{accountId}/locations/{locationId}/terminal-settings"
+  request={{
+    curl: `curl -X PATCH "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "receiptFooter": "Thank you for shopping with us on Grafton Street"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    receiptFooter: 'Thank you for shopping with us on Grafton Street'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "receiptFooter": "Thank you for shopping with us on Grafton Street",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'receiptFooter' => 'Thank you for shopping with us on Grafton Street'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "receiptFooter": "Thank you for shopping with us on Grafton Street"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings")
+{
+    Content = new StringContent("""
+{
+      "receiptFooter": "Thank you for shopping with us on Grafton Street"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "locationId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "defaultLanguage": "string",
+  "countryCode": "string",
+  "currencyCode": "string",
+  "receiptHeader": "string",
+  "receiptFooter": "string",
+  "transactionTimeout": 1,
+  "maxPinLength": 1,
+  "maxCashbackAmount": 1,
+  "minPurchaseAmount": 1,
+  "minHoldAmount": 1,
+  "captureDelay": 1,
+  "tipsEnabled": true,
+  "tipPresets": "string",
+  "cashbackEnabled": true,
+  "randomizePinPad": true,
+  "acceptanceProfile": "RETAIL",
+  "allowedMccs": [
+    "string"
+  ],
+  "contactlessLimitNoCdcvm": "string",
+  "cvmRequiredLimit": "string",
+  "txPurchase": true,
+  "txReverse": true,
+  "txTips": true,
+  "txRefund": true,
+  "txBalance": true,
+  "txPreAuth": true,
+  "txCapture": true,
+  "txVerification": true,
+  "txCashback": true,
+  "txMoto": true,
+  "schemeVisa": true,
+  "schemeMastercard": true,
+  "schemeUnionpay": true,
+  "schemeAmex": true,
+  "timezone": "string",
+  "dateFormat": "string",
+  "timeFormat": "string",
+  "datetimeFormat": "string",
+  "use24HourFormat": true,
+  "statisticsReportsPerDay": 1,
+  "created": "string",
+  "updated": "string"
+}`}
+/>
+
+## Remove a location's terminal-setting overrides
+
+<Endpoint method="DELETE" path="/accounts/{accountId}/locations/{locationId}/terminal-settings" auth={true} />
+
+<p className="api-guide-link">Guide: [Terminal settings](/docs/payments/in-person/setup/settings)</p>
+
+Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in
+to the VINR Dashboard for one location, not an API key; use an Operations key. The location reverts
+to the account defaults, including its allowed-MCC list — once this call succeeds, `GET` on
+this route is a `404` again.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)" required>
+
+</Attribute>
+<Attribute name="locationId" type="string (UUID)" required>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`204`**
+
+The overrides were removed.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the management surface this API needs. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your account. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="in-person-deletelocationterminalsettings"
+  title="Remove a location's terminal-setting overrides"
+  method="DELETE"
+  path="/accounts/{accountId}/locations/{locationId}/terminal-settings"
+  request={{
+    curl: `curl -X DELETE "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings', {
+  method: 'DELETE',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.delete(
+    "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'DELETE',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .DELETE()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Delete, "https://api.vinr.com/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+/>
+

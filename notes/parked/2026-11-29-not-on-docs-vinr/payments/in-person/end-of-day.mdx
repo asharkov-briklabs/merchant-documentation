@@ -1,0 +1,60 @@
+---
+title: End of day and terminal totals
+description: Terminal totals per terminal, user and card brand, the end-of-day close and its printout, and how terminal totals reconcile with the VINR Dashboard and settlement reports.
+status: confirmed
+questions: ["Q-GAP-08", "Q-ADD-03"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+Terminal totals let a cashier or manager check what a terminal took during a shift or a day and
+match it to the till. They are a terminal-side convenience; the authoritative record of every
+payment is the [Transactions API](/api-reference/transactions) and the VINR Dashboard.
+
+## Totals on the terminal
+
+From the terminal's menu a supervisor can view and print totals:
+
+- **Per terminal** — all transactions since the last close.
+- **Per terminal user / shift** — split by the cashier who signed in (see
+  [Terminal users](/docs/payments/in-person/setup/terminal-users)).
+- **By card brand and payment type** — sales, refunds, reversals, tips and cashback, per scheme.
+
+Totals show amounts in the terminal's currency and count approved transactions only; declined and
+reversed transactions are listed separately.
+
+## End-of-day close
+
+The **close** marks the end of a trading period: the terminal prints a summary (or a statistics
+report, when `statisticsReportsPerDay` is set in [terminal settings](/docs/payments/in-person/setup/settings))
+and resets its running totals. Captures are not tied to the close — VINR captures approved
+transactions in its normal processing cycle whether or not the terminal was closed.
+
+VINR engineering is confirming whether the close is manual, automatic at a set time, or both, and
+whether totals can be fetched over [Cloud POS](/docs/payments/in-person/cloud-pos) or the
+[local protocol](/docs/payments/in-person/local) for your POS to print on its own device. This page will
+state the exact options once confirmed.
+
+## Matching totals to the Dashboard and settlement
+
+| Terminal | VINR Dashboard / reports |
+|---|---|
+| Totals for a terminal and day | Transactions filtered by `terminal` and `date`; the Transactions report for the same day |
+| A sale on the printout | The transaction's `transactionRef`, found by amount, time and the last four digits |
+| Day's net | The day's rows in the [Settlement report](/docs/operations/reports), before fees — fees and reserves are deducted at payout |
+
+Timing differences are normal: a sale taken just before midnight may fall on the next settlement day
+depending on the cut-off, and refunds issued from the Dashboard do not appear in terminal totals.
+
+## Fiscal day close
+
+In Bulgaria and Greece the fiscal day close required by the tax authorities (Н-18 in Bulgaria,
+myDATA/ΦΗΜ in Greece) is a separate procedure from the terminal's payment close. See
+[Fiscal compliance](/docs/operations/compliance/fiscal) for what the VINR fiscal module covers where it is
+enabled on your account.
+
+## Related
+
+- [Supported terminals](/docs/payments/in-person/terminals)
+- [Reports](/docs/operations/reports)
+- [Settlement and payouts](/docs/operations/balances)

@@ -1,0 +1,12 @@
+{
+  "title": "Plugins",
+  "pages": [
+    "woocommerce",
+    "shopify",
+    "adobe-commerce",
+    "salesforce-commerce-cloud",
+    "prestashop",
+    "opencart",
+    "shopware-6"
+  ]
+}

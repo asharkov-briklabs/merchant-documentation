@@ -1,0 +1,67 @@
+---
+title: Shopify
+description: Install and configure the VINR app for Shopify, offer VINR payment methods at checkout, refund from the Shopify admin, test, and go live.
+status: confirmed
+questions: ["Q-PLUG-02", "Q-PLUG-01"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+---
+
+The VINR app for Shopify adds VINR as a payment provider on your Shopify store. VINR engineering is
+confirming whether the app is an approved Shopify **payments app** (card fields inside Shopify
+checkout) or an **offsite** provider (redirect to hosted checkout), in which markets it is listed,
+and the Shopify App Store link; this page states the confirmed details as they arrive. The flow
+below applies to either.
+
+## Before you start
+
+- A live VINR account and an [API key](/docs/developers/api-keys) with the Developer role (or
+  Operations if the store will issue refunds through VINR).
+- Your checkout configuration id (`configId`) if VINR set one up for your branding.
+- Shopify plan that allows third-party payment providers in your market.
+
+## Install
+
+1. Open the VINR app listing in the Shopify App Store and choose **Install**.
+2. Approve the permissions the app requests (orders and payments).
+3. In the app's settings, paste your VINR API key and, if you have one, your checkout
+   configuration id. Choose **Test** until you have verified the flow, then **Live**.
+4. In Shopify, go to **Settings → Payments → Third-party providers**, select VINR and activate it.
+
+## What the shopper sees
+
+At checkout the shopper chooses VINR (cards, Google Pay, Apple Pay, Click to Pay and the local
+methods enabled on your account) and pays — inside the Shopify checkout for a payments app, or on
+`checkout.vinr.com` for an offsite provider, returning to Shopify afterwards. The app verifies the
+result with VINR before Shopify marks the order paid.
+
+## Refunds
+
+Refund from the Shopify order (**Refund** on the order page). The app sends the refund to VINR's
+[Transactions API](/api-reference/transaction-operations); partial refunds are supported up to the
+captured amount, in the order's currency.
+
+## Testing
+
+The VINR sandbox is not open yet. Test with the store's **Test** mode in the app and a low-value
+live payment that you refund, then switch to **Live**. See [Environments](/api-reference/environments).
+
+## Go live
+
+Run the [go-live checklist](/docs/get-started/go-live/checklist) items for hosted checkout, confirm the payment
+methods you expect appear at checkout, and place one real order end to end including a refund.
+
+## Troubleshooting
+
+- VINR does not appear under third-party providers: the app is not available in your store's
+  market, or the Shopify plan excludes third-party providers.
+- Orders stay unpaid after payment: the app could not reach VINR to verify the result — check the
+  API key and that the key is a live key.
+- See [Troubleshooting](/docs/developers/troubleshooting) for the common causes and what to send
+  [support](/docs/support).
+
+## Related
+
+- [All plugins](/docs/payments/plugins)
+- [Checkout](/docs/payments/checkout)
+- [Refunds](/docs/payments/operations/refunds)

@@ -1,0 +1,42 @@
+---
+title: "Cards"
+description: "Accept card payments."
+status: verified
+source: "https://docs.vinr.com/docs/payments/payment-methods/cards"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: landing
+---
+
+Every VINR integration supports cards. The other payment methods on this page also settle through
+cards. Google Pay, Apple Pay and Click to Pay all resolve to a card network transaction underneath.
+
+VINR's checkout surfaces are built around **Visa and Mastercard**. That is the fixed set Google Pay
+can be configured with. Card scheme logos across hosted checkout and Elements cover the same two.
+On Apple Pay specifically, they also show Amex and Discover by default. The card networks your
+account can actually settle depend on your processing agreement. Talk to VINR if you need a scheme
+beyond Visa/Mastercard.
+
+## How the card payload differs by integration
+
+The three ways to accept a card send the same underlying fields: PAN, expiry and CVV. Each sends
+them in a different shape. The shape matches where the data is entered and where it's PCI-scoped:
+
+| Integration                                              | Where the card is entered              | What reaches VINR                                                                                                                                                                                                       |
+| -------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Hosted checkout](/docs/payments/checkout) | VINR's own hosted page                 | Plaintext `paymentMethod.card { pan, expiry, cvv2, cardholderName }`, sent by the customer's browser directly to VINR — never through your server.                                                                      |
+| [Elements](/docs/payments/elements)               | An iframe VINR serves inside your page | `paymentMethod.encryptedCard { payload }` — a base64 RSA-OAEP ciphertext of `{ pan, expiry, cvv2, cardholderName }`, encrypted in the iframe against the payment intent's public key before it ever leaves the browser. |
+| [Direct API](/docs/payments/direct-api)           | Your own server-rendered form          | Plaintext `method.card { pan, expiry, cvv2 }`, sent by **your server** — this is the one path that brings your own infrastructure into PCI DSS scope.                                                                   |
+
+`expiry` is always `YYMM`. Hosted checkout and Direct API both accept the raw PAN. In each case, a
+VINR-controlled or PCI-scoped surface is the one holding it. For Direct API, that is your server.
+For hosted checkout, it is VINR's own hosted page. Elements exists specifically so your server never
+has to be that surface.
+
+## Next steps
+
+<Cards>
+<Card title="Google Pay" href="/docs/payments/payment-methods/google-pay">Wallet payments on the card rail.</Card>
+<Card title="Apple Pay" href="/docs/payments/payment-methods/apple-pay">The other wallet, on all three integrations.</Card>
+<Card title="Click to Pay" href="/docs/payments/payment-methods/click-to-pay">Mastercard's network-token wallet.</Card>
+</Cards>

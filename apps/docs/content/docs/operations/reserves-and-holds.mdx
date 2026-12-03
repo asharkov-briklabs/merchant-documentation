@@ -1,0 +1,66 @@
+---
+title: Reserves and holds
+description: Why the partner bank or VINR risk may hold part of your funds, the types of reserve, how you see your own reserve in the Dashboard, and how funds are released.
+status: verified
+questions: ["Q-GAP-02"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: concept
+---
+
+A **reserve** is a portion of your settled funds that is held back for a period. The partner bank
+(your acquirer) or VINR's risk team holds it. It protects against refunds and chargebacks that may
+arrive after a sale. Reserves are common in card acquiring. Your merchant contract sets whether one
+applies to you, and on what terms.
+
+Reserved funds aren't included in your payouts. A payout's amount nets fees, refunds and reserve
+withholding.
+
+## Types of reserve
+
+| Type | How it works | Typical reason |
+|---|---|---|
+| **Rolling reserve** | A percentage of each day's settlement is held and released after a fixed period (for example 180 days later), day by day. | Delivery times, subscription models, chargeback exposure that builds over time. |
+| **Fixed deposit** | A fixed amount is held once and released when the risk that justified it has passed or the contract ends. | New merchants in higher-risk categories, large average ticket. |
+| **Delayed payout** | Settlement itself is paid later than the standard schedule, without a separate held amount. | Temporary risk review, onboarding period. |
+
+## Why a reserve may be applied
+
+The partner bank or VINR risk may apply or change a reserve because of:
+
+- **Business type** — goods or services delivered long after payment (travel, events, pre-orders,
+  subscriptions).
+- **Chargeback history** — a chargeback or fraud ratio approaching the card schemes' monitoring
+  thresholds.
+- **Delivery times** and refund patterns.
+- **An open compliance review** — see [AML and sanctions](/docs/operations/compliance/aml).
+
+You are informed when a reserve is applied or changed, with the type and the schedule.
+
+## Seeing your reserve
+
+The VINR Dashboard shows your own reserve: its type, the percentage or amount, the amount currently
+held, and the release schedule. Open **Balances** to see the **Reserved** amount. The
+**Balance report** shows reserve movements in its own column.
+
+Reserve deductions and releases appear as their own lines on payout and settlement reports. Each
+payout therefore reconciles to its transactions, fees, reserve movements and net amount. See [Settlement and payouts](/docs/operations/balances) and
+[Reports](/docs/operations/reports).
+
+## Release
+
+Funds are released on the schedule shown in the Dashboard:
+
+- A rolling reserve releases continuously, as each day's hold expires.
+- A fixed deposit is released when the condition in your contract is met or the contract ends. Any
+  open chargebacks are deducted first.
+
+Released amounts are paid out with your next regular payout.
+
+Your merchant contract states the specific percentages, periods and amounts. This documentation does
+not state them. Questions about your reserve go to your VINR account manager.
+
+## Related
+
+- [How acquiring works](/docs/get-started/how-acquiring-works) — the partner bank settles; VINR does not hold funds.
+- [Disputes and chargebacks](/docs/operations/disputes)

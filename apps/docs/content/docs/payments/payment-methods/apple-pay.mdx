@@ -1,0 +1,105 @@
+---
+title: "Apple Pay"
+description: "Accept Apple Pay payments, including merchant validation."
+status: verified
+source: "https://docs.vinr.com/docs/payments/payment-methods/apple-pay"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Apple Pay lets a customer on Safari or an Apple device pay with a card in their Wallet, without
+typing card details. Like [Google Pay](/docs/payments/payment-methods/google-pay), it
+settles on the card rail. It follows the same authorization, capture, and refund path as a typed-in
+card.
+
+##### Hosted checkout
+
+## Enable it
+
+Ask [VINR support](https://support.vinr.com) to turn on `enableApplePay` on your checkout
+configuration. See
+[Customize hosted checkout](/docs/payments/checkout/customize#branding-and-feature-toggles).
+The button then appears automatically on the hosted checkout page for eligible customers. Eligible
+customers use Safari, or another browser exposing `ApplePaySession` on an Apple device.
+
+### Domain verification
+
+Apple Pay requires the payment page's own domain to be verified with Apple. Payment happens on
+VINR's hosted checkout domain (`checkout.vinr.com`), not yours. So that verification is VINR's
+responsibility. You don't need to host an Apple domain-association file yourself.
+
+### Merchant validation
+
+Apple requires the merchant's own server to validate every Apple Pay session. That server holds a
+merchant TLS identity certificate. Apple won't accept validation from the browser directly. On
+hosted checkout, VINR's own page does this for you when the Apple Pay JS `onvalidatemerchant`
+event fires. It uses VINR's certificate and domain. This whole exchange happens inside VINR's page.
+There's no call for your server to make and nothing to wire up.
+
+##### Elements
+
+You render the Apple Pay button yourself with
+[Apple's own `ApplePaySession` API](https://developer.apple.com/documentation/apple_pay_on_the_web).
+Elements has no wallet element to mount. The merchant validation and token decryption both run
+under **VINR's** Apple Pay merchant identity, not one you register yourself.
+
+### Domain verification
+
+Send VINR support the domain your Elements page is served from. If your payment page runs on more
+than one domain, send each one. VINR adds it to its own Apple Pay merchant identity's verified
+domain list. If you skip this, merchant validation fails for your
+domain. This happens even though the call below succeeds for `checkout.vinr.com`.
+
+### Merchant validation
+
+When Apple Pay JS fires `onvalidatemerchant`, call
+[`validateApplePayMerchant`](/api-reference/apple-pay#validate-an-apple-pay-merchant-session) with the
+`domain` your page is served from. VINR proxies the request to Apple using its own certificate.
+It returns the merchant session. Pass that straight to
+`session.completeMerchantValidation()`:
+
+```js
+session.onvalidatemerchant = async () => {
+  const response = await fetch('https://edge.vinr.com/checkout/apple-pay/validate-merchant', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ domain: window.location.hostname, displayName: 'Your Store' }),
+  });
+  const merchantSession = await response.json();
+  session.completeMerchantValidation(merchantSession);
+};
+```
+
+### Submit the payment
+
+When Apple Pay JS fires `onpaymentauthorized`, it hands you a `PKPaymentToken`. Send the whole
+token, unchanged, to [`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent) as
+`paymentMethod.applePay.token`. VINR decrypts it server-side, the same way it does for hosted
+checkout.
+
+##### Direct API
+
+Submit Apple Pay through [`createAuthorization`](/api-reference/authorizations#create-an-authorization)
+like any other network token, using
+[`method.remote`](/docs/payments/direct-api/network-tokens). But here **you** run merchant
+validation and decrypt the `PKPaymentToken` yourself. You do this under your own Apple Pay merchant
+identity rather than VINR's:
+
+1. Register your own merchant identity directly with Apple and verify your domain under it. Hold
+   the merchant identity TLS certificate Apple issues you. VINR's Apple Pay merchant identity is
+   used for hosted checkout and Elements. It can't stand in for this path.
+2. Validate the merchant session yourself. Call Apple's `startSession` endpoint with your own
+   certificate. Then decrypt the resulting `PKPaymentToken` with your own private key. This
+   recovers the network token (DPAN), cryptogram, and ECI.
+3. Send the DPAN as `method.remote.token`, with `authentication.type: external`,
+   `authentication.eci` and `authentication.tokenCryptogram` set from what you decrypted.
+
+See [Network and wallet tokens](/docs/payments/direct-api/network-tokens) for the full
+`method.remote` and `authentication` shape.
+
+## Next steps
+
+<Cards>
+<Card title="Click to Pay" href="/docs/payments/payment-methods/click-to-pay">Mastercard's network-token wallet.</Card>
+</Cards>

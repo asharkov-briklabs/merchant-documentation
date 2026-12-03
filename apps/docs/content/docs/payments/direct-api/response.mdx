@@ -1,0 +1,129 @@
+---
+title: "Read the response"
+description: "Every field on an AuthorizationResponse, what AVS/CVV and fraud score results mean, and how to handle a partial approval."
+status: verified
+source: "https://docs.vinr.com/docs/payments/direct-api/response"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+[`createAuthorization`](/api-reference/authorizations#create-an-authorization) and every other
+Payments API call that processes a transaction return the same `AuthorizationResponse` shape.
+The exception is `code` `6000`: see [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge). This page
+covers what each field means and how to act on it.
+
+```json
+{
+  "responseTime": "2026-09-24T10:15:30",
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "2000",
+  "message": "Approved",
+  "rrn": "123456789012",
+  "amount": { "value": 1999, "currency": "USD" },
+  "details": {
+    "authIdentCode": "123456",
+    "avsResultCode": "Y",
+    "cvv2ResultCode": "M"
+  }
+}
+```
+
+- **responseTime** `string` — When VINR produced the response, as a local timestamp with no timezone offset.
+- **transactionRef** `string (UUID)` — Store this — it's the only handle for a later capture, refund, reversal or continuation.
+- **code** `string` — The real outcome. See [Response codes](/docs/developers/response-codes) for the full table and
+  [Declines and retries](/docs/payments/operations/declines) for what to do with a non-`2xxx` value.
+- **message** `string` — Human-readable text for `code`. Don't show this to the cardholder — see [Declines and
+  retries](/docs/payments/operations/declines#what-to-tell-the-customer).
+- **rrn** `string` — Retrieval reference number assigned to the transaction — useful when reconciling with your
+  acquiring statements.
+- **amount** `object` — The amount actually processed. Equal to what you requested unless `code` is `2010` — see
+  *Partial approvals* below.
+- **billingAmount** `object` — Present only when the cardholder's card is billed in a different currency than the
+  transaction currency.
+- **additionalDetails** `string` — Free-text detail on a decline or error, when VINR has one to add.
+- **threeDSServerTransID** `string (UUID)` — Present when this transaction went through 3DS authentication.
+
+## Verification details (`details`)
+
+- **details.authIdentCode** `string` — The issuer's authorization approval code.
+- **details.avsResultCode** `string` — Address verification result, present when you sent `billingAddress`. A single letter or
+  digit whose exact meaning is defined by the card scheme. Visa and Mastercard each publish
+  their own table. It shows a match, a partial match (for example postcode only) or a mismatch. VINR passes
+  it through unfiltered and doesn't decline a transaction on AVS alone. It also feeds VINR's
+  own risk decisioning for this transaction, alongside `cvv2ResultCode` and other signals.
+  What you do with a mismatch on your side is up to you: decline, hold for review, or ask for a
+  different card.
+- **details.cvv2ResultCode** `string` — CVV2 verification result, present when you sent `method.card.cvv2`. Same caveat as
+  `avsResultCode`: a scheme-defined code, passed through, not auto-enforced by VINR.
+- **details.aniResultCode** `string` — Account-name-inquiry result, present when you sent `cardholder.lastName` or `cardholder.cardholderName`.
+- **details.cardholderInfoMessage** `string` — Free-text message the issuer returned for display to the cardholder, when present.
+
+## Fraud score
+
+`fraudScore` is present when VINR's risk engine scored the transaction:
+
+- **fraudScore.score** `string` — The merchant fraud score / ASI probability indicator.
+- **fraudScore.reasonCode** `string` — Reason code accompanying the score.
+
+This is informational. VINR's own risk decisioning (see [`4001` in Response
+codes](/docs/developers/response-codes#4xxx--risk-decline)) already acted on the transaction before
+you see the response. `fraudScore` explains the signal; it doesn't ask you to act on it again.
+
+## Token
+
+`token` is present when `processing.saveCard: true` created (or reused) a stored card, or when
+the payment method was a network token:
+
+- **token.token** `string` — The token value — see [Save a card](/docs/payments/scenarios/save-a-card) for how to store and
+  reuse it.
+- **token.panLast4** `string` — Last 4 digits of the underlying card.
+- **token.expiry** `string` — Card/token expiry, `YYMM`.
+- **token.scheme** `string` — Card scheme the token was created against.
+
+If `code` is `2057`, the payment succeeded but the token itself couldn't be created. Treat the
+payment as successful, and don't expect a `token` object.
+
+## Scheme detail
+
+`scheme` carries raw scheme-level response data, useful when reconciling against issuer or
+scheme reporting rather than for driving your own logic:
+
+- **scheme.rc** `string` — The scheme's own response code, as distinct from VINR's `code`.
+- **scheme.mac** `string` — Merchant advice code from the scheme, when present — e.g. a hint on whether retrying makes
+  sense.
+- **scheme.authIdentCode** `string` — Authorization identification code from the scheme, same value as `details.authIdentCode`.
+
+Look up each value on the Response codes pages:
+
+- [Visa and Mastercard codes](/docs/developers/response-codes/scheme-codes) maps each raw `scheme.rc`
+  to the VINR code.
+- The same page lists the Mastercard [merchant advice
+  codes](/docs/developers/response-codes/scheme-codes#merchant-advice-codes) in `scheme.mac`: 01–05,
+  21, 22, 24–30 and 40–43. Each has its meaning and what to do. For example, MAC `03` means don't
+  try this card again. MAC `21` means the cardholder cancelled the payment agreement.
+- [Verification results](/docs/developers/response-codes/verification-results) lists every
+  `avsResultCode`, `cvv2ResultCode` and `aniResultCode` value, per scheme.
+
+## Partial approvals
+
+A `code` of `2010` means the issuer approved **less than the amount you requested** — common on
+prepaid or low-balance cards. `amount` on the response is the amount that was actually approved,
+not what you asked for. Compare the two. Then decide whether to collect the difference some other
+way, or treat the order as partially paid. Other ways include a second payment method, or asking
+the customer to add funds. See [Declines and retries](/docs/payments/operations/declines#partial-approvals) for the full decision
+flow.
+
+## Next steps
+
+<Cards>
+<Card title="How 3DS works" href="/docs/payments/3d-secure">What a challenge nextAction looks like in this response, and how to run it.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Response codes" href="/docs/developers/response-codes">the full code table.</Card>
+<Card title="Declines and retries" href="/docs/payments/operations/declines">what's worth retrying, and how to handle a partial approval.</Card>
+<Card title="Save a card" href="/docs/payments/scenarios/save-a-card">store and reuse the token this response returns.</Card>
+</Cards>

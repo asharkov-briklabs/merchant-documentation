@@ -1,0 +1,164 @@
+---
+title: "Local (LAN) integration"
+description: "Connect your POS to a terminal directly over your local network."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/local"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+<Callout type="warn">
+The terminal's local listener has **no authentication and no encryption**, and it accepts refunds.
+Anything that can reach the terminal's IP and port can run a sale or a refund on it. Only connect it
+on a trusted, isolated network segment. Use a dedicated VLAN that only your POS can reach. Never use
+a general office or guest network. For most integrations, [Cloud POS](/docs/payments/in-person/cloud-pos) is
+the safer and simpler choice.
+</Callout>
+
+This integration connects your POS directly to a terminal over your own network. It uses the
+Viva-compatible ECR wire protocol. If you already have a Viva ECR integration, the framing and
+message shapes are familiar.
+
+<SequenceDiagram
+  title="A sale over the local integration"
+  actors={["Your POS", "Terminal", "VINR"]}
+  steps={[
+    { from: 0, to: 1, label: "Open TCP to the terminal's IP:port" },
+    { from: 1, to: 0, label: "txReady", dashed: true },
+    { from: 0, to: 1, label: "Sale request (Viva ECR framing)" },
+    { at: 1, note: "Card read and PIN" },
+    { from: 1, to: 2, label: "Online authorization" },
+    { from: 2, to: 1, label: "Result", dashed: true },
+    { from: 1, to: 0, label: "Response with the outcome code", dashed: true },
+  ]}
+/>
+
+## Enabling it
+
+The listener is off by default. Ask [VINR support](https://support.vinr.com) to turn on local POS
+control for your terminals and assign each one a TCP port. A reference deployment uses port
+`9091`, but your port is whatever support assigns. Get each terminal's IP address and port from
+support before you connect.
+
+## The connection model
+
+**The terminal is the TCP server, your POS is the client.** Open a connection to the terminal's
+`IP:port`. Then:
+
+1. The terminal sends a `txReady` message.
+2. Your POS sends one request.
+3. The terminal processes it (card read, PIN, online authorization).
+4. The terminal sends back one response.
+
+The terminal handles one transaction at a time on a connection. If you send a second request before
+the first answers, the terminal rejects it with `PF` (terminal busy). Requests are never pipelined.
+
+The terminal then sends another `txReady` and accepts a further request on the same connection. So a
+long-lived connection can carry more than one transaction, one at a time. The terminal closes a
+connection after 30 seconds without a new request, or when your POS disconnects.
+
+## Framing
+
+Every message, in both directions, starts with a 4-digit zero-padded byte length. A body follows.
+The body starts with `|`, and its fields are pipe-delimited:
+
+```
+NNNN|field1|field2|...
+```
+
+`NNNN` is the byte length of everything after it, including the leading `|`. Maximum message size is
+4096 bytes.
+
+```
+0034|002690|200|00|sale-001|10.00|0000
+```
+
+Field `1` is your `sessionId`, a value you choose. The terminal echoes it back as the response's
+`sequenceId` (last 6 digits, zero-padded). This lets you correlate a response to your request.
+Fields `2` and `3` are `msgType` and `msgCode`. Together they identify the operation. Amounts are
+decimal major units with up to 2 fraction digits (`10.00`). There's no currency field. The terminal
+uses its own configured currency.
+
+Your own idempotency key for a command goes in field `4`. The terminal echoes it back as the
+response's `orderCode`, which you then use to reference that transaction in follow-ups. The same key
+with the same payload safely retries. The terminal refuses the same key with a different payload (`IP`).
+
+## Operations and their codes
+
+| Operation                      | `msgType`/`msgCode` | Notes                                                                                           |
+| ------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------- |
+| Sale                           | `200`/`00`          | Amount required; optional tip at field 11                                                       |
+| Pre-authorization              | `100`/`00`          | Reserves funds without capturing                                                                |
+| Cancel / void / refund         | `200`/`04`          | Reverses a prior sale or pre-auth; identify it by the `orderCode` from its response, at field 8 |
+| Abort an in-flight transaction | —                   | Close the TCP socket; there's no separate abort message                                         |
+| Get last receipt               | `700`/`00`          | The most recent successful transaction's receipt text                                           |
+| Reprint receipt                | `900`               | Order code goes in field 3, in place of the usual `msgCode`                                     |
+| Set printing settings          | `600`               | Which elements print on card receipts                                                           |
+
+One command covers void, cancel and refund: it reverses whatever the original transaction was.
+Provide the original transaction's `orderCode` whenever you have it. A STAN alone isn't enough to
+locate a transaction.
+
+To abort a sale or pre-auth still waiting on the cardholder, close the socket. If nothing had
+completed yet, the terminal cancels it (`UC`). The payment may already have completed at the moment
+you disconnect. In that case, the terminal issues a compensating reversal on its own, so no charge
+is left standing.
+
+**Receipt operations aren't idempotency-tracked.** Each call to get-last-receipt or reprint-receipt
+executes, unlike sale/pre-auth/cancel.
+
+**Set printing settings** (`600`) takes these fields:
+
+- At field 3, a business-description identifier: `businessName`, `tradeName` or `storeName`.
+- At fields 4–10, seven `10`/`00` flags:
+  - Show logo.
+  - Show VAT.
+  - Print the order-code barcode.
+  - Enable the business description.
+  - Print the address.
+  - Enable the merchant receipt.
+  - Enable the customer receipt.
+
+At least one of the two receipt-enabled flags must be `10`. Otherwise the terminal refuses the
+request (`IP`).
+
+## Response codes
+
+| Code | Meaning                                                                                 |
+| ---- | --------------------------------------------------------------------------------------- |
+| `00` | Approved / completed                                                                    |
+| `51` | Declined by the host                                                                    |
+| `UC` | Aborted or cancelled                                                                    |
+| `TO` | Timed out waiting for the final result                                                  |
+| `IP` | Invalid parameters, malformed request, unsupported currency, or an idempotency conflict |
+| `UN` | Unsupported operation                                                                   |
+| `PF` | Terminal busy — another transaction is already running                                  |
+| `NO` | The original transaction wasn't found, or was ambiguous or invalid                      |
+| `ED` | External POS control is disabled, or this operation is disabled for your account        |
+| `ND` | Non-final or unknown state                                                              |
+| `-`  | Internal error                                                                          |
+
+Reprint-receipt adds its own codes: `01` printer failure, `02` out of paper, `03` missing or invalid
+`orderCode`, `04` no matching transaction.
+
+## Timeouts
+
+- A sale or pre-auth involves cardholder interaction and online authorization. It can take tens of
+  seconds. Set your read timeout generously, and align it with your configured transaction timeout.
+- The terminal applies a 30-second idle timeout while it waits for your next request.
+- Maximum message size is 4096 bytes. The terminal rejects a declared length that doesn't match
+  the actual body as malformed.
+
+## Next steps
+
+<Cards>
+<Card title="Test and go live" href="/docs/get-started/go-live/checklist#in-person-payments">The checklist to run through before you point a terminal at real traffic.</Card>
+</Cards>
+
+
+## Related
+
+<Cards>
+<Card title="Take a payment from your POS" href="/docs/payments/in-person/cloud-pos">The authenticated alternative.</Card>
+</Cards>

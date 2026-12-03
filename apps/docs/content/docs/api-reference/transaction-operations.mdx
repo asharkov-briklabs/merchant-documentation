@@ -1,0 +1,1008 @@
+---
+title: "Capture, refund, reverse and review"
+description: "Act on a transaction you found: capture a hold taken at checkout, refund it after capture, reverse it before clearing, or decide a risk hold."
+api: "Transactions API"
+generated: true
+priority: "P0"
+---
+
+Once you hold a `transactionRef`, four operations act on it. They need the `MANAGE` surface and one of the roles
+`ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`; a key with the right surface but the wrong role gets a `403`.
+
+- **Capture** — a hold taken at checkout. A hosted-checkout session or Elements intent created with `captureMethod`
+  `manual` or `estimated` leaves an authorization open; capture it here, in full or in part, before it expires
+  (the session result's `authorization.expiresAt` says when). A hold that is not captured is released.
+- **Refund** — after capture. You send only the amount; VINR looks up the original payment method. The currency must
+  match the original, and the running total of refunds can never exceed the approved amount.
+- **Reverse** — before clearing. Voids all or part of an authorization; once the transaction has been submitted for
+  clearing it can only be refunded (`409`).
+- **Review** — moves a risk hold through a fixed one-way state machine (`NONE → HELD → IN_REVIEW → RELEASED | REJECTED`).
+
+Capture, refund and reverse are **safe to retry**: an identical retry reaches the same outcome rather than a second
+money movement. See [Idempotency](/api-reference/idempotency), [Capture later](/docs/payments/scenarios/capture),
+[Refunds](/docs/payments/operations/refunds) and [Cancel and reverse](/docs/payments/operations/cancel-and-reverse).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>POST</code> [`/transactions/{txRef}/capture`](#capture-a-held-authorization) — Capture a held authorization
+- <code>POST</code> [`/transactions/{txRef}/refund`](#refund-a-transaction) — Refund a transaction
+- <code>POST</code> [`/transactions/{txRef}/reverse`](#reverse-a-transaction) — Reverse a transaction
+- <code>PATCH</code> [`/transactions/{txRef}/review`](#move-a-transactions-risk-review-status-forward) — Move a transaction's risk-review status forward
+
+</EndpointList>
+
+## The payment operation response object
+
+Returned by refund and reverse. `approved` is derived from `code` for you.
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)">
+
+</Attribute>
+<Attribute name="code" type="string">
+
+The raw response code, as a numeric string (e.g. `"2001"`). Same numeric families as the Payments API: 2xxx approved, 3xxx soft decline, 4xxx risk, 5xxx hard decline, 6xxx SCA, 7xxx processor error, 8xxx terminal.
+
+</Attribute>
+<Attribute name="message" type="string | null">
+
+</Attribute>
+<Attribute name="rrn" type="string | null">
+
+</Attribute>
+<Attribute name="approved" type="boolean">
+
+Derived from `code`'s 2xxx range — always accurate even though the underlying platform response does not carry this flag itself.
+
+</Attribute>
+<Attribute name="amount" type="object" expandable>
+
+<Attributes>
+<Attribute name="value" type="integer">
+
+Minor units.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="transactions-transaction-operations-paymentoperationresponse"
+  title="The payment operation response object"
+  request={{}}
+  response={`{
+  "transactionRef": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "code": "2001",
+  "message": "Capture Approved",
+  "rrn": "000123456789",
+  "approved": true,
+  "amount": {
+    "value": 500,
+    "currency": "EUR"
+  }
+}`}
+/>
+
+## Capture a held authorization
+
+<Endpoint method="POST" path="/transactions/{txRef}/capture" auth={true} />
+
+<p className="api-guide-link">Guide: [Authorize now, capture later](/docs/payments/scenarios/capture)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER` — whoever may reverse a
+hold may capture it. Captures an authorization held at checkout: a hosted-checkout session
+or Elements intent created with `captureMethod` `manual` or `estimated`, whose
+`transactionRef` the session result or intent read returned. VINR's processing platform
+decides whether the transaction can still be captured and for how much; its answer comes
+back as for refund and reverse. A hold that is not captured before it expires is released —
+the session result's `authorization.expiresAt` says when.
+
+**What is enforced here, precisely:**
+- `amount`, if sent, is a **decimal number in the transaction's own currency** — `12.50` for
+  EUR, `500` for JPY — not the minor-unit `{ value, currency }` object refund and reverse
+  take. It must be positive and carry no more decimals than the currency has; either fault
+  is a `400` naming `amount`.
+- An absent body, or one without `amount`, captures everything still authorized. A smaller
+  amount captures that much and releases the rest.
+
+Retrying is safe on the same terms as refund — an identical retry (transaction and amount)
+reaches the same outcome. The same server-error caveat applies: a 5xx here means retry later,
+or contact VINR support with the time and your txRef.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="txRef" type="string (UUID)" required>
+
+A transaction's `transactionRef` (a UUID) — not any scheme-assigned identifier.
+
+</Attribute>
+</Attributes>
+
+**Request body** (optional)
+
+Optional body. Without `amount` the capture takes everything still authorized.
+
+<Attributes>
+<Attribute name="amount" type="number">
+
+The amount to capture, a decimal in the transaction's own currency (`12.50` EUR, `500` JPY). Not minor units, and not the `{ value, currency }` object refund and reverse take.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [PaymentOperationResponse](/api-reference/transaction-operations#the-payment-operation-response-object)
+
+The capture was sent to the processing platform; read `code` for its outcome.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | `amount` is not positive, or has more decimals than the currency. No capture was sent. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `5XX` | A server-side failure — retry later, or contact VINR support with the time and your txRef. The response body's exact shape is not guaranteed for a server error. |
+
+<ApiExample
+  id="transactions-capturetransaction"
+  title="Capture a held authorization"
+  method="POST"
+  path="/transactions/{txRef}/capture"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": 12.5
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: 12.5
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": 12.5,
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => 12.5
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": 12.5
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture")
+{
+    Content = new StringContent("""
+{
+      "amount": 12.5
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "string",
+  "message": "string",
+  "rrn": "string",
+  "approved": true,
+  "amount": {
+    "value": 1,
+    "currency": "string"
+  }
+}`}
+/>
+
+## Refund a transaction
+
+<Endpoint method="POST" path="/transactions/{txRef}/refund" auth={true} />
+
+<p className="api-guide-link">Guides: [Hosted checkout quickstart](/docs/payments/checkout) · [Refunds](/docs/payments/operations/refunds)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. VINR looks up the original
+payment method from the captured transaction itself — you send only the amount, never card
+data.
+
+**What is enforced here, precisely:**
+- `amount.value` is a positive integer in minor units.
+- `amount.currency` is a 3-letter ISO 4217 code, and it must equal the original transaction's
+  own currency — refunding in a different currency is refused, not converted.
+- `amount.value`, added to every refund already issued against this transaction that is not
+  itself `DECLINED`, `FAILED`, `VOIDED` or `REVERSED`, must not exceed the transaction's
+  approved amount. Refunding a live transaction down to zero across several calls is fine;
+  overshooting it in one call or across several is a `400`.
+- `note`, if sent, is at most 500 characters and must not contain HTML markup.
+
+There is no separate "the transaction must be settled" check at this layer — the balance
+check above is this API's own gate; whether VINR's own processing platform accepts a refund
+on a transaction in a given lifecycle state is decided when the call reaches it, not here.
+
+**Retrying is safe.** The idempotency key VINR sends downstream is derived from the
+transaction, the amount and the currency — an identical retry after a network failure
+reaches the same outcome rather than a second refund; a retry with a different amount is a
+new attempt.
+
+**Server errors.** Refunding depends on VINR's processing platform being reachable from this
+deployment, and not every environment can reach it yet. A failure on that path comes back as
+a 5xx — retry later, or contact VINR support with the time and your txRef; confirm with your
+integration contact whether refunds are enabled before building against it.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="txRef" type="string (UUID)" required>
+
+A transaction's `transactionRef` (a UUID) — not any scheme-assigned identifier.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+Minor units.
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+3-letter ISO 4217 code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="note" type="string">
+
+Optional. No HTML markup.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [PaymentOperationResponse](/api-reference/transaction-operations#the-payment-operation-response-object)
+
+The refund was issued. `approved` is derived from `code` for you.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed the checks this operation's description lists. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `5XX` | A server-side failure — retry later, or contact VINR support with the time and your txRef. The response body's exact shape is not guaranteed for a server error. |
+
+<ApiExample
+  id="transactions-refundtransaction"
+  title="Refund a transaction"
+  method="POST"
+  path="/transactions/{txRef}/refund"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 500,
+      "currency": "EUR"
+    },
+    "note": "Customer returned one item"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 500,
+      currency: 'EUR'
+    },
+    note: 'Customer returned one item'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 500,
+            "currency": "EUR",
+        },
+        "note": "Customer returned one item",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 500,
+      'currency' => 'EUR'
+    ],
+    'note' => 'Customer returned one item'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "EUR"
+      },
+      "note": "Customer returned one item"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 500,
+        "currency": "EUR"
+      },
+      "note": "Customer returned one item"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "transactionRef": "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+  "code": "2001",
+  "message": "Capture Approved",
+  "rrn": "000123456789",
+  "approved": true,
+  "amount": {
+    "value": 500,
+    "currency": "EUR"
+  }
+}`}
+/>
+
+## Reverse a transaction
+
+<Endpoint method="POST" path="/transactions/{txRef}/reverse" auth={true} />
+
+<p className="api-guide-link">Guides: [Refunds](/docs/payments/operations/refunds) · [Cancel and reverse](/docs/payments/operations/cancel-and-reverse)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. A reversal voids an
+authorization before it clears — once a transaction has been submitted for clearing, it can
+only be refunded, not reversed.
+
+**What is enforced here, precisely:**
+- `amount.value` is a positive integer in minor units. There is no `currency` field on this
+  request — the reversal always runs in the transaction's own currency.
+- The transaction must not already carry clearing data — `409` (`Transaction has already
+  been submitted for clearing and cannot be reversed`) once it does.
+- `amount.value`, added to every reversal already issued against this transaction that is
+  not itself `DECLINED`, `FAILED`, `VOIDED` or `REVERSED`, must not exceed the transaction's
+  approved amount.
+
+There is no `note` field on this request, unlike refund.
+
+Retrying is safe on the same terms as refund — an identical retry (transaction and amount)
+reaches the same outcome. The same server-error caveat applies as refund: a 5xx here means
+retry later, or contact VINR support with the time and your txRef.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="txRef" type="string (UUID)" required>
+
+A transaction's `transactionRef` (a UUID) — not any scheme-assigned identifier.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+No `note` field — unlike refund.
+
+<Attributes>
+<Attribute name="amount" type="object" required expandable>
+
+<Attributes>
+<Attribute name="value" type="integer" required>
+
+Minor units.
+
+</Attribute>
+<Attribute name="currency" type="string" required>
+
+3-letter ISO 4217 code.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — [PaymentOperationResponse](/api-reference/transaction-operations#the-payment-operation-response-object)
+
+The reversal was issued.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | The request body failed the checks this operation's description lists. No write was made. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `409` | The transaction has already been submitted for clearing and can no longer be reversed — refund it instead. |
+| `5XX` | A server-side failure — retry later, or contact VINR support with the time and your txRef. The response body's exact shape is not guaranteed for a server error. |
+
+<ApiExample
+  id="transactions-reversetransaction"
+  title="Reverse a transaction"
+  method="POST"
+  path="/transactions/{txRef}/reverse"
+  request={{
+    curl: `curl -X POST "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "amount": {
+      "value": 1999,
+      "currency": "EUR"
+    }
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    amount: {
+      value: 1999,
+      currency: 'EUR'
+    }
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.post(
+    "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 1999,
+            "currency": "EUR",
+        },
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 1999,
+      'currency' => 'EUR'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 1999,
+        "currency": "EUR"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 1999,
+        "currency": "EUR"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "code": "string",
+  "message": "string",
+  "rrn": "string",
+  "approved": true,
+  "amount": {
+    "value": 1,
+    "currency": "string"
+  }
+}`}
+/>
+
+## Move a transaction's risk-review status forward
+
+<Endpoint method="PATCH" path="/transactions/{txRef}/review" auth={true} />
+
+<p className="api-guide-link">Guide: [Fraud and risk](/docs/operations/risk/fraud)</p>
+
+Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER` — the same role set as
+refund and reverse, not an operator-only action.
+
+Review status follows a fixed, one-way state machine; an out-of-order request is refused
+rather than silently clamped:
+
+```
+NONE ──▶ HELD ──▶ IN_REVIEW ──┬──▶ RELEASED
+              │               └──▶ REJECTED
+              └───────────────────▶ RELEASED
+```
+
+`status` is matched case-insensitively against `none`, `held`, `in_review`, `released`,
+`rejected`. `note` rules depend on the transition:
+
+| Transition | `note` |
+|---|---|
+| `NONE → HELD`, `HELD → IN_REVIEW`, `HELD → RELEASED` | Must be omitted — sending one is a `400` |
+| `IN_REVIEW → RELEASED` | Optional; if sent, non-blank and ≤ 1000 characters |
+| `IN_REVIEW → REJECTED` | Required, non-blank, ≤ 1000 characters |
+
+`RELEASED` clears any risk hold on the transaction; `REJECTED` records a risk decline. Both
+write a permanent, singleton decision record (who decided, when, and the note) — a second
+`RELEASED`/`REJECTED` call on the same transaction is refused by the state machine, since
+`IN_REVIEW` is not reachable again from either of them.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="txRef" type="string (UUID)" required>
+
+A transaction's `transactionRef` (a UUID) — not any scheme-assigned identifier.
+
+</Attribute>
+</Attributes>
+
+**Request body**
+
+<Attributes>
+<Attribute name="status" type="enum" required>
+
+Case-insensitive.
+
+Possible values: `none`, `held`, `in_review`, `released`, `rejected`.
+
+</Attribute>
+<Attribute name="note" type="string">
+
+Required, optional or forbidden depending on the transition — see the operation's description.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `SingleTransactionResponseWithPermissions`
+
+The transaction, with its updated review status.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | An unrecognized `status`, or a `note` that violates the table above. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+| `409` | This transition is not reachable from the transaction's current review status. |
+
+<ApiExample
+  id="transactions-reviewtransaction"
+  title="Move a transaction's risk-review status forward"
+  method="PATCH"
+  path="/transactions/{txRef}/review"
+  request={{
+    curl: `curl -X PATCH "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review" \\
+  -H "X-Api-Key: $VINR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "status": "released",
+    "note": "Confirmed with cardholder by phone"
+  }'`,
+    node: `const response = await fetch('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review', {
+  method: 'PATCH',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    status: 'released',
+    note: 'Confirmed with cardholder by phone'
+  }),
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.patch(
+    "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "status": "released",
+        "note": "Confirmed with cardholder by phone",
+    },
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PATCH',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'status' => 'released',
+    'note' => 'Confirmed with cardholder by phone'
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PATCH", HttpRequest.BodyPublishers.ofString("""
+{
+      "status": "released",
+      "note": "Confirmed with cardholder by phone"
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Patch, "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review")
+{
+    Content = new StringContent("""
+{
+      "status": "released",
+      "note": "Confirmed with cardholder by phone"
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": 1,
+  "refId": 1,
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "scheme": "string",
+  "cardScheme": "string",
+  "channel": 1,
+  "account": {
+    "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "name": "string"
+  },
+  "capture": 1,
+  "status": {
+    "state": 1,
+    "reviewStatus": 1,
+    "reconciliationStatus": 1,
+    "warnings": [
+      {
+        "type": "REVERSAL_DECLINED",
+        "message": "string"
+      }
+    ],
+    "primaryBadge": "string",
+    "reviewNote": "string",
+    "reviewDecidedBy": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "reviewDecidedByName": "string",
+    "reviewDecidedAt": "string"
+  },
+  "acquirerId": "string",
+  "terminalId": "string",
+  "rrn": "string",
+  "schemeResponseCode": "string",
+  "authIdentCode": "string",
+  "transactionIdentifier": "string",
+  "deviceType": "string",
+  "cvvResultCode": "string",
+  "avsResultCode": "string",
+  "aniResultCode": "string",
+  "panLast4": "string",
+  "cardBin": "string",
+  "mac": "string",
+  "cvm": "string",
+  "threeDSStatusCode": "string",
+  "binLookupId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "binData": {
+    "scheme": 1,
+    "issuerCountry": "string",
+    "issuerRegion": "string",
+    "memberId": "string",
+    "productId": "string",
+    "productType": "string",
+    "accountFundingSource": "string",
+    "coBrand": true,
+    "prepaidProgram": "string",
+    "token": true
+  },
+  "transactionType": 1,
+  "amounts": {
+    "original": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "approved": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "cashback": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "billing": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "adjusted": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "cleared": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    }
+  },
+  "responseCode": "string",
+  "responseCodeDescription": "string",
+  "currencies": {
+    "transaction": "EUR",
+    "billing": "string"
+  },
+  "timestamps": {
+    "initiated": "string",
+    "authorized": "string",
+    "merchantTimestamp": "string"
+  },
+  "psd2Exemption": 1,
+  "tokenUsed": true,
+  "customer": {
+    "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "name": "string",
+    "email": "string"
+  },
+  "clearingData": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "clearingDate": "2026-09-24",
+      "amount": 1,
+      "currencyCode": "string",
+      "type": 1,
+      "multiSeqNumber": 1,
+      "multiSeqCount": 1,
+      "arn": "string",
+      "settlementFlag": 1
+    }
+  ],
+  "settlementData": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "clearingId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "settlementDate": "2026-09-24",
+      "settlementServiceId": "string",
+      "settlementFlag": 1,
+      "leafLevelSre": "string",
+      "fundsTransferSre": "string",
+      "settlementCurrency": "string",
+      "settlementAmountInterchange": 1,
+      "settlementAmountSign": "string",
+      "reclassificationIndicator": true,
+      "requestedPaymentService": "string",
+      "interchangeFeeAmount": 1,
+      "interchangeFeeSign": "string",
+      "feeProgramIndicator": "string",
+      "feeDescriptor": "string"
+    }
+  ],
+  "purchaseData": {
+    "purchaseIdentifier": "string",
+    "purchaseDescription": "string",
+    "ecommGoodsType": "string",
+    "billingCountry": "string",
+    "billingCity": "string",
+    "billingPostCode": "string",
+    "billingAddress": "string",
+    "companyName": "string",
+    "vatNumber": "string"
+  },
+  "shipping": {
+    "name": "string",
+    "phone": "string",
+    "country": "string",
+    "city": "string",
+    "state": "string",
+    "postCode": "string",
+    "line1": "string",
+    "line2": "string",
+    "line3": "string"
+  },
+  "consent": {
+    "acceptedAt": "2026-09-24T10:15:30",
+    "termsUrl": "string",
+    "privacyUrl": "string",
+    "refundPolicyUrl": "string",
+    "wordingVersion": "string",
+    "locale": "string",
+    "clientIp": "string",
+    "userAgent": "string"
+  },
+  "decisionResults": [
+    {
+      "run": "pre_evaluate",
+      "timestamp": "string",
+      "riskAction": 1,
+      "score": 1,
+      "failedRuleId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+    }
+  ],
+  "relatedTransactions": [
+    {
+      "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "parentRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "type": 1,
+      "state": 1,
+      "amount": {
+        "amount": 1,
+        "decimal": 1,
+        "currency": "EUR",
+        "exact": "string"
+      },
+      "amountCleared": {
+        "amount": 1,
+        "decimal": 1,
+        "currency": "EUR",
+        "exact": "string"
+      }
+    }
+  ],
+  "events": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "eventTimestamp": "string",
+      "eventType": 1,
+      "refTransactionId": 1
+    }
+  ],
+  "schemeCosts": [
+    {
+      "statementDescriptor": "string",
+      "feeCode": "string",
+      "billableEvent": "string",
+      "ruleId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "ratePercentage": "string",
+      "rateFixed": "string",
+      "rateMinimum": "string",
+      "rateMaximum": "string",
+      "estimatedAmount": "string",
+      "currencyCode": "string",
+      "source": 1
+    }
+  ],
+  "errors": [
+    {
+      "clearingDate": "2026-09-24",
+      "type": 1,
+      "arn": "string",
+      "clearingFileId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "errorCodes": "string"
+    }
+  ],
+  "permissions": {}
+}`}
+/>
+

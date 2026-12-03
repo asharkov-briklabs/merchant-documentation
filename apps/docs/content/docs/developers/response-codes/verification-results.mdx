@@ -1,0 +1,100 @@
+---
+title: "Verification results"
+description: "The values of avsResultCode, cvv2ResultCode and aniResultCode: address, security code and account name checks."
+status: verified
+source: "https://docs.vinr.com/docs/developers/response-codes/verification-results"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: concept
+---
+
+You can send a billing address, a security code or a cardholder name on any authorization. Most
+often you send them on a [card verification](/docs/payments/scenarios/verify-a-card). The response
+reports what the check found in `details`:
+
+| Field            | Check                                             | Present when                                                                               |
+| ---------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `avsResultCode`  | Address verification (AVS)                        | `billingAddress` was sent                                                                  |
+| `cvv2ResultCode` | Security code (CVV2 on Visa, CVC 2 on Mastercard) | `card.cvv2` was sent                                                                       |
+| `aniResultCode`  | Account name inquiry                              | `cardholder.firstName` and `cardholder.lastName`, or `cardholder.cardholderName`, was sent |
+
+Transaction records returned by the [Transactions API](/api-reference/transactions#get-a-transaction)
+carry the same three results as `avsResultCode`, `cvvResultCode` and `aniResultCode`.
+
+`avsResultCode` and `cvv2ResultCode` are the scheme's value, stored exactly as received. So what you
+read depends on whether the card is a Visa or a Mastercard. `aniResultCode` is VINR's own value,
+combined from the schemes' answers. It is the same for both.
+
+## Address verification (AVS)
+
+Visa now returns only the simplified set (`Y`, `A`, `Z`, `N`, `R`, `U`) and converts the older values.
+Mastercard's table still lists them, marked Visa-only here.
+
+| Value | Scheme                       | Meaning                                                                                                    |
+| ----- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Y`   | Visa and Mastercard          | Visa: street address and postal code match. Mastercard: US only, five-digit postal code and address match. |
+| `A`   | Visa and Mastercard          | Street address matches, postal code does not.                                                              |
+| `Z`   | Visa and Mastercard          | Postal code matches, street address does not (Mastercard: US five-digit postal code).                      |
+| `N`   | Visa and Mastercard          | Neither street address nor postal code matches.                                                            |
+| `R`   | Visa and Mastercard          | Retry: the system could not process the check (the issuer was unavailable, or the address was blank).      |
+| `U`   | Visa and Mastercard          | Unable to verify: the issuer doesn't take part, has no address on file, or gave no data.                   |
+| `W`   | Mastercard                   | Postal code matches, address does not (US: nine-digit postal code).                                        |
+| `X`   | Mastercard                   | Postal code and address match (US: nine-digit postal code).                                                |
+| `M`   | Mastercard                   | Street address and postal code match.                                                                      |
+| `S`   | Mastercard                   | AVS currently not supported.                                                                               |
+| `B`   | Mastercard (retired by Visa) | Street address matches; postal code not verified (incompatible formats).                                   |
+| `C`   | Mastercard (retired by Visa) | Street address and postal code not verified (incompatible formats).                                        |
+| `D`   | Mastercard (retired by Visa) | Street address and postal code match.                                                                      |
+| `F`   | Mastercard (retired by Visa) | Street address and postal code match, UK only.                                                             |
+| `G`   | Mastercard (retired by Visa) | The issuer is outside the US and doesn't take part; not verified for an international transaction.         |
+| `I`   | Mastercard (retired by Visa) | Address not verified for an international transaction.                                                     |
+| `P`   | Mastercard (retired by Visa) | Postal code matches; street address not verified (incompatible formats).                                   |
+
+## Security code (CVV2 and CVC)
+
+Mastercard's meaning depends on which code was checked: CVC 1 from the magnetic stripe, CVC 2 printed on
+the card, CVC 3 on a contactless card. There is no "CVC 1 valid" value. A Mastercard result is present
+for CVC 1 only when it fails.
+
+| Value | Visa                                                                                      | Mastercard                                                                                 |
+| ----- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `M`   | CVV2 matches.                                                                             | CVC 2 matches.                                                                             |
+| `N`   | CVV2 doesn't match.                                                                       | CVC 2 doesn't match.                                                                       |
+| `P`   | Not processed: verification was down, or the request lacked data such as the expiry date. | CVC 2 not processed (the issuer was temporarily unavailable); CVC 3 couldn't be processed. |
+| `S`   | CVV2 should be on the card, but the merchant said it isn't present.                       | —                                                                                          |
+| `U`   | The issuer doesn't take part, hasn't given Visa its keys, or Visa answered on its behalf. | CVC 2 unverified: the issuer cannot receive CVC 2.                                         |
+| `Y`   | —                                                                                         | CVC 1 invalid (only when track data was sent); CVC 3 invalid.                              |
+| `E`   | —                                                                                         | CVC 3: the unpredictable number has the wrong length.                                      |
+
+## Account name inquiry
+
+VINR's own value. Mastercard's sender name validation is used when it is present; otherwise Visa's
+account name request result and full-name match decision.
+
+| Value                | Meaning                                                                   |
+| -------------------- | ------------------------------------------------------------------------- |
+| `M`                  | Full name matches.                                                        |
+| `P`                  | Partial match.                                                            |
+| `N`                  | No match.                                                                 |
+| `X`                  | The scheme didn't perform the check.                                      |
+| `Z`                  | The issuer doesn't support the check.                                     |
+| ` ` (a single space) | Not available: the check wasn't requested, or there was no usable answer. |
+
+## What to do with a mismatch
+
+A mismatch is a signal, not a decline. AVS and CVV2 mismatches are common with genuine cardholders.
+Think of a slightly different address format, or a card issued in another country. Ask the
+customer to re-check their details rather than refusing the card on the result alone. A `P`, `R` or
+`U` says the check could not be done, not that it failed.
+
+A wrong security code can also decline the payment itself. `3104` asks you to resubmit with a
+different CVV2. Mastercard may send `63` for a CVC 2 mismatch (see [Visa and Mastercard
+codes](/docs/developers/response-codes/scheme-codes)). Read `code` first, as in [Verify a
+card](/docs/payments/scenarios/verify-a-card#reading-the-result).
+
+## Next steps
+
+<Cards>
+<Card title="Verify a card" href="/docs/payments/scenarios/verify-a-card">run a zero-amount check with these inputs.</Card>
+<Card title="Response codes" href="/docs/developers/response-codes">the outcome `code` the checks sit beside.</Card>
+</Cards>

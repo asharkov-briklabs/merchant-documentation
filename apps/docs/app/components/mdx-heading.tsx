@@ -50,7 +50,7 @@ export function MdxHeading({
 
   return (
     <h2 id={id} className="group flex scroll-m-28 flex-row items-center gap-2">
-      <a href={`#${id}`} className="peer">
+      <a href={`#${id}`} className="peer no-underline text-inherit">
         {children}
       </a>
       <a

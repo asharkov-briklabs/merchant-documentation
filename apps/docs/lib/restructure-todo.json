@@ -1,0 +1,64 @@
+{
+ "new_pages_to_write": [
+  {
+   "url": "get-started/quickstarts",
+   "file": "content/docs/get-started/quickstarts/index.mdx"
+  },
+  {
+   "url": "get-started/quickstarts/checkout",
+   "file": "content/docs/get-started/quickstarts/checkout.mdx"
+  },
+  {
+   "url": "get-started/quickstarts/elements",
+   "file": "content/docs/get-started/quickstarts/elements.mdx"
+  },
+  {
+   "url": "get-started/quickstarts/direct-api",
+   "file": "content/docs/get-started/quickstarts/direct-api.mdx"
+  },
+  {
+   "url": "get-started/quickstarts/cloud-pos",
+   "file": "content/docs/get-started/quickstarts/cloud-pos.mdx"
+  },
+  {
+   "url": "get-started/no-code",
+   "file": "content/docs/get-started/no-code.mdx"
+  },
+  {
+   "url": "get-started/checklist-online",
+   "file": "content/docs/get-started/checklist-online.mdx"
+  },
+  {
+   "url": "get-started/checklist-in-person",
+   "file": "content/docs/get-started/checklist-in-person.mdx"
+  },
+  {
+   "url": "payments/operations/disputes",
+   "file": "content/docs/payments/operations/disputes.mdx"
+  },
+  {
+   "url": "operations/risk",
+   "file": "content/docs/operations/risk/index.mdx"
+  },
+  {
+   "url": "operations/dashboard",
+   "file": "content/docs/operations/dashboard.mdx"
+  },
+  {
+   "url": "developers",
+   "file": "content/docs/developers/index.mdx"
+  },
+  {
+   "url": "developers/sdks",
+   "file": "content/docs/developers/sdks/index.mdx"
+  },
+  {
+   "url": "developers/documentation-tools",
+   "file": "content/docs/developers/documentation-tools.mdx"
+  },
+  {
+   "url": "developers/callbacks",
+   "file": "content/docs/developers/callbacks.mdx"
+  }
+ ]
+}

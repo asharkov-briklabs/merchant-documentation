@@ -1,0 +1,291 @@
+---
+title: Elements JS SDK
+description: The browser package that mounts VINR Elements — the VinrSDK constructor, its options, the elements it creates, their methods, events and React bindings.
+priority: "P0"
+lastUpdated: "2026-10-08"
+pageType: guide
+---
+
+`@vinr/elements` is the only client package for [Elements](/docs/payments/elements). It contains:
+
+- A `VinrSDK` class.
+- The element classes it constructs.
+- A set of React bindings.
+
+Elements collects card data inside an iframe served from `elements.vinr.com`. It encrypts the data
+against the payment intent's `publicKey` before it posts it back. So card data never touches your
+page's JavaScript or your server in the clear.
+
+This page documents the full exported surface. See the guides for the flow:
+[Elements quickstart](/docs/payments/elements),
+[Drop-in vs individual fields](/docs/payments/elements/drop-in-vs-fields),
+[Appearance](/docs/payments/elements/appearance) and [React](/docs/payments/elements/react).
+
+```bash
+npm install @vinr/elements
+```
+
+## new VinrSDK(options)
+
+Create one SDK instance per payment intent. `merchantId` is required; the constructor throws if it is
+missing or empty.
+
+<ApiExample
+  id="elements-sdk-constructor"
+  title="Create the SDK"
+  request={{
+    node: `import { VinrSDK } from '@vinr/elements';
+
+// intent = the PaymentIntent your server created with POST /checkout/intent
+const sdk = new VinrSDK({
+  merchantId: intent.accountId,
+  publicKey: intent.publicKey,
+  secureFormsUrl: 'https://elements.vinr.com',
+});`,
+  }}
+/>
+
+<Attributes>
+<Attribute name="merchantId" type="string" required>
+
+Your account id — `accountId` on the payment intent.
+
+</Attribute>
+<Attribute name="publicKey" type="string">
+
+The per-intent RSA public key (PEM) from `POST /checkout/intent`. Elements encrypts card data against it on `submit()`.
+
+</Attribute>
+<Attribute name="secureFormsUrl" type="string">
+
+Origin of the Elements iframe. `https://elements.vinr.com` for live; `https://elements.sandbox.vinr.com` for sandbox once it opens.
+
+</Attribute>
+<Attribute name="appearance" type="object" expandable>
+
+Styling applied to elements created after this point. See [Appearance](/docs/payments/elements/appearance).
+
+<Attributes>
+<Attribute name="theme" type="enum">
+
+`default` or `dark`.
+
+</Attribute>
+<Attribute name="styles" type="object">
+
+A map of style overrides, `Record<string, unknown>`.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="allowedOrigins" type="array of string">
+
+Extra origins the SDK will accept `postMessage` traffic from.
+
+</Attribute>
+<Attribute name="strictOrigins" type="boolean">
+
+Reject any inbound message whose origin is not explicitly trusted.
+
+</Attribute>
+<Attribute name="logger" type="VinrLogger">
+
+A custom logger; defaults to a console logger with sensitive fields redacted.
+
+</Attribute>
+<Attribute name="onEvent" type="TelemetryEventHandler">
+
+Receives the SDK's telemetry events.
+
+</Attribute>
+</Attributes>
+
+## Creating elements
+
+Every `create*Element` method takes a **container** (a CSS selector string or an `HTMLElement`) and an
+options object. It mounts automatically and returns the element instance.
+
+### Drop-in forms
+
+| Method | Extra options | Contains |
+|---|---|---|
+| `createStandardPaymentElement(container, options?)` | `amount?`, `currency?` | Card number, expiry, CVC, cardholder name. |
+| `createTwoStepPaymentElement(container, options?)` | `amount?`, `currency?` | Card fields, then a billing-address step. |
+| `createFullPaymentElement(container, options?)` | `amount?`, `currency?`, `showBillingAddress?` (default `true`) | Email, card fields, and a structured billing address. |
+
+### Individual fields
+
+Each takes only `placeholder?: string` and `styles?: Record<string, unknown>` (to override this one
+field's appearance) beyond the container:
+
+`createCardNumberElement`, `createCVVElement`, `createExpiryDateElement`, `createCardHolderElement`,
+`createBillingAddressElement`, `createShippingAddressElement`, `createZipCodeElement`,
+`createEmailElement`, `createPhoneNumberElement`.
+
+<ApiExample
+  id="elements-sdk-create"
+  title="Mount a drop-in form"
+  request={{
+    node: `const payment = sdk.createStandardPaymentElement('#payment-form', {
+  amount: 1999,
+  currency: 'EUR',
+});
+
+payment.on('ready', () => setPayButtonEnabled(true));`,
+  }}
+/>
+
+## Element instance methods
+
+Every element, drop-in or individual field, exposes:
+
+<Attributes>
+<Attribute name="mount()" type="() => void">
+
+Mounts the element into its container. Called for you by `create*Element`.
+
+</Attribute>
+<Attribute name="unmount()" type="() => void">
+
+Removes the element from the page.
+
+</Attribute>
+<Attribute name="isMounted()" type="() => boolean">
+
+Whether the element is currently mounted.
+
+</Attribute>
+<Attribute name="update(options)" type="(options: { appearance?; config?: Record<string, unknown> }) => void">
+
+Re-styles or reconfigures an already-mounted element.
+
+</Attribute>
+<Attribute name="on(event, handler)" type="(event: string, handler: (payload?: unknown) => void) => void">
+
+Subscribes to an element event.
+
+</Attribute>
+<Attribute name="clear()" type="() => void">
+
+Individual fields only — clears the field's value.
+
+</Attribute>
+<Attribute name="focus()" type="() => void">
+
+Individual fields only — focuses the field.
+
+</Attribute>
+</Attributes>
+
+## sdk.updateAppearance(appearance)
+
+Changes the appearance new elements will be created with. It does **not** re-style already-mounted
+elements — call `element.update({ appearance })` for that.
+
+## sdk.submit(amount, currency)
+
+Returns `Promise<void>`. Tells every mounted element to encrypt its current value against the SDK's
+`publicKey` and post the result back. `amount` and `currency` travel with the submit signal for your
+own bookkeeping. They don't determine the charge. The amount and currency you set when you created
+the payment intent fix the charge.
+
+- Throws if no elements are mounted.
+- A second call while one is still in flight returns the same in-flight promise. It doesn't
+  submit twice. This helps, but still disable your pay button. The server-side
+  [process call has no idempotency guard](/api-reference/idempotency).
+
+<ApiExample
+  id="elements-sdk-submit"
+  title="Submit and process"
+  request={{
+    node: `sdk.on('token_received', async ({ payload }) => {
+  // Send the encrypted payload to VINR — no API key, the intent id is the credential.
+  const res = await fetch(\`https://edge.vinr.com/checkout/intent/\${intent.id}/process\`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      paymentMethod: { encryptedCard: { payload } },
+      billingDetails: { name: form.name.value, email: form.email.value },
+      browserData: collectBrowserData(),
+    }),
+  });
+  const result = await res.json();
+  if (result.nextAction?.type === 'challenge') return runChallenge(result.nextAction);
+  showOutcome(result.status);
+});
+
+payButton.addEventListener('click', () => {
+  payButton.disabled = true;
+  sdk.submit(1999, 'EUR').catch(() => (payButton.disabled = false));
+});`,
+  }}
+  response={`{
+  "status": "succeeded",
+  "paymentIntentId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+}`}
+/>
+
+## Events
+
+<Attributes>
+<Attribute name="token_received" type="TokenReceivedEvent">
+
+Fired once the iframe has encrypted the card and returned the payload to send to
+`POST /checkout/intent/{id}/process`.
+
+</Attribute>
+</Attributes>
+
+```js
+sdk.on('token_received', (data) => { /* ... */ });
+sdk.off('token_received', handler); // omit handler to remove every listener for the event
+```
+
+## Utilities
+
+A handful of lower-level exports back the SDK's own origin handling and logging. They're for
+advanced integrations that need to replicate or extend it:
+
+| Export | Purpose |
+|---|---|
+| `isTrustedOrigin(origin, config)` | The same origin-trust check the SDK runs on every inbound `postMessage`. |
+| `toOrigin(url)` | Extracts the scheme+host+port origin from a URL. |
+| `createConsoleLogger(prefix?)` | Builds a `VinrLogger` that writes to `console.*`, with sensitive fields redacted. |
+| `defaultLogger` | The module-level fallback logger used when none is supplied. |
+| `MESSAGE_TYPES` | The `postMessage` type constants exchanged between the SDK and the iframe. |
+| `BaseElement` | The abstract base every element class extends. |
+
+## React
+
+`@vinr/elements` also exports `VinrProvider`, `useVinrSDK`, `useVinrElement` and `useTokenReceived`.
+See [React](/docs/payments/elements/react) for signatures and a complete example.
+
+<ApiExample
+  id="elements-sdk-react"
+  title="React bindings"
+  request={{
+    node: `import { VinrProvider, useVinrElement, useTokenReceived } from '@vinr/elements';
+
+function CardForm({ intent }) {
+  const ref = useVinrElement('standardPayment', { amount: intent.amount, currency: intent.currency });
+  useTokenReceived(async ({ payload }) => {
+    await processIntent(intent.id, payload);
+  });
+  return <div ref={ref} />;
+}
+
+export default function Checkout({ intent }) {
+  return (
+    <VinrProvider merchantId={intent.accountId} publicKey={intent.publicKey}>
+      <CardForm intent={intent} />
+    </VinrProvider>
+  );
+}`,
+  }}
+/>
+
+## Related
+
+- [Payment intents](/api-reference/payment-intents) — the server-side half of an Elements payment.
+- [Idempotency](/api-reference/idempotency) — why you must prevent double submits yourself.

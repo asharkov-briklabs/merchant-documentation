@@ -1,0 +1,54 @@
+---
+title: Supported card brands
+description: The card schemes VINR accepts, which of them need enablement on your account, and where each scheme shows up in the APIs and the Dashboard.
+status: confirmed
+questions: ["Q-PAY-PM-01"]
+lastUpdated: "2026-10-23"
+priority: "P1"
+pageType: guide
+---
+
+VINR accepts these card schemes:
+
+| Scheme | Includes | On your account |
+|---|---|---|
+| **Visa** | Visa credit and debit, V PAY, Visa Electron | Every account |
+| **Mastercard** | Mastercard credit and debit | Every account |
+| **Maestro** | Maestro debit | Every account |
+| **American Express** | | May require enablement |
+| **Diners Club / Discover** | Diners Club and Discover (one network) | May require enablement |
+| **JCB** | | May require enablement |
+| **UnionPay** | | May require enablement |
+
+Visa, Mastercard and Maestro are on every account. For American Express, Diners Club / Discover,
+JCB and UnionPay, ask your VINR account manager whether they are enabled for you. Where the
+partner bank has to approve the scheme, the usual "Requires enablement" applies.
+
+## Where each scheme appears
+
+- **Transactions API.** Filter and read by scheme with the values `Visa`, `Mastercard`, `Maestro`,
+  `Amex`, `Diners`, `JCB` and `Discover`. The `binData` block on each transaction adds the product
+  type, funding source, issuer country, prepaid flag and co-brand. See
+  [Find a payment](/docs/payments/operations/find-a-payment).
+- **Terminals.** Terminal settings carry an acceptance switch per scheme (Visa, Mastercard,
+  UnionPay, American Express). See [Terminal settings](/docs/payments/in-person/setup/settings).
+- **Apple Pay** shows the Visa, Mastercard, American Express and Discover marks on the payment
+  sheet. See [Apple Pay](/docs/payments/payment-methods/apple-pay).
+- **Saved cards.** The token VINR returns carries the `scheme` with the last four digits and the
+  expiry. See [Save a card](/docs/payments/scenarios/save-a-card).
+
+## Co-badged cards
+
+A card issued in the EU may carry two schemes. For example, it may carry a domestic debit scheme
+with Maestro or Visa. EU rules require that the cardholder can choose which one processes the
+payment.
+
+## 3-D Secure
+
+Every scheme above runs through the same 3-D Secure flow where the issuer participates. See
+[How 3DS works](/docs/payments/3d-secure).
+
+## Related
+
+- [Payment methods](/docs/payments/payment-methods)
+- [Terminal settings](/docs/payments/in-person/setup/settings)

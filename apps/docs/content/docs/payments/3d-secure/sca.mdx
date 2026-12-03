@@ -1,0 +1,67 @@
+---
+title: PSD2 and SCA
+description: When strong customer authentication applies to your payments on VINR, which transactions are out of scope, how exemptions and 3-D Secure fit together, and how to test it.
+status: confirmed
+questions: ["Q-COMP-02"]
+lastUpdated: "2026-10-23"
+priority: "P1"
+pageType: concept
+---
+
+The second Payment Services Directive (PSD2) requires **strong customer authentication (SCA)**. SCA
+means two independent factors. It applies to most electronic payments where both the cardholder's
+bank and the merchant's acquirer are in the European Economic Area. For card payments, 3-D Secure
+delivers SCA. The issuer challenges the cardholder, or waives the challenge under an exemption. VINR
+runs the 3-D Secure flow for you. Your part is to carry the challenge to the customer. You also
+tell VINR when a transaction is out of scope.
+
+This page is informational and not legal advice.
+
+## Which of your payments are in scope
+
+VINR applies the EEA SCA rules for merchants established in **Bulgaria, Romania and Greece**.
+
+| Transaction | SCA |
+|---|---|
+| Customer-present online payment with a card issued in the EEA | In scope — 3-D Secure, unless an exemption applies |
+| Card issued outside the EEA, including the UK ("one-leg-out") | Not mandatory — VINR requests 3-D Secure where the issuer supports it |
+| Phone and mail orders (MOTO) | Out of scope |
+| Merchant-initiated charges — card on file, and recurring charges after the first one | Out of scope; the first, customer-present payment is authenticated |
+| In-person payments on a terminal | Met by chip and PIN, or by contactless within the scheme limits |
+
+## Exemptions
+
+An in-scope payment can skip the challenge under an exemption the issuer accepts. VINR claims the
+exemptions your account allows automatically. You can also claim one yourself with
+`exemption`: `lowValue`, `scp`, `trusted`, `tra` or `delegated`. The issuer decides. A soft decline
+(`3100`) means it wants a challenge after all. VINR then retries once with 3DS forced, inside the
+same call. An exempted payment carries no liability shift. If it's later disputed as fraud, the
+chargeback is yours. See [SCA exemptions](/docs/payments/3d-secure/exemptions).
+
+## Telling VINR a payment is out of scope
+
+- **MOTO.** `processing.interaction: Phone` or `Mail` on the Payments API, or `txMoto` on a
+  terminal. Requires enablement. See
+  [Phone and mail orders](/docs/payments/direct-api/phone-and-mail-orders).
+- **Merchant-initiated.** A later charge on a [subscription](/docs/payments/scenarios/recurring)
+  contract, or an additional charge against a past transaction. Neither carries a challenge. See
+  [Merchant-initiated charges](/docs/payments/scenarios/merchant-initiated). `CardOnFile` is not
+  merchant-initiated: it marks a cardholder choosing to reuse a saved card.
+
+## What you implement
+
+With hosted checkout and payment links, the challenge happens on VINR's page. There's nothing to
+build. With Elements and the Direct API, VINR returns a `challengeUrl` in `nextAction`. Load it in
+an iframe of the requested `challengeWindowSize`, then complete the payment. See
+[How 3DS works](/docs/payments/3d-secure).
+
+## Testing
+
+In the sandbox, the amounts `650`, `5555` and `5999` force a challenge, and `1005` declines. See
+[Testing](/docs/developers/testing).
+
+## Related
+
+- [How 3DS works](/docs/payments/3d-secure)
+- [SCA exemptions](/docs/payments/3d-secure/exemptions)
+- [Disputes and chargebacks](/docs/operations/disputes)

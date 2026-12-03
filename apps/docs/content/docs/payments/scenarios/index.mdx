@@ -1,0 +1,52 @@
+---
+title: Payment scenarios
+description: The payment patterns beyond a simple sale — authorize now and capture later, adjust a hold, save a card, charge on a schedule or when the customer is absent, verify a card — and which integration each needs.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: landing
+---
+
+Hosted checkout and Elements do a plain sale: authorize and capture in one step. The
+scenarios in this section separate the steps or reuse a card. All of them run on the
+[Payments API](/docs/payments/direct-api) from your server. It's the only surface that returns a
+`transactionRef` and lets you act on it later.
+
+## Pick your scenario
+
+| You want to… | Scenario | Key request field |
+|---|---|---|
+| Hold the money now, take it when you ship | [Authorize now, capture later](/docs/payments/scenarios/capture) | `processing.capture: false` |
+| Hold an estimate and change it before capture (hotels, rentals, EV charging) | [Adjust an authorization](/docs/payments/scenarios/adjust-authorization) | `processing.preauth: true`, then increment, update or reauthorize |
+| Keep the customer's card for next time | [Save a card](/docs/payments/scenarios/save-a-card) | `processing.saveCard: true` → `token` |
+| Charge a saved card on a schedule you run | [Recurring payments](/docs/payments/scenarios/recurring) | `POST /payments/subscription` + `contract` |
+| Charge a saved card when the customer is not present | [Merchant-initiated charges](/docs/payments/scenarios/merchant-initiated) | `interaction: CardOnFile`, or an additional charge by reference |
+| Check a card without charging it | [Verify a card](/docs/payments/scenarios/verify-a-card) | `POST /payments/verification` |
+
+## Pages in this section
+
+<Cards>
+<Card title="Authorize now, capture later" href="/docs/payments/scenarios/capture">Full and partial capture, capturing across several shipments, and how long a hold stays valid.</Card>
+<Card title="Adjust an authorization" href="/docs/payments/scenarios/adjust-authorization">Increment, resize or extend a pre-authorization before you capture it.</Card>
+<Card title="Save a card" href="/docs/payments/scenarios/save-a-card">Get a token on the first payment and store it against your customer. Charge it with `method.token`, and remove it on request.</Card>
+<Card title="Recurring payments" href="/docs/payments/scenarios/recurring">The initial charge with a recurring contract, subsequent charges on your own schedule, and cancellation.</Card>
+<Card title="Merchant-initiated charges" href="/docs/payments/scenarios/merchant-initiated">No-shows, delayed charges and other charges the customer agreed to in advance — and the scheme rules they follow.</Card>
+<Card title="Verify a card" href="/docs/payments/scenarios/verify-a-card">A zero-amount authorization that checks the card, the address and the security code.</Card>
+<Card title="Verify a card with Elements" href="/docs/payments/scenarios/verify-a-card-with-elements">Check a card and the name on it without charging it, with a zero-amount Elements intent.</Card>
+</Cards>
+
+## Things these scenarios share
+
+- **3-D Secure applies to the first charge.** An authorization or an initial subscription charge can
+  return a challenge (`code` `6000`). Subsequent charges on a stored credential don't. See
+  [How 3DS works](/docs/payments/3d-secure).
+- **Several of them require enablement.** Your VINR account manager switches these on per account
+  after a risk review: merchant-initiated and unscheduled charges, MOTO and MCC override. The pages
+  say so where it applies.
+- **Hosted checkout and Elements are sale-only today.** Capture-later and save-card modes on those
+  surfaces aren't available yet. Use the Payments API for these scenarios.
+
+## Related
+
+- [Authorizations — API reference](/api-reference/authorizations)
+- [Tokens](/api-reference/tokens) · [Subscriptions](/api-reference/subscriptions) · [Card verification](/api-reference/verification)

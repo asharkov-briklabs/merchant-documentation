@@ -1,0 +1,293 @@
+---
+title: "Terminal users"
+description: "Manage the users of your terminals."
+status: verified
+source: "https://docs.vinr.com/docs/payments/in-person/setup/terminal-users"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Terminal users are the supervisors and cashiers who operate a location's terminals — separate from
+your Dashboard users. Each one signs in on the terminal with a display name and a PIN.
+
+##### In the VINR Dashboard
+
+On the location, open the terminal users sheet. Each entry has:
+
+| Field        | Notes                     |
+| ------------ | ------------------------- |
+| Display name |                           |
+| Role         | `supervisor` or `cashier` |
+| PIN          |                           |
+| Active       |                           |
+
+Roles: `ADMIN`, `OPERATIONS` or `STORE_MANAGER` to change; `ADMIN`, `OPERATIONS`, `RISK`,
+`DEVELOPER` or `STORE_MANAGER` to view. A store manager only sees and changes their own location's
+terminal users.
+
+##### With the API
+
+`GET` returns every terminal user at the location; `PUT` replaces the whole list — not a delta. Send
+an empty array to remove all of them; an absent body is refused, so a truncated request can't
+silently lock a terminal out of every operator.
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users \
+  -H "X-Api-Key: api_<your_secret_key>"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users \
+  -X PUT \
+  -H "X-Api-Key: api_<your_secret_key>" \
+  -H "Content-Type: application/json" \
+  -d '[
+    {"userId": "jane", "displayName": "Jane", "role": "supervisor", "pin": "1234", "active": true},
+    {"userId": "sam", "displayName": "Sam", "role": "cashier", "pin": "5678", "active": true}
+  ]'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users', {
+  method: 'PUT',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify([
+    {
+      "userId": "jane",
+      "displayName": "Jane",
+      "role": "supervisor",
+      "pin": "1234",
+      "active": true
+    },
+    {
+      "userId": "sam",
+      "displayName": "Sam",
+      "role": "cashier",
+      "pin": "5678",
+      "active": true
+    }
+  ]),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.put(
+    "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json=[
+        {
+            "userId": "jane",
+            "displayName": "Jane",
+            "role": "supervisor",
+            "pin": "1234",
+            "active": True,
+        },
+        {
+            "userId": "sam",
+            "displayName": "Sam",
+            "role": "cashier",
+            "pin": "5678",
+            "active": True,
+        },
+    ],
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'PUT',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    [
+      'userId' => 'jane',
+      'displayName' => 'Jane',
+      'role' => 'supervisor',
+      'pin' => '1234',
+      'active' => true
+    ],
+    [
+      'userId' => 'sam',
+      'displayName' => 'Sam',
+      'role' => 'cashier',
+      'pin' => '5678',
+      'active' => true
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .method("PUT", HttpRequest.BodyPublishers.ofString("""
+[
+      {
+        "userId": "jane",
+        "displayName": "Jane",
+        "role": "supervisor",
+        "pin": "1234",
+        "active": true
+      },
+      {
+        "userId": "sam",
+        "displayName": "Sam",
+        "role": "cashier",
+        "pin": "5678",
+        "active": true
+      }
+    ]
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Put, "https://api.vinr.com/accounts/{accountId}/locations/{locationId}/terminal-users")
+{
+    Content = new StringContent("""
+[
+      {
+        "userId": "jane",
+        "displayName": "Jane",
+        "role": "supervisor",
+        "pin": "1234",
+        "active": true
+      },
+      {
+        "userId": "sam",
+        "displayName": "Sam",
+        "role": "cashier",
+        "pin": "5678",
+        "active": true
+      }
+    ]
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+The PIN must be exactly 4 digits, and `role` must be `supervisor` or `cashier`. Roles: `ADMIN`,
+`OPERATIONS` or `STORE_MANAGER` to change; `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or
+`STORE_MANAGER` to view. `STORE_MANAGER` here means a person signed in to the VINR Dashboard for one
+location — an API key can't carry it; use an Operations key.
+
+See [`getLocationTerminalUsers`](/api-reference/terminal-users#list-a-locations-terminal-users) and
+[`updateLocationTerminalUsers`](/api-reference/terminal-users#replace-a-locations-terminal-users).
+
+## Next steps
+
+<Cards>
+<Card title="Take a payment from your POS" href="/docs/payments/in-person/cloud-pos">The Cloud POS API, request to result.</Card>
+</Cards>
+

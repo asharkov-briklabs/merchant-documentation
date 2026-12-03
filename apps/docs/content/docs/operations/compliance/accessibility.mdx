@@ -1,0 +1,45 @@
+---
+title: Accessibility
+description: What the European Accessibility Act requires of e-commerce checkout since June 2025, the conformance VINR designs for in hosted checkout, payment links and Elements, and what your own page must do.
+status: confirmed
+questions: ["Q-ADD-07"]
+lastUpdated: "2026-10-23"
+priority: "P2"
+pageType: guide
+---
+
+The **European Accessibility Act** (Directive 2019/882) applies to e-commerce services, including
+the checkout. It covers products and services placed on the market since **28 June 2025**. A
+merchant's online shop, and the payment pages inside it, must be usable by people with disabilities.
+In practice, this means conformance with the harmonised standard EN 301 549. That standard
+incorporates WCAG 2.1 level AA.
+
+## Hosted checkout and Elements
+
+VINR's hosted checkout page, payment links and the Elements card fields are **designed to meet
+WCAG 2.1 AA**. That covers keyboard operation and visible focus. Labels and error messages are
+announced to screen readers. The default theme has sufficient colour contrast. There are no time
+limits other than the session's own expiry. This is a design target, not an audited conformance
+claim. Report an accessibility problem with a VINR payment page
+through [support](/docs/support).
+
+When you customise [appearance](/docs/payments/elements/appearance) or your checkout
+configuration's colours, keep the contrast ratio of text and controls at 4.5:1 or better. A brand
+colour that fails contrast makes the page non-conformant, even though VINR's default is conformant.
+
+## Your page
+
+Accessibility of the surrounding page is yours. That includes the order summary and the pay button
+you render for Elements. It also includes error handling after a decline, and the confirmation page. The 3-D Secure challenge is
+rendered by the cardholder's bank inside the frame VINR provides.
+
+## Terminals
+
+Terminal screens follow the card schemes' accessibility requirements for PIN entry. These include a
+tactile key layout, and audio cues where the device supports them. Contact your account manager for the
+accessibility specifications of a specific model.
+
+## Related
+
+- [Customize hosted checkout](/docs/payments/checkout/customize)
+- [Legal and compliance documents](/docs/operations/compliance/legal)

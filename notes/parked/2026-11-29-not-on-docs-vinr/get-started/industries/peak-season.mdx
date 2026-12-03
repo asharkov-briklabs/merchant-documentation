@@ -1,0 +1,67 @@
+---
+title: Peak season readiness
+description: What to check two to three weeks before your busiest period — authorization health, payment methods, terminals, limits, refunds and chargebacks — using features VINR offers today.
+status: confirmed
+questions: ["Q-IND-04", "Q-CORE-13"]
+lastUpdated: "2026-10-09"
+---
+
+Peak season — October through January for most retailers, or your own event calendar — compresses
+a large share of annual revenue into a few weeks. Complete the checks below at least two to three
+weeks before it starts.
+
+## Authorization health
+
+- **Review your decline mix.** Filter the last 30 days of transactions in the VINR Dashboard by
+  status and read the [response codes](/docs/developers/response-codes) that appear most. Soft
+  declines (`3xxx`) are worth a corrected retry or another card; hard declines (`5xxx`) are not.
+  See [Declines and retries](/docs/payments/operations/declines).
+- **Check your retry logic** so a soft decline shows the customer a clear message and a way to try
+  another card, and never retries a hard decline.
+- **Test the 3DS challenge path**, not only frictionless authentication, with the
+  [test amounts](/api-reference/environments) that force a challenge.
+
+## Payment methods
+
+- Confirm every method you rely on is enabled on your checkout configuration and account: wallets
+  on hosted checkout, the [card schemes](/docs/payments/payment-methods/cards/supported-brands)
+  you expect, and the currencies you price in. Ask your account manager early;
+  enablement is not instant.
+- If you price in several currencies on hosted checkout, review `supportedCurrencies` and the
+  per-item `prices` map — see [Customize hosted checkout](/docs/payments/checkout/customize).
+
+## Terminals
+
+- Make sure every terminal is [activated](/docs/payments/in-person/setup/activate), online and running the
+  current application; updates arrive over the air outside trading hours — see
+  [Terminal software and updates](/docs/payments/in-person/terminal-software).
+- Configure SIM failover on terminals that must not stop, and review
+  [offline payments](/docs/payments/in-person/offline-payments) limits if offline mode is enabled
+  on your account.
+- Keep a spare terminal per site and enrol it in advance.
+
+## Rate limits and capacity
+
+- If you expect a burst — a drop, a sale, a launch — ask your account manager to raise the
+  [rate limits](/api-reference/rate-limits) on your account for the event.
+- Load-test your own checkout and order systems; VINR's side absorbs the burst, yours must too.
+
+## Refunds and chargebacks
+
+- January brings more refunds and chargebacks. Make sure the staff who issue refunds have the right
+  [role](/docs/developers/api-keys#choose-a-role), and that your team knows the
+  [dispute lifecycle](/docs/operations/disputes).
+- A reserve may apply during high-risk periods; see [Reserves and holds](/docs/operations/reserves-and-holds).
+
+## Operations
+
+- Keep the technical contact on your account current: incidents and planned maintenance are emailed
+  there, and planned maintenance is announced at least five business days ahead. See
+  [Support](/docs/support).
+- Confirm the escalation contact with your account manager one week before the period starts.
+
+## Related
+
+- [Industries](/docs/get-started/industries)
+- [Reserves and holds](/docs/operations/reserves-and-holds)
+- [Support](/docs/support)

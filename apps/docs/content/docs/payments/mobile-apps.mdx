@@ -1,0 +1,118 @@
+---
+title: Payments in mobile apps
+description: Take a payment from an iOS or Android app by opening hosted checkout in an in-app browser, returning to the app with a deep link, and verifying the result on your server.
+status: verified
+questions: ["Q-INT-04", "Q-PAY-MOB-01"]
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: guide
+---
+
+VINR does not ship native iOS or Android SDKs. The supported way to take a payment from a mobile
+app is the same hosted checkout flow a website uses, opened in the platform's in-app browser:
+
+1. Your server creates a checkout session.
+2. The app opens the hosted checkout URL in an **in-app browser** — `SFSafariViewController` on
+   iOS, Chrome Custom Tabs on Android.
+3. The customer pays on the hosted page. Apple Pay and Google Pay are offered there when the
+   in-app browser supports them.
+4. VINR redirects to your `successUrl` or `cancelUrl`. Make those **deep links** (a universal link
+   or app link) so the browser hands control back to your app.
+5. Your server verifies the result with `GET /checkout/session/{id}/result` before the app shows a
+   confirmation.
+
+<Callout type="warn" title="Use an in-app browser, not a WebView">
+Open the hosted page in `SFSafariViewController` or Custom Tabs. A plain `WKWebView` or Android
+`WebView` breaks Apple Pay, cookie handling and 3-D Secure redirects, and Apple's review guidelines
+restrict payment flows inside a raw WebView. Whether Elements can be embedded in a WebView has not
+been confirmed by VINR engineering; until it is, do not build on it.
+</Callout>
+
+## Step 1 — Create the session on your server
+
+The app never holds your API key. It asks your backend for a session, exactly as a web checkout does
+— see the [hosted checkout quickstart](/docs/payments/checkout). Use deep links for the
+return URLs:
+
+```json
+{
+  "amount": 2500,
+  "currency": "EUR",
+  "successUrl": "https://shop.example.com/app/return?outcome=success",
+  "cancelUrl": "https://shop.example.com/app/return?outcome=cancel"
+}
+```
+
+Return URLs must be `https` URLs on your own domain. Register them as universal links (iOS) or app
+links (Android) so the operating system opens your app instead of the browser when VINR redirects.
+
+## Step 2 — Open hosted checkout in the in-app browser
+
+<Tabs items={["iOS (Swift)", "Android (Kotlin)"]}>
+<Tab value="iOS (Swift)">
+
+```swift
+import SafariServices
+
+func startPayment(sessionId: String) {
+    let url = URL(string: "https://checkout.vinr.com/checkout/\(sessionId)")!
+    let safari = SFSafariViewController(url: url)
+    safari.dismissButtonStyle = .cancel
+    present(safari, animated: true)
+}
+```
+
+Handle the universal link in your `SceneDelegate` (`scene(_:continue:)`) and dismiss the
+`SFSafariViewController` when it arrives.
+
+</Tab>
+<Tab value="Android (Kotlin)">
+
+```kotlin
+import androidx.browser.customtabs.CustomTabsIntent
+
+fun startPayment(sessionId: String) {
+    val url = "https://checkout.vinr.com/checkout/$sessionId"
+    CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(url))
+}
+```
+
+Declare an `intent-filter` with `android:autoVerify="true"` for your return URL host so the app link
+brings the user back to your activity.
+
+</Tab>
+</Tabs>
+
+## Step 3 — Verify on your server, then confirm in the app
+
+The deep link carries the `sessionId` as a query parameter, but a redirect is not proof of payment —
+a user can cancel, or a network error can drop the return. When the app regains control, ask your
+server to read the result:
+
+```http
+GET https://edge.vinr.com/checkout/session/{id}/result
+```
+
+It returns `400` until the session is `completed`. Treat that as "not paid yet" and let the user
+retry. Only when your server has a `completed` result should the app show the order as paid. See
+[Hosted checkout — verify the result](/docs/payments/checkout#verify-the-result-on-your-server).
+
+## Wallets in apps
+
+Apple Pay and Google Pay appear on the hosted page when the in-app browser exposes them —
+`SFSafariViewController` does on iOS; Custom Tabs on Android does for Google Pay. You do not call
+Apple Pay or Google Pay APIs from the app for this flow. If you need native wallet sheets inside your
+own UI, the only path today is the [Payments API with your own wallet integration](/docs/payments/payment-methods/apple-pay),
+which puts your server in PCI scope.
+
+## What is not available
+
+- No native SDK, payment sheet or in-app card element.
+- No Click to Pay outside the hosted page.
+- Elements inside a WebView is not a supported configuration.
+
+## Related
+
+- [Hosted checkout quickstart](/docs/payments/checkout)
+- [Choose your integration](/docs/get-started/choose-integration)
+- [Go-live checklist](/docs/get-started/go-live/checklist)

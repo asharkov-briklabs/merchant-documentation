@@ -1,0 +1,1607 @@
+---
+title: "Transactions"
+description: "Find any payment VINR has processed — online or in person — and read its full record."
+api: "Transactions API"
+generated: true
+priority: "P0"
+---
+
+A **transaction** is the record VINR keeps of a payment, however it was taken: a direct Payments API call, a
+hosted-checkout session, an Elements intent, or a card presented at a terminal. This API reads those records; the
+Payments and Checkout APIs create them.
+
+Two things to know before you build on it:
+
+- **It cannot tell online channels apart.** `channel` is `rest` for a Payments API call, a hosted-checkout session and
+  an Elements intent alike. `terminal` on the list (`terminalId` on the single read) is the reliable in-person signal.
+- **No Checkout API response returns a `transactionRef`**, so there is no direct link from a session or intent id to a
+  record here. Match by amount, currency and time, or keep your own mapping once you see the last four digits and RRN.
+
+The list returns flat, display-ready strings; the single-record read returns the full record, with several status
+fields as their **raw integer codes** — each field documents its code table below. The key you use must carry the
+`MANAGE` surface; see [Authentication](/api-reference/authentication). Guide: [Find a payment](/docs/payments/operations/find-a-payment).
+
+<EndpointList base="https://api.vinr.com">
+
+- <code>GET</code> [`/transactions`](#list-transactions) — List transactions
+- <code>GET</code> [`/transactions/{txRef}`](#get-a-transaction) — Get a transaction
+
+</EndpointList>
+
+## The transaction list item object
+
+One row of `GET /transactions`: flat, display-ready strings.
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)">
+
+Use this to call every other operation in this document.
+
+</Attribute>
+<Attribute name="date" type="string">
+
+The transaction's own timestamp, UTC with no offset.
+
+</Attribute>
+<Attribute name="amount" type="integer">
+
+Minor units.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="status" type="enum">
+
+The transaction's lifecycle state — not the review or reconciliation status, which travel on
+their own fields.
+
+| Value | Meaning |
+|---|---|
+| `PENDING` | 3DS in progress, or authorization deferred |
+| `APPROVED` | Authorization approved by the scheme |
+| `VOIDED` | A full reversal was approved |
+| `DECLINED` | Declined by the scheme, soft or hard |
+| `IN_CLEARING` | First presentment sent to the scheme |
+| `CLEARING_REJECTED` | Capture rejected by clearing |
+| `SETTLED` | Settlement confirmed |
+| `FAILED` | Risk decline, processor error, or SCA failure |
+| `CLEARING_FAILED` | Clearing returned or rejected the transaction after capture |
+| `DISPUTED` | A dispute/chargeback has been filed |
+| `CHARGEBACK` | A chargeback was upheld; funds reversed, in full or in part |
+| `REVERSED` | A system reversal ran |
+| `REPRESENTED` | A second presentment was sent; awaiting the scheme's decision |
+| `ABANDONED` | The cardholder never completed a 3DS challenge; terminal, no money moved |
+
+Possible values: `PENDING`, `APPROVED`, `VOIDED`, `DECLINED`, `IN_CLEARING`, `CLEARING_REJECTED`, `SETTLED`, `FAILED`, `CLEARING_FAILED`, `DISPUTED`, `CHARGEBACK`, `REVERSED`, `REPRESENTED`, `ABANDONED`.
+
+</Attribute>
+<Attribute name="badge" type="string">
+
+Same as `status`, except a `DECLINED` transaction asking for authentication rather than refusing the card reads `SCA` here.
+
+</Attribute>
+<Attribute name="reviewStatus" type="enum">
+
+Possible values: `none`, `held`, `in_review`, `released`, `rejected`.
+
+</Attribute>
+<Attribute name="reconciliationStatus" type="enum">
+
+Possible values: `pending`, `verified`, `discrepancy`.
+
+</Attribute>
+<Attribute name="description" type="string">
+
+The masked card number, e.g. `****1234`. Not a merchant-entered description.
+
+</Attribute>
+<Attribute name="reference" type="string">
+
+Equal to `transactionRef` as a string — carried here for display; call other operations with `transactionRef`, not this field.
+
+</Attribute>
+<Attribute name="rrn" type="string | null">
+
+The scheme's Retrieval Reference Number. Null on a row with none recorded.
+
+</Attribute>
+<Attribute name="terminal" type="string | null">
+
+The terminal id (TID) that processed this authorization. Null for anything not initiated at a physical terminal — the most reliable in-person signal on this response.
+
+</Attribute>
+<Attribute name="method" type="enum">
+
+What kind of row this is. `authorization` is an ordinary purchase — there is no `sale`
+value. `refund`, `reversal`, `capture`, `incrementalauthorization` and `systemreversal` are
+the rows this API's own write operations create.
+
+Possible values: `authorization`, `estimatedauthorization`, `incrementalauthorization`, `purchasecashback`, `recurringpayment`, `balanceinquiry`, `originalcredit`, `refund`, `reversal`, `verification`, `resubmission`, `reauthorization`, `installment`, `capture`, `systemreversal`, `noshow`, `delayedcharge`, `unsubscription`, `tokenremove`, `systemstatus`.
+
+</Attribute>
+<Attribute name="channel" type="enum | null">
+
+The wire protocol the authorization arrived over. `rest` covers the Payments API, hosted
+checkout and Elements alike — nothing here tells those three apart. `terminal` is a
+physical terminal. In practice only `rest` and `terminal` are emitted today; `system`,
+`tlv` and `iso` are declared but unused. Null on an early-rejection row where the channel
+was never resolved (e.g. an unrecognized token).
+
+Possible values: `rest`, `tlv`, `iso`, `system`, `terminal`.
+
+</Attribute>
+<Attribute name="scheme" type="string | null">
+
+The card network's display name, e.g. `Visa`. Null when it could not be resolved.
+
+</Attribute>
+<Attribute name="accountId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="accountName" type="string">
+
+</Attribute>
+<Attribute name="customerId" type="string (UUID) | null">
+
+</Attribute>
+<Attribute name="customerName" type="string | null">
+
+Currently always null on this response — read `customer.name` from `GET /transactions/{txRef}` instead.
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="transactions-transactions-transactionlistitem"
+  title="The transaction list item object"
+  request={{}}
+  response={`{}`}
+/>
+
+## The transaction object
+
+The full record returned by `GET /transactions/{txRef}`. Status-like fields come back as raw integer codes; decode them with the tables on each field.
+
+The full record a `transactionRef` names. Several fields here that read as display strings
+on the list response come back as their **raw stored integer code** instead — each one below
+names its code table.
+
+<Attributes>
+<Attribute name="id" type="integer">
+
+Internal row id. Use `transactionRef` for everything; this and `refId` are bookkeeping.
+
+</Attribute>
+<Attribute name="refId" type="integer">
+
+</Attribute>
+<Attribute name="transactionRef" type="string (UUID)">
+
+</Attribute>
+<Attribute name="scheme" type="string | null">
+
+The card network's display name, e.g. `Visa`.
+
+</Attribute>
+<Attribute name="cardScheme" type="string | null">
+
+The raw stored scheme code backing `scheme`.
+
+</Attribute>
+<Attribute name="channel" type="integer">
+
+Raw `Channel` code: `1`=REST (Payments API, hosted checkout or Elements — indistinguishable), `2`=TLV, `3`=ISO, `4`=SYSTEM, `5`=TERMINAL. Only `1` and `5` are emitted by any integration today.
+
+</Attribute>
+<Attribute name="account" type="object" expandable>
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="name" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="capture" type="integer">
+
+Raw `CapturePolicy` code: `1`=MANUAL (explicit capture required, the default), `2`=IMMEDIATE, `3`=MULTIPLE (partial, multiple captures), `4`=EXTENDED (Visa 30-day extended clearing), `5`=IN_PROGRESS (partial reversal of the remaining amount after a partial capture).
+
+</Attribute>
+<Attribute name="status" type="object" expandable>
+
+The lifecycle, review and reconciliation status together, plus the reviewer's own decision audit once one exists.
+
+<Attributes>
+<Attribute name="state" type="integer">
+
+Raw `TransactionState` code: `0`=PENDING, `1`=APPROVED, `2`=VOIDED, `3`=DECLINED, `5`=IN_CLEARING, `6`=CLEARING_REJECTED, `7`=SETTLED, `8`=FAILED, `9`=CLEARING_FAILED, `10`=DISPUTED, `11`=CHARGEBACK, `12`=REVERSED, `13`=REPRESENTED, `14`=ABANDONED. (`4` is reserved and never emitted.)
+
+</Attribute>
+<Attribute name="reviewStatus" type="integer">
+
+Raw `ReviewStatus` code: `0`=NONE, `1`=HELD, `2`=IN_REVIEW, `3`=RELEASED, `4`=REJECTED.
+
+</Attribute>
+<Attribute name="reconciliationStatus" type="integer">
+
+Raw `ReconciliationStatus` code: `0`=PENDING, `1`=VERIFIED, `2`=DISCREPANCY.
+
+</Attribute>
+<Attribute name="warnings" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="type" type="enum">
+
+Possible values: `REVERSAL_DECLINED`, `REFUND_DECLINED`, `RECONCILIATION_MISMATCH`, `REVIEW_BLOCKED`.
+
+</Attribute>
+<Attribute name="message" type="string">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="primaryBadge" type="string">
+
+Same as `state`'s name, except a `DECLINED` transaction asking for authentication rather than refusing the card reads `SCA` here.
+
+</Attribute>
+<Attribute name="reviewNote" type="string | null">
+
+The note recorded with the last review decision, if any.
+
+</Attribute>
+<Attribute name="reviewDecidedBy" type="string (UUID) | null">
+
+</Attribute>
+<Attribute name="reviewDecidedByName" type="string | null">
+
+</Attribute>
+<Attribute name="reviewDecidedAt" type="string | null">
+
+UTC with no offset.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="acquirerId" type="string | null">
+
+</Attribute>
+<Attribute name="terminalId" type="string | null">
+
+The terminal id (TID) that processed this authorization. Null for anything not initiated at a physical terminal.
+
+</Attribute>
+<Attribute name="rrn" type="string | null">
+
+</Attribute>
+<Attribute name="schemeResponseCode" type="string | null">
+
+The raw response code the scheme itself returned, distinct from `responseCode` below.
+
+</Attribute>
+<Attribute name="authIdentCode" type="string | null">
+
+The scheme's authorization identification (approval) code.
+
+</Attribute>
+<Attribute name="transactionIdentifier" type="string | null">
+
+The scheme-assigned identifier used to correlate follow-on messages (capture, reversal, refund).
+
+</Attribute>
+<Attribute name="deviceType" type="string | null">
+
+</Attribute>
+<Attribute name="cvvResultCode" type="string | null">
+
+</Attribute>
+<Attribute name="avsResultCode" type="string | null">
+
+</Attribute>
+<Attribute name="aniResultCode" type="string | null">
+
+</Attribute>
+<Attribute name="panLast4" type="string | null">
+
+</Attribute>
+<Attribute name="cardBin" type="string | null">
+
+</Attribute>
+<Attribute name="mac" type="string | null">
+
+The scheme message's authentication code field, carried through verbatim.
+
+</Attribute>
+<Attribute name="cvm" type="string | null">
+
+The cardholder verification method used.
+
+</Attribute>
+<Attribute name="threeDSStatusCode" type="string | null">
+
+</Attribute>
+<Attribute name="binLookupId" type="string (UUID) | null">
+
+</Attribute>
+<Attribute name="binData" type="object | null" expandable>
+
+Card BIN metadata resolved for the issuing card — brand/network, issuer geography, product characteristics.
+
+<Attributes>
+<Attribute name="scheme" type="integer | null">
+
+A network code from the BIN lookup, distinct from the `scheme`/`cardScheme` fields above.
+
+</Attribute>
+<Attribute name="issuerCountry" type="string | null">
+
+</Attribute>
+<Attribute name="issuerRegion" type="string | null">
+
+</Attribute>
+<Attribute name="memberId" type="string | null">
+
+</Attribute>
+<Attribute name="productId" type="string | null">
+
+</Attribute>
+<Attribute name="productType" type="string | null">
+
+</Attribute>
+<Attribute name="accountFundingSource" type="string | null">
+
+</Attribute>
+<Attribute name="coBrand" type="boolean | null">
+
+</Attribute>
+<Attribute name="prepaidProgram" type="string | null">
+
+</Attribute>
+<Attribute name="token" type="boolean | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="transactionType" type="integer">
+
+Raw `TransactionType` code — see the table below.
+
+</Attribute>
+<Attribute name="amounts" type="object" expandable>
+
+Every amount is present or absent depending on what happened to the transaction — a `PENDING` authorization has no `cleared` amount, and so on.
+
+<Attributes>
+<Attribute name="original" type="object" expandable>
+
+An amount in minor units alongside the currency's own decimal place count, so a caller never has to look up how many decimals a currency uses.
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="approved" type="object" expandable>
+
+An amount in minor units alongside the currency's own decimal place count, so a caller never has to look up how many decimals a currency uses.
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="cashback" type="object | null" expandable>
+
+**RenderingAmount**
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="billing" type="object | null" expandable>
+
+Present when the billing currency differs from the transaction currency.
+
+**RenderingAmount**
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="adjusted" type="object | null" expandable>
+
+**RenderingAmount**
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="cleared" type="object | null" expandable>
+
+**RenderingAmount**
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="responseCode" type="string | null">
+
+The internal name of the recorded scheme response code, e.g. `RC_2000` — not the numeric code, and not yet converted to a human string here. Read `responseCodeDescription` for the message.
+
+</Attribute>
+<Attribute name="responseCodeDescription" type="string | null">
+
+The human message for `responseCode`, e.g. `Approved`. Follows the same numeric families as the Payments API (2xxx approved, 3xxx soft decline, 4xxx risk, 5xxx hard decline, 6xxx SCA, 7xxx processor error, 8xxx terminal) — this response does not restate the full code table.
+
+</Attribute>
+<Attribute name="currencies" type="object" expandable>
+
+<Attributes>
+<Attribute name="transaction" type="string">
+
+</Attribute>
+<Attribute name="billing" type="string | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="timestamps" type="object" expandable>
+
+All UTC, with no offset.
+
+<Attributes>
+<Attribute name="initiated" type="string | null">
+
+</Attribute>
+<Attribute name="authorized" type="string | null">
+
+</Attribute>
+<Attribute name="merchantTimestamp" type="string | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="psd2Exemption" type="integer | null">
+
+Raw PSD2 SCA exemption code: `1`=MIT, `2`=TRA, `3`=RECURRING, `4`=LOW_VALUE, `5`=DELEGATION, `6`=SCP, `7`=AUTH_OUTAGE, `8`=TRUSTED_MERCHANT.
+
+</Attribute>
+<Attribute name="tokenUsed" type="boolean">
+
+Whether a network or VINR token was used rather than the raw card number.
+
+</Attribute>
+<Attribute name="customer" type="object | null" expandable>
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+</Attribute>
+<Attribute name="name" type="string | null">
+
+</Attribute>
+<Attribute name="email" type="string | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="clearingData" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+</Attribute>
+<Attribute name="clearingDate" type="string (date)">
+
+</Attribute>
+<Attribute name="amount" type="integer">
+
+</Attribute>
+<Attribute name="currencyCode" type="string">
+
+</Attribute>
+<Attribute name="type" type="integer | null">
+
+</Attribute>
+<Attribute name="multiSeqNumber" type="integer">
+
+</Attribute>
+<Attribute name="multiSeqCount" type="integer">
+
+</Attribute>
+<Attribute name="arn" type="string | null">
+
+</Attribute>
+<Attribute name="settlementFlag" type="integer | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="settlementData" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+</Attribute>
+<Attribute name="clearingId" type="string (UUID)">
+
+</Attribute>
+<Attribute name="settlementDate" type="string (date)">
+
+</Attribute>
+<Attribute name="settlementServiceId" type="string | null">
+
+</Attribute>
+<Attribute name="settlementFlag" type="integer | null">
+
+</Attribute>
+<Attribute name="leafLevelSre" type="string | null">
+
+</Attribute>
+<Attribute name="fundsTransferSre" type="string | null">
+
+</Attribute>
+<Attribute name="settlementCurrency" type="string | null">
+
+</Attribute>
+<Attribute name="settlementAmountInterchange" type="integer | null">
+
+</Attribute>
+<Attribute name="settlementAmountSign" type="string | null">
+
+</Attribute>
+<Attribute name="reclassificationIndicator" type="boolean | null">
+
+</Attribute>
+<Attribute name="requestedPaymentService" type="string | null">
+
+</Attribute>
+<Attribute name="interchangeFeeAmount" type="integer | null">
+
+</Attribute>
+<Attribute name="interchangeFeeSign" type="string | null">
+
+</Attribute>
+<Attribute name="feeProgramIndicator" type="string | null">
+
+</Attribute>
+<Attribute name="feeDescriptor" type="string | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="purchaseData" type="object | null" expandable>
+
+<Attributes>
+<Attribute name="purchaseIdentifier" type="string | null">
+
+</Attribute>
+<Attribute name="purchaseDescription" type="string | null">
+
+</Attribute>
+<Attribute name="ecommGoodsType" type="string | null">
+
+</Attribute>
+<Attribute name="billingCountry" type="string | null">
+
+</Attribute>
+<Attribute name="billingCity" type="string | null">
+
+</Attribute>
+<Attribute name="billingPostCode" type="string | null">
+
+</Attribute>
+<Attribute name="billingAddress" type="string | null">
+
+</Attribute>
+<Attribute name="companyName" type="string | null">
+
+The business the buyer paid as; absent when the buyer paid privately.
+
+</Attribute>
+<Attribute name="vatNumber" type="string | null">
+
+That business's VAT number; absent when not given.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="shipping" type="object" expandable>
+
+Where the buyer asked for the goods to be shipped, as the checkout collected it.
+
+<Attributes>
+<Attribute name="name" type="string | null">
+
+The name of whoever receives the goods.
+
+</Attribute>
+<Attribute name="phone" type="string | null">
+
+</Attribute>
+<Attribute name="country" type="string | null">
+
+ISO 3166-1 alpha-2.
+
+</Attribute>
+<Attribute name="city" type="string | null">
+
+</Attribute>
+<Attribute name="state" type="string | null">
+
+The ISO 3166-2 subdivision part (`CA`, `NSW`); absent where the country uses none.
+
+</Attribute>
+<Attribute name="postCode" type="string | null">
+
+</Attribute>
+<Attribute name="line1" type="string | null">
+
+</Attribute>
+<Attribute name="line2" type="string | null">
+
+</Attribute>
+<Attribute name="line3" type="string | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="consent" type="object" expandable>
+
+The buyer's acceptance of the merchant's terms, with the policy links shown beside them.
+
+<Attributes>
+<Attribute name="acceptedAt" type="string (timestamp) | null">
+
+When the buyer accepted, UTC.
+
+</Attribute>
+<Attribute name="termsUrl" type="string | null">
+
+</Attribute>
+<Attribute name="privacyUrl" type="string | null">
+
+</Attribute>
+<Attribute name="refundPolicyUrl" type="string | null">
+
+</Attribute>
+<Attribute name="wordingVersion" type="string | null">
+
+The version of the acceptance wording the checkout showed.
+
+</Attribute>
+<Attribute name="locale" type="string | null">
+
+The language the checkout was shown in.
+
+</Attribute>
+<Attribute name="clientIp" type="string | null">
+
+The address the acceptance came from.
+
+</Attribute>
+<Attribute name="userAgent" type="string | null">
+
+The buyer's browser, as its `User-Agent` header named it.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="decisionResults" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="run" type="enum">
+
+Possible values: `pre_evaluate`, `re_evaluate`, `post_evaluate`.
+
+</Attribute>
+<Attribute name="timestamp" type="string">
+
+UTC with no offset.
+
+</Attribute>
+<Attribute name="riskAction" type="integer">
+
+Raw `RiskAction` code: `0`=NONE, `1`=HOLD, `2`=DECLINE, `3`=TRA (a low-risk exemption was applied).
+
+</Attribute>
+<Attribute name="score" type="integer | null">
+
+</Attribute>
+<Attribute name="failedRuleId" type="string (UUID) | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="relatedTransactions" type="array of object" expandable>
+
+Every refund, reversal, capture and other follow-on row against this transaction — what `POST .../refund` and `POST .../reverse` sum against when checking the remaining balance.
+
+<Attributes>
+<Attribute name="transactionRef" type="string (UUID)">
+
+</Attribute>
+<Attribute name="parentRef" type="string (UUID) | null">
+
+</Attribute>
+<Attribute name="type" type="integer">
+
+Raw `TransactionType` code — see the table on `TransactionType` above (1=authorization … 20=systemstatus).
+
+</Attribute>
+<Attribute name="state" type="integer">
+
+Raw `TransactionState` code — see `TransactionDisplayStatus.state` above.
+
+</Attribute>
+<Attribute name="amount" type="object" expandable>
+
+An amount in minor units alongside the currency's own decimal place count, so a caller never has to look up how many decimals a currency uses.
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="amountCleared" type="object | null" expandable>
+
+**RenderingAmount**
+
+<Attributes>
+<Attribute name="amount" type="integer">
+
+Minor units (e.g. `1999` is €19.99 for a 2-decimal currency).
+
+</Attribute>
+<Attribute name="decimal" type="integer">
+
+The currency's decimal place count.
+
+</Attribute>
+<Attribute name="currency" type="string">
+
+</Attribute>
+<Attribute name="exact" type="string">
+
+An exact decimal rendering, present only when one was computed for this amount.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="events" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="id" type="string (UUID)">
+
+</Attribute>
+<Attribute name="eventTimestamp" type="string">
+
+UTC with no offset.
+
+</Attribute>
+<Attribute name="eventType" type="integer | null">
+
+</Attribute>
+<Attribute name="refTransactionId" type="integer | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="schemeCosts" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="statementDescriptor" type="string | null">
+
+</Attribute>
+<Attribute name="feeCode" type="string | null">
+
+</Attribute>
+<Attribute name="billableEvent" type="string | null">
+
+</Attribute>
+<Attribute name="ruleId" type="string (UUID) | null">
+
+</Attribute>
+<Attribute name="ratePercentage" type="string | null">
+
+</Attribute>
+<Attribute name="rateFixed" type="string | null">
+
+</Attribute>
+<Attribute name="rateMinimum" type="string | null">
+
+</Attribute>
+<Attribute name="rateMaximum" type="string | null">
+
+</Attribute>
+<Attribute name="estimatedAmount" type="string | null">
+
+</Attribute>
+<Attribute name="currencyCode" type="string | null">
+
+</Attribute>
+<Attribute name="source" type="integer | null">
+
+Distinguishes interchange, scheme fee and absorbed cost — see SCHEME_FEES.md for the code table.
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+<Attribute name="errors" type="array of object" expandable>
+
+<Attributes>
+<Attribute name="clearingDate" type="string (date)">
+
+</Attribute>
+<Attribute name="type" type="integer | null">
+
+</Attribute>
+<Attribute name="arn" type="string | null">
+
+</Attribute>
+<Attribute name="clearingFileId" type="string (UUID) | null">
+
+</Attribute>
+<Attribute name="errorCodes" type="string | null">
+
+</Attribute>
+</Attributes>
+
+</Attribute>
+</Attributes>
+
+<ApiExample
+  id="transactions-transactions-singletransactionresponse"
+  title="The transaction object"
+  request={{}}
+  response={`{}`}
+/>
+
+## Transaction states
+
+The lifecycle state of a transaction, as a string on the list and as an integer code on the single read.
+
+The transaction's lifecycle state — not the review or reconciliation status, which travel on
+their own fields.
+
+| Value | Meaning |
+|---|---|
+| `PENDING` | 3DS in progress, or authorization deferred |
+| `APPROVED` | Authorization approved by the scheme |
+| `VOIDED` | A full reversal was approved |
+| `DECLINED` | Declined by the scheme, soft or hard |
+| `IN_CLEARING` | First presentment sent to the scheme |
+| `CLEARING_REJECTED` | Capture rejected by clearing |
+| `SETTLED` | Settlement confirmed |
+| `FAILED` | Risk decline, processor error, or SCA failure |
+| `CLEARING_FAILED` | Clearing returned or rejected the transaction after capture |
+| `DISPUTED` | A dispute/chargeback has been filed |
+| `CHARGEBACK` | A chargeback was upheld; funds reversed, in full or in part |
+| `REVERSED` | A system reversal ran |
+| `REPRESENTED` | A second presentment was sent; awaiting the scheme's decision |
+| `ABANDONED` | The cardholder never completed a 3DS challenge; terminal, no money moved |
+
+**Possible values**
+
+- `PENDING`
+- `APPROVED`
+- `VOIDED`
+- `DECLINED`
+- `IN_CLEARING`
+- `CLEARING_REJECTED`
+- `SETTLED`
+- `FAILED`
+- `CLEARING_FAILED`
+- `DISPUTED`
+- `CHARGEBACK`
+- `REVERSED`
+- `REPRESENTED`
+- `ABANDONED`
+
+## Transaction types
+
+What kind of row a transaction is.
+
+What kind of row this is. `authorization` is an ordinary purchase — there is no `sale`
+value. `refund`, `reversal`, `capture`, `incrementalauthorization` and `systemreversal` are
+the rows this API's own write operations create.
+
+**Possible values**
+
+- `authorization`
+- `estimatedauthorization`
+- `incrementalauthorization`
+- `purchasecashback`
+- `recurringpayment`
+- `balanceinquiry`
+- `originalcredit`
+- `refund`
+- `reversal`
+- `verification`
+- `resubmission`
+- `reauthorization`
+- `installment`
+- `capture`
+- `systemreversal`
+- `noshow`
+- `delayedcharge`
+- `unsubscription`
+- `tokenremove`
+- `systemstatus`
+
+## List transactions
+
+<Endpoint method="GET" path="/transactions" auth={true} />
+
+<p className="api-guide-link">Guides: [How in-person payments work](/docs/payments/in-person) · [API keys and environments](/docs/developers/api-keys)</p>
+
+Requires any role — this read is not gated by role, only by your key's scope (see
+**Authentication** above). Rows are always restricted to what your key can see; `accountId`
+further narrows a Merchant/Organization-scoped key to one Account (`404` if that Account is
+outside your reach) and has no effect for an Account-scoped key, which already sees only its
+own Account.
+
+**Filtering — the `query` parameter.** There is no query parameter per field. Instead
+`query` carries a small filter language of its own:
+
+```
+query=//attr=value1;value2/attr2>value/min<attr3<max/$s=searchTerm
+```
+
+- `//` opens the filter string; each filter is separated by `/`.
+- `attr=value1;value2` — equals one of several values (`IN`).
+- `attr>value`, `attr<value`, `attr>=value`, `attr<=value` — comparison (numeric and date
+  attributes only).
+- `min<attr<max` — a range, inclusive.
+- `$s=term` — free-text search, matched against the scheme transaction identifier, the RRN
+  and the terminal id.
+
+Recognized `attr` names, and what each accepts:
+
+| `attr` | Accepts | Notes |
+|---|---|---|
+| `status` | A `status` value from the table below, lower-cased (`approved`, `settled`, …) | |
+| `review_status` | `none`, `held`, `in_review`, `released`, `rejected` | |
+| `reconciliation_status` | `pending`, `verified`, `discrepancy` | |
+| `method` | A `method` value from the table below (`sale`\* see note, `refund`, `reversal`, `capture`, …) | |
+| `channel` | `rest`, `tlv`, `iso`, `system`, `terminal` | Not shown as a facet on the response, but accepted — the fastest way to ask this API for in-person-only or online-only rows |
+| `scheme` | `Visa`, `Mastercard`, `Maestro`, `Amex`, `Diners Club`, `JCB`, `Discover` | Case-insensitive |
+| `account` | One or more Account ids (UUID) | Narrower than `accountId` — accepts several accounts in one call; scope still applies on top |
+| `customer` / `customer_id` | A customer id (UUID) | |
+| `currency` | An ISO 4217 code | |
+| `amount` | An integer, minor units | Supports `>`, `<`, `>=`, `<=`, range |
+| `date` | `YYYY-MM-DD`, a comparison, a range, or a relative token — `today`, `yesterday`, `this_week`, `this_month`, `last_24h`, `last_7d`, `last_30d`, `last_3m`, `last_6m`, `last_1y` | Matches the transaction's own timestamp, not its settlement date |
+| `description` | A substring | Matched against the scheme transaction identifier |
+
+\* `method` has no literal `sale` value — the code that names an ordinary purchase is
+`authorization` (see the table on the single-transaction read). An unrecognized `attr` is
+silently ignored rather than rejected.
+
+Only `account`, `date`, `status`, `method`, `scheme` and `review_status` are advertised in
+the response's `facets` array; the rest above work identically but are not listed there.
+
+### Parameters
+
+**Query parameters**
+
+<Attributes>
+<Attribute name="accountId" type="string (UUID)">
+
+Narrow to one Account. Only meaningful for a key or session whose scope spans more than one
+Account (Merchant level and above); an Account-scoped key already sees only its own Account,
+and this parameter has no further effect for it. An Account outside your reach is a `404`.
+
+</Attribute>
+<Attribute name="payoutId" type="string (UUID)">
+
+Narrow to the transactions whose funds became payable in the pocket a specific payout
+drained. A navigation aid, not an arithmetic one — the rows will not sum to the payout's
+amount, which nets fees, refunds and reserve withholding the same pocket carries. Wins over
+`payoutReference` when both are sent.
+
+</Attribute>
+<Attribute name="payoutReference" type="string">
+
+The same narrowing as `payoutId`, by the payout's printed reference instead of its id.
+
+</Attribute>
+<Attribute name="query" type="string">
+
+The filter mini-language documented on this operation — see the description above.
+
+</Attribute>
+<Attribute name="offset" type="integer">
+
+Default: `0`.
+
+</Attribute>
+<Attribute name="size" type="integer">
+
+Default: `20`.
+
+</Attribute>
+<Attribute name="sortby" type="enum">
+
+A sortable column key, optionally prefixed with `-` for descending. Only `date` and `status`
+are sortable on this resource — every other filterable attribute is facet-only.
+
+Possible values: `date`, `-date`, `status`, `-status`.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `TransactionsPage`
+
+A page of transactions visible to you.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | A query parameter could not be parsed — an invalid `txRef`, or a `size`/`offset` out of range. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="transactions-listtransactions"
+  title="List transactions"
+  method="GET"
+  path="/transactions"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/transactions?offset=0&size=20" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/transactions?offset=0&size=20', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/transactions?offset=0&size=20",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/transactions?offset=0&size=20');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions?offset=0&size=20"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/transactions?offset=0&size=20");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "results": [
+    {
+      "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "date": "string",
+      "amount": 1,
+      "currency": "string",
+      "decimal": 1,
+      "status": "PENDING",
+      "badge": "string",
+      "reviewStatus": "none",
+      "reconciliationStatus": "pending",
+      "description": "string",
+      "reference": "string",
+      "rrn": "string",
+      "terminal": "string",
+      "method": "authorization",
+      "channel": "rest",
+      "scheme": "string",
+      "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "accountName": "string",
+      "customerId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "customerName": "string",
+      "permissions": {}
+    }
+  ],
+  "totalCount": 1,
+  "totalElements": 1,
+  "page": 1,
+  "pageSize": 1,
+  "totalPages": 1,
+  "hasNext": true,
+  "hasPrevious": true,
+  "offset": 1,
+  "facets": [],
+  "columns": [],
+  "permissions": {}
+}`}
+/>
+
+## Get a transaction
+
+<Endpoint method="GET" path="/transactions/{txRef}" auth={true} />
+
+<p className="api-guide-link">Guides: [Response codes](/docs/developers/response-codes) · [Customize hosted checkout](/docs/payments/checkout/customize)</p>
+
+Requires any role. `{txRef}` is `transactionRef` from the list response (a UUID) — a
+malformed value is a `400`, one that names a transaction outside your scope is a `404`.
+
+### Parameters
+
+**Path parameters**
+
+<Attributes>
+<Attribute name="txRef" type="string (UUID)" required>
+
+A transaction's `transactionRef` (a UUID) — not any scheme-assigned identifier.
+
+</Attribute>
+</Attributes>
+
+### Returns
+
+**`200`** — `SingleTransactionResponseWithPermissions`
+
+The full record.
+
+**Errors**
+
+| Status | When |
+|---|---|
+| `400` | A query parameter could not be parsed — an invalid `txRef`, or a `size`/`offset` out of range. |
+| `401` | The `X-Api-Key` header was missing or was not recognized, or your key does not carry the `MANAGE` surface. The response body is empty. |
+| `403` | Your key authenticated, but its role does not permit this action — see the roles this operation's description names. The response body is a plain-text message, not JSON. |
+| `404` | Nothing at this id is visible to your scope. Identical to what an id that never existed returns, so a request cannot be used to probe for the existence of something outside your reach. |
+
+<ApiExample
+  id="transactions-gettransaction"
+  title="Get a transaction"
+  method="GET"
+  path="/transactions/{txRef}"
+  request={{
+    curl: `curl -X GET "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122" \\
+  -H "X-Api-Key: $VINR_API_KEY"`,
+    node: `const response = await fetch('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122', {
+  method: 'GET',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+});
+const result = await response.json();`,
+    python: `import os
+import requests
+
+response = requests.get(
+    "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+)
+result = response.json()`,
+    php: `$ch = curl_init('https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'GET',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY')],
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);`,
+    java: `HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .GET()
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();`,
+    dotnet: `using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Get, "https://api.vinr.com/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122");
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();`,
+  }}
+  response={`{
+  "id": 1,
+  "refId": 1,
+  "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "scheme": "string",
+  "cardScheme": "string",
+  "channel": 1,
+  "account": {
+    "accountId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "name": "string"
+  },
+  "capture": 1,
+  "status": {
+    "state": 1,
+    "reviewStatus": 1,
+    "reconciliationStatus": 1,
+    "warnings": [
+      {
+        "type": "REVERSAL_DECLINED",
+        "message": "string"
+      }
+    ],
+    "primaryBadge": "string",
+    "reviewNote": "string",
+    "reviewDecidedBy": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "reviewDecidedByName": "string",
+    "reviewDecidedAt": "string"
+  },
+  "acquirerId": "string",
+  "terminalId": "string",
+  "rrn": "string",
+  "schemeResponseCode": "string",
+  "authIdentCode": "string",
+  "transactionIdentifier": "string",
+  "deviceType": "string",
+  "cvvResultCode": "string",
+  "avsResultCode": "string",
+  "aniResultCode": "string",
+  "panLast4": "string",
+  "cardBin": "string",
+  "mac": "string",
+  "cvm": "string",
+  "threeDSStatusCode": "string",
+  "binLookupId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+  "binData": {
+    "scheme": 1,
+    "issuerCountry": "string",
+    "issuerRegion": "string",
+    "memberId": "string",
+    "productId": "string",
+    "productType": "string",
+    "accountFundingSource": "string",
+    "coBrand": true,
+    "prepaidProgram": "string",
+    "token": true
+  },
+  "transactionType": 1,
+  "amounts": {
+    "original": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "approved": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "cashback": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "billing": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "adjusted": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    },
+    "cleared": {
+      "amount": 1,
+      "decimal": 1,
+      "currency": "EUR",
+      "exact": "string"
+    }
+  },
+  "responseCode": "string",
+  "responseCodeDescription": "string",
+  "currencies": {
+    "transaction": "EUR",
+    "billing": "string"
+  },
+  "timestamps": {
+    "initiated": "string",
+    "authorized": "string",
+    "merchantTimestamp": "string"
+  },
+  "psd2Exemption": 1,
+  "tokenUsed": true,
+  "customer": {
+    "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+    "name": "string",
+    "email": "string"
+  },
+  "clearingData": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "clearingDate": "2026-09-24",
+      "amount": 1,
+      "currencyCode": "string",
+      "type": 1,
+      "multiSeqNumber": 1,
+      "multiSeqCount": 1,
+      "arn": "string",
+      "settlementFlag": 1
+    }
+  ],
+  "settlementData": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "clearingId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "settlementDate": "2026-09-24",
+      "settlementServiceId": "string",
+      "settlementFlag": 1,
+      "leafLevelSre": "string",
+      "fundsTransferSre": "string",
+      "settlementCurrency": "string",
+      "settlementAmountInterchange": 1,
+      "settlementAmountSign": "string",
+      "reclassificationIndicator": true,
+      "requestedPaymentService": "string",
+      "interchangeFeeAmount": 1,
+      "interchangeFeeSign": "string",
+      "feeProgramIndicator": "string",
+      "feeDescriptor": "string"
+    }
+  ],
+  "purchaseData": {
+    "purchaseIdentifier": "string",
+    "purchaseDescription": "string",
+    "ecommGoodsType": "string",
+    "billingCountry": "string",
+    "billingCity": "string",
+    "billingPostCode": "string",
+    "billingAddress": "string",
+    "companyName": "string",
+    "vatNumber": "string"
+  },
+  "shipping": {
+    "name": "string",
+    "phone": "string",
+    "country": "string",
+    "city": "string",
+    "state": "string",
+    "postCode": "string",
+    "line1": "string",
+    "line2": "string",
+    "line3": "string"
+  },
+  "consent": {
+    "acceptedAt": "2026-09-24T10:15:30",
+    "termsUrl": "string",
+    "privacyUrl": "string",
+    "refundPolicyUrl": "string",
+    "wordingVersion": "string",
+    "locale": "string",
+    "clientIp": "string",
+    "userAgent": "string"
+  },
+  "decisionResults": [
+    {
+      "run": "pre_evaluate",
+      "timestamp": "string",
+      "riskAction": 1,
+      "score": 1,
+      "failedRuleId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+    }
+  ],
+  "relatedTransactions": [
+    {
+      "transactionRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "parentRef": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "type": 1,
+      "state": 1,
+      "amount": {
+        "amount": 1,
+        "decimal": 1,
+        "currency": "EUR",
+        "exact": "string"
+      },
+      "amountCleared": {
+        "amount": 1,
+        "decimal": 1,
+        "currency": "EUR",
+        "exact": "string"
+      }
+    }
+  ],
+  "events": [
+    {
+      "id": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "eventTimestamp": "string",
+      "eventType": 1,
+      "refTransactionId": 1
+    }
+  ],
+  "schemeCosts": [
+    {
+      "statementDescriptor": "string",
+      "feeCode": "string",
+      "billableEvent": "string",
+      "ruleId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "ratePercentage": "string",
+      "rateFixed": "string",
+      "rateMinimum": "string",
+      "rateMaximum": "string",
+      "estimatedAmount": "string",
+      "currencyCode": "string",
+      "source": 1
+    }
+  ],
+  "errors": [
+    {
+      "clearingDate": "2026-09-24",
+      "type": 1,
+      "arn": "string",
+      "clearingFileId": "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+      "errorCodes": "string"
+    }
+  ],
+  "permissions": {}
+}`}
+/>
+

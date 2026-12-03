@@ -1,0 +1,254 @@
+---
+title: "Direct API quickstart"
+description: "Send card, token or network-token data from your server straight to the Payments API and get an authorization result back."
+status: verified
+source: "https://docs.vinr.com/docs/payments/direct-api"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+The Payments API is server-to-server. Your backend sends card data (or a token you already hold)
+directly to VINR and gets back an authorization result. There is no hosted page and no iframe.
+It's also the API [After the payment](/docs/payments/scenarios/capture) and
+[Save cards and charge later](/docs/payments/scenarios/save-a-card) build on. Captures, refunds,
+reversals, subscriptions and token management are all follow-up calls against the
+`transactionRef` this API returns.
+
+<Callout type="warn">
+Sending `method.card` (a raw PAN, expiry and CVV) means your own servers touch card data. That
+brings them into PCI DSS scope. If you don't need that, use
+[Elements](/docs/payments/elements) or [Hosted checkout](/docs/payments/checkout)
+instead. Card data never reaches your server with either of those.
+</Callout>
+
+## What you'll build
+
+A single server-to-server call that authorizes a card and returns a `transactionRef`. That is the
+handle every later capture, refund or reversal needs. This guide also covers how to read the result
+and handle a 3DS challenge if the issuer asks for one.
+
+## Before you begin
+
+- A live `X-Api-Key` — see [API keys](/docs/developers/api-keys).
+- An amount in minor units and an ISO 4217 currency code, and the card or token data you're
+  charging.
+
+### Create an authorization
+
+Call [`POST /payments/authorization`](/api-reference/authorizations#create-an-authorization) with your
+API key:
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{
+    "amount": { "value": 850, "currency": "EUR" },
+    "method": { "card": { "pan": "4761739001011133", "expiry": "2712", "cvv2": "737" } },
+    "purchaseDetails": { "description": "Order #10293" }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Api-Key': process.env.VINR_API_KEY,
+  },
+  body: JSON.stringify({
+    amount: { value: 850, currency: 'EUR' },
+    method: { card: { pan: '4761739001011133', expiry: '2712', cvv2: '737' } },
+    purchaseDetails: { description: 'Order #10293' },
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 850,
+            "currency": "EUR",
+        },
+        "method": {
+            "card": {
+                "pan": "4761739001011133",
+                "expiry": "2712",
+                "cvv2": "737",
+            },
+        },
+        "purchaseDetails": {
+            "description": "Order #10293",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 850,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4761739001011133',
+        'expiry' => '2712',
+        'cvv2' => '737'
+      ]
+    ],
+    'purchaseDetails' => [
+      'description' => 'Order #10293'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 850,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #10293"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 850,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4761739001011133",
+          "expiry": "2712",
+          "cvv2": "737"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #10293"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+By default `processing.capture` is `true`, which reserves and settles the funds in one call: a
+plain sale. Set it to `false` to reserve the funds now and take the money later, once you've
+shipped or fulfilled the order. See [Authorize now, capture
+later](/docs/payments/scenarios/capture). If you don't yet know the final amount (a hotel stay, a
+car rental), set `processing.preauth` to `true` instead. Then grow the hold as the real amount
+becomes clear. See [Adjust an authorization](/docs/payments/scenarios/adjust-authorization).
+`capture` and `preauth` are mutually exclusive.
+
+- **amount** `object` (required) — `{ value, currency }` — `value` in minor units, `currency` an ISO 4217 code.
+- **method** `object` (required) — Exactly one of `card`, `token` or `remote`. `card` is the raw PAN/expiry/CVV shown above.
+  See [Send card and order data](/docs/payments/direct-api/card-and-order-data). `token`
+  charges a card saved by an earlier authorization sent with `processing.saveCard: true` (see
+  [Save a card](/docs/payments/scenarios/save-a-card)). `remote` is a network token from a wallet or
+  remote-commerce program. See [Network and wallet
+  tokens](/docs/payments/direct-api/network-tokens).
+- **processing** `object` — `capture` and `preauth` as described above. `interaction` tells VINR how the transaction was
+  initiated. The default `Customer` covers a normal card-not-present sale. See [Phone and mail
+  orders](/docs/payments/direct-api/phone-and-mail-orders) for the rest. `saveCard: true`
+  stores the card as a token. See [Save a card](/docs/payments/scenarios/save-a-card).
+- **purchaseDetails** `object` — Order description, identifier and goods type. See [Send card and order
+  data](/docs/payments/direct-api/card-and-order-data).
+
+### Handle the response
+
+**Every processed transaction returns HTTP 200**, approved and declined alike. The outcome is
+the numeric `code`. `400` is reserved for a request VINR couldn't even attempt: a missing or
+malformed field. `401` means the `X-Api-Key` header was missing or unrecognized. See [Read the
+response](/docs/payments/direct-api/response) for every field the response carries, and
+[Response codes](/docs/developers/response-codes) for the full `code` table.
+
+Store `transactionRef` from every response. It's the only handle for a later capture, refund,
+reversal or continuation.
+
+### Handle a 3DS challenge
+
+If `code` is `6000`, the response is a `ThreeDSChallengeResponse` instead of the usual shape.
+Run the challenge in the cardholder's browser as described in [Handle a
+challenge](/docs/payments/3d-secure/handle-a-challenge), then call
+[`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge) to resume
+the authorization.
+
+## Next steps
+
+<Cards>
+<Card title="Send card and order data" href="/docs/payments/direct-api/card-and-order-data">Cardholder, addresses, purchase details and MCC override.</Card>
+<Card title="Phone and mail orders" href="/docs/payments/direct-api/phone-and-mail-orders">MOTO and other interaction types.</Card>
+<Card title="Network and wallet tokens" href="/docs/payments/direct-api/network-tokens">Submit a token you decrypted or obtained yourself.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="After the payment" href="/docs/payments/scenarios/capture">capture, cancel, reverse and refund against a transactionRef.</Card>
+<Card title="Save cards and charge later" href="/docs/payments/scenarios/save-a-card">create and reuse a token instead of raw card data.</Card>
+</Cards>

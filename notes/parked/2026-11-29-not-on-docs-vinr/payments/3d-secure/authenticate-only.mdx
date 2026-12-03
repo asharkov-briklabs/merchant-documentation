@@ -1,0 +1,67 @@
+---
+title: Authenticate only with 3DS
+description: Run 3-D Secure authentication through VINR and use the result — authentication value, ECI and transaction ids — to authorize the payment with another processor.
+status: confirmed
+questions: ["Q-GAP-20"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+**Authenticate only** is the reverse of [using your own 3DS provider](/docs/payments/3d-secure/own-3ds):
+VINR runs the 3-D Secure authentication — frictionless or challenge — and hands you the result, and
+you authorize the payment elsewhere. Use it when VINR is your 3DS provider but another processor
+holds the acquiring relationship for some traffic, or during a migration.
+
+## When to use it
+
+- You authorize with a second processor for certain cards, countries or business lines, but want
+  one 3DS integration.
+- You are migrating to or from VINR and need authentication to keep working for both processors
+  during the switch.
+- A partner or marketplace authorizes on your behalf but relies on your authentication.
+
+## The flow
+
+1. **Start authentication.** Send the card (or network token), the amount and currency, the
+   cardholder's [browser data](/api-reference/3d-secure#the-browser-data-object) and, if you want to
+   claim one, the [SCA exemption](/docs/payments/3d-secure/exemptions) — the same inputs as an
+   authorization, with no money movement.
+2. **Frictionless or challenge.** If the issuer authenticates silently, you receive the result at
+   once. If it requires a challenge, you receive the challenge details (`challengeUrl`,
+   `threeDSServerTransID`, `acsTransID`, `messageVersion`, `challengeWindowSize`), show the
+   challenge to the cardholder as described in [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge),
+   and continue the authentication once it completes.
+3. **Read the result.** VINR returns the fields the other processor needs:
+
+   | Field | Meaning |
+   |---|---|
+   | `authenticationValue` | CAVV / AAV from the issuer |
+   | `eci` | Electronic Commerce Indicator — the liability-shift signal |
+   | `threeDSServerTransID`, `dsTransID` | 3DS Server and Directory Server transaction ids |
+   | `protocolVersion` | 3DS protocol version used |
+   | `status`, `statusReason` | The transaction status from the ACS and the reason when it is not `Y` |
+
+4. **Authorize elsewhere.** Pass those values to the other processor as an external authentication,
+   exactly as VINR's own [external authentication object](/api-reference/3d-secure#the-authentication-object)
+   accepts them in the opposite direction.
+
+VINR engineering is confirming the endpoint path and whether authenticate-only is exposed on the
+Payments API, Elements or both; this page will carry the exact request once confirmed.
+
+## Liability shift
+
+Liability for fraud chargebacks shifts to the issuer only when the **authorization** carries a
+successful authentication (`eci` `05` / `02` with a valid `authenticationValue`) within the scheme's
+time window after authentication, typically a few days. The processor that authorizes must send the
+values unchanged; an authentication that is reused for a different amount or card, or after the
+window, does not shift liability.
+
+## Pricing
+
+Authenticate-only transactions are priced per your contract; this documentation does not state fees.
+
+## Related
+
+- [How 3DS works](/docs/payments/3d-secure)
+- [Use your own 3DS provider](/docs/payments/3d-secure/own-3ds)
+- [SCA exemptions](/docs/payments/3d-secure/exemptions)

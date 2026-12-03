@@ -1,0 +1,53 @@
+---
+title: Our approach to agentic commerce
+description: The principles VINR applies as software agents begin to shop and pay on people's behalf — scoped access, human approval and no production keys without explicit controls. A statement of direction, not an available product.
+status: verified
+questions: ["Q-PAY-ADV-08"]
+lastUpdated: "2026-10-09"
+priority: "P2"
+---
+
+<Callout type="info" title="Direction, not a product">
+This page states principles. It does not describe a feature you can integrate today, carries no API
+examples and no dates. It is the one place in this documentation that talks about where VINR is
+heading rather than what it offers.
+</Callout>
+
+Software agents — assistants that research, compare and increasingly complete purchases for a
+person — are becoming a channel of their own. When an agent pays, the questions a payment platform
+has always answered become sharper: who authorized this, with what, and how do we know?
+
+VINR's approach rests on three principles.
+
+## Agents act with merchant-approved, scoped access
+
+An agent that acts on a merchant's account — reads transactions, issues a refund, creates a payment
+link — does so with access the merchant granted deliberately, limited to the actions and the data
+that task needs, visible in the VINR Dashboard, and revocable at any time. An agent never inherits
+the permissions of the person who set it up.
+
+## People approve
+
+Money moves because a person decided it should. An agent may prepare, propose and pre-fill, but a
+payment, a refund above a routine amount or a change to settlement details is confirmed by a person
+with the authority to confirm it, through a step the agent cannot complete alone.
+
+## No production keys to agents without explicit controls
+
+A production API key is a bearer credential for the whole account. VINR will not encourage merchants
+to hand one to an agent, and will offer controls — scoped credentials, allow-lists, audit — before it
+documents any agent-facing capability. Until then, the guidance stands: keep your API key on your
+server, and treat an agent like any other third party that asks for access.
+
+## What this means for you today
+
+Nothing changes in how you integrate. The hosted checkout, Elements and the Payments API work the
+same whether the browser is driven by a person or by software acting for them, and VINR's risk
+screening applies to both. Watch the [changelog](/docs/developers/changelog) for anything that becomes
+available.
+
+## Related
+
+- [Payments](/docs/payments)
+- [Save a card](/docs/payments/scenarios/save-a-card)
+- [Merchant-initiated charges](/docs/payments/scenarios/merchant-initiated)

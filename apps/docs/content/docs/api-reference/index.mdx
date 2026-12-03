@@ -1,119 +1,77 @@
 ---
-title: API Reference
-description: Complete VINR API documentation with endpoints, parameters, and examples.
-lastUpdated: "2026-05-31"
+title: API reference
+description: The VINR REST APIs — base URLs, authentication, conventions, and every endpoint with request and response samples.
+priority: "P0"
+lastUpdated: "2026-10-08"
 ---
 
-## Base URL
+The VINR API is organized around REST. It accepts JSON-encoded request bodies, returns JSON-encoded
+responses, and authenticates every server call with a single `X-Api-Key` header. All requests must be
+made over HTTPS.
 
-```
-Production: https://api.vinr.com/v1
-Sandbox:    https://sandbox.api.vinr.com/v1
-```
+VINR exposes **four API documents**, served from two hosts. One API key works on both.
 
-## Authentication
-
-All API requests require a Bearer token:
-
-```
-Authorization: Bearer sk_live_your_secret_key
-```
-
-## Core Resources
-
-### Payments
-
-| Method | Endpoint | Description |
+| API | Base URL | What it does |
 |---|---|---|
-| POST | `/payments` | Create a payment |
-| GET | `/payments/:id` | Retrieve a payment |
-| GET | `/payments` | List payments |
-| POST | `/payments/:id/capture` | Capture an authorized payment |
-| POST | `/payments/:id/cancel` | Cancel a payment |
+| [Payments API](/api-reference/authorizations) | `https://edge.vinr.com` | Server-to-server card processing: authorize, capture, reverse, refund, resize, additional charges, subscriptions, verification, stored tokens. |
+| [Checkout API](/api-reference/sessions) | `https://edge.vinr.com` | The API behind hosted checkout (sessions) and Elements embedded forms (payment intents). |
+| [Transactions API](/api-reference/transactions) | `https://api.vinr.com` | Find any payment VINR processed and refund, reverse or review it. |
+| [In-person API](/api-reference/pos-transactions) | `https://api.vinr.com` | Cloud POS: run card operations on a terminal, plus locations, terminals and their settings. |
 
-### Refunds
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/refunds` | Create a refund |
-| GET | `/refunds/:id` | Retrieve a refund |
-| GET | `/refunds` | List refunds |
-
-### Webhooks
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/webhooks` | Register a webhook endpoint |
-| GET | `/webhooks` | List webhook endpoints |
-| DELETE | `/webhooks/:id` | Remove a webhook endpoint |
-
-### Settlements
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/settlements` | List settlements |
-| GET | `/settlements/:id` | Retrieve settlement details |
-| GET | `/settlements/:id/transactions` | List transactions in a settlement |
-
-## Response Format
-
-All responses follow a consistent structure:
-
-```json
-{
-  "id": "pay_1234567890",
-  "object": "payment",
-  "status": "completed",
-  "amount": 1000,
-  "currency": "EUR",
-  "created_at": "2026-04-15T10:30:00Z",
-  "metadata": {}
-}
-```
-
-## Payment Object
-
-<TypeTable
-  type={{
-    id: { type: "string", description: "Unique identifier prefixed with pay_" },
-    object: { type: "string", description: "Always 'payment'" },
-    status: { type: "'pending' | 'requires_authentication' | 'completed' | 'failed' | 'cancelled'", description: "Current payment status" },
-    amount: { type: "number", description: "Amount in minor units (e.g. 1000 = €10.00)" },
-    currency: { type: "string", description: "ISO 4217 three-letter currency code" },
-    description: { type: "string", description: "Merchant-provided description", default: "undefined" },
-    returnUrl: { type: "string", description: "URL to redirect customer after payment" },
-    checkoutUrl: { type: "string", description: "URL to redirect customer for payment (hosted checkout)" },
-    metadata: { type: "Record<string, string>", description: "Arbitrary key-value pairs attached to the payment", default: "{}" },
-    created_at: { type: "string", description: "ISO 8601 timestamp of creation" },
-  }}
-/>
-
-## Create Payment Parameters
-
-<TypeTable
-  type={{
-    amount: { type: "number", description: "Amount in minor units (required)" },
-    currency: { type: "string", description: "ISO 4217 currency code (required)" },
-    description: { type: "string", description: "Payment description shown to customer", default: "undefined" },
-    returnUrl: { type: "string", description: "Redirect URL after payment completion (required)" },
-    metadata: { type: "Record<string, string>", description: "Custom key-value metadata", default: "{}" },
-    idempotencyKey: { type: "string", description: "Unique key to prevent duplicate payments", default: "auto-generated" },
-    capture: { type: "boolean", description: "Whether to capture immediately or authorize only", default: "true" },
-  }}
-/>
-
-## Error Codes
-
-| Code | Meaning |
-|---|---|
-| `400` | Bad Request — Invalid parameters |
-| `401` | Unauthorized — Invalid API key |
-| `403` | Forbidden — Insufficient permissions |
-| `404` | Not Found — Resource doesn't exist |
-| `409` | Conflict — Idempotency conflict |
-| `429` | Rate Limited — Too many requests |
-| `500` | Server Error — Contact support |
-
-<Callout type="info">
-Full OpenAPI specification will be available for download when the spec is finalized. Auto-generated reference pages will replace this overview.
+<Callout type="warn" title="Sandbox not available yet">
+Live and sandbox are separate deployments with their own API keys (`edge.sandbox.vinr.com`,
+`api.sandbox.vinr.com`). The sandbox environment is not open yet — see [Environments](/api-reference/environments).
 </Callout>
+
+## How to read this reference
+
+Each resource page follows the same shape, modeled on the Stripe API reference:
+
+1. **The object** — every attribute of the resource, with nested objects you can expand.
+2. **Endpoints** — one section per call: a description, the parameters it takes, what it returns, and
+   the errors it can raise.
+3. **Samples** — the right-hand rail shows a runnable request in your language of choice and the
+   response you get back. Use the language selector in the top bar to switch.
+
+VINR does not ship server-side SDKs today; the samples use plain HTTP in each language. The only
+client package is [`@vinr/elements`](/docs/developers/sdks/elements) for the browser.
+
+## Two response conventions
+
+The APIs differ in how they report outcomes. Know which one you are calling before you write
+error-handling code:
+
+- **Payments API** — every *processed* transaction returns **HTTP 200**, approved or declined. The
+  outcome is the numeric `code` in the body (`2xxx` approved, `3xxx` soft decline, `4xxx` risk decline,
+  `5xxx` hard decline, `6xxx` strong customer authentication, `7xxx` processor error). HTTP `400`
+  and `401` are reserved for requests VINR could not even attempt. See [Response codes](/api-reference/response-codes).
+- **Checkout, Transactions and In-person APIs** — real HTTP status codes and a JSON error envelope.
+  See [Errors](/api-reference/errors).
+
+## Conventions
+
+- **Amounts** are integers in the smallest unit of the currency (`1999` is €19.99). Currencies are
+  ISO 4217 three-letter codes.
+- **Identifiers** are UUIDs. A `transactionRef` is the handle for every follow-up call on a payment.
+- **Timestamps** on the Payments API are local date-times without an offset (`2026-09-24T10:15:30`);
+  the Transactions and In-person APIs use UTC without an offset.
+- **Every response carries a `Brik-Trace-Id` header.** Quote it when you contact support — see
+  [Request IDs](/api-reference/request-ids).
+
+## Core concepts
+
+- [Authentication](/api-reference/authentication) — API keys, roles, surfaces and where a key may be used.
+- [Environments](/api-reference/environments) — live and sandbox hosts, test cards.
+- [Errors](/api-reference/errors) — the error shapes of each API.
+- [Response codes](/api-reference/response-codes) — the full numeric code table.
+- [Idempotency](/api-reference/idempotency) — which calls are safe to retry.
+- [Pagination](/api-reference/pagination) — how list endpoints page and sort.
+- [Request IDs](/api-reference/request-ids) — tracing a request with support.
+- [Versioning](/api-reference/versioning) — how the APIs evolve.
+
+## OpenAPI documents
+
+Every page in this reference is generated from VINR's OpenAPI 3.1 documents. Import them into Postman or Bruno — see [Developer tools](/api-reference/tools) for the ready-made collection — or feed them to an assistant:
+
+- [`payments.yaml`](/openapi/payments.yaml) · [`checkout.yaml`](/openapi/checkout.yaml) ·
+  [`transactions.yaml`](/openapi/transactions.yaml) · [`in-person.yaml`](/openapi/in-person.yaml)

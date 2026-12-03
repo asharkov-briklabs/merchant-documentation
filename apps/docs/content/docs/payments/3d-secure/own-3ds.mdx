@@ -1,0 +1,80 @@
+---
+title: "Use your own 3DS provider"
+description: "Pass through a 3DS or network-token authentication result you obtained outside VINR."
+status: verified
+source: "https://docs.vinr.com/docs/payments/3d-secure/own-3ds"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+By default VINR runs 3DS for you on every authorization and subscription call. See [How 3DS
+works](/docs/payments/3d-secure). Set `authentication.type` to `external` instead when you already
+hold an authentication result from somewhere else. It can come from:
+
+- your own 3DS integration
+- a cryptogram a wallet handed you directly, in a network-token flow. See [Network and wallet
+  tokens](/docs/payments/direct-api/network-tokens).
+
+## Send the authentication result
+
+Send the result on the Payments API, in the `authentication` object of your request. These fields
+are inputs you send, not values VINR returns.
+
+- **authentication.type** `string` (required) — `external` — tells VINR you ran this authentication, not VINR.
+- **authentication.eci** `string` — Electronic Commerce Indicator from the authentication result, exactly 2 digits.
+- **authentication.authenticationValue** `string` — CAVV (Visa) or AAV (Mastercard) authentication value, exactly 28 characters.
+- **authentication.threeDSServerTransID** `string (UUID)` — The 3DS server transaction id, if your own 3DS integration produced one.
+- **authentication.dsTransID** `string (UUID)` — The directory server transaction id.
+- **authentication.protocolVersion** `string` — 3DS protocol version the authentication used, e.g. `2.2.0`.
+- **authentication.status** `string` — The 3DS transaction status code your own ACS/directory server returned.
+- **authentication.statusReason** `string` — Reason code accompanying `status`, when authentication was not fully successful.
+- **authentication.exemption** `string` — Which [SCA exemption](/docs/payments/3d-secure/exemptions) applies to this result, if any.
+- **authentication.tokenCryptogram** `string` — UCAF (Mastercard, base64, up to 32 characters) or TAVV (Visa, base64, 40 characters)
+  cryptogram, for a network-token authentication.
+- **authentication.tokenEMV** `string` — Full EMV DSRP data (Mastercard only), hex-encoded, up to 512 characters.
+- **authentication.browserData** `object` — Optional even on an external result — see [SCA exemptions](/docs/payments/3d-secure/exemptions) for the
+  full field list.
+
+```json
+{
+  "authentication": {
+    "type": "external",
+    "eci": "05",
+    "authenticationValue": "AAABCZIhcQAAAABZlyFxAAAAAAA=",
+    "protocolVersion": "2.2.0",
+    "status": "Y"
+  }
+}
+```
+
+## Visa Delegated Authentication
+
+Some wallets perform the authentication themselves. They hand you only an ECI and a token
+cryptogram, with no `threeDSServerTransID`. In that case, send `exemption: "delegated"` alongside
+`tokenCryptogram`, and omit `threeDSServerTransID` entirely. VINR submits the transaction as
+authenticated by delegation. It doesn't build a full 3DS authentication record, since there isn't
+one to build.
+
+```json
+{
+  "authentication": {
+    "type": "external",
+    "eci": "05",
+    "tokenCryptogram": "AAABCZIhcQAAAABZlyFxAAAAAAA=",
+    "exemption": "delegated"
+  }
+}
+```
+
+## Next steps
+
+<Cards>
+<Card title="SCA exemptions" href="/docs/payments/3d-secure/exemptions">What each exemption means and who can claim it.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Network and wallet tokens" href="/docs/payments/direct-api/network-tokens">submitting a token and cryptogram you already hold.</Card>
+</Cards>

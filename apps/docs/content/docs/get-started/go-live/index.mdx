@@ -1,0 +1,79 @@
+---
+title: Go live
+description: What to check before you switch from testing to your live key, how to keep your API key and your customers' card data safe, and what to expect in the first days of live traffic.
+status: verified
+lastUpdated: "2026-10-09"
+priority: "P0"
+pageType: guide
+---
+
+Going live is a configuration change, not a code change. Live and sandbox are separate deployments
+with their own API keys and hosts. So the integration you tested is the integration that goes live.
+What changes is the consequence of a mistake: a real card is charged, and a real order is fulfilled.
+This section is a short, deliberate pause before you flip the switch.
+
+## Two pages, in order
+
+<Cards>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">Every item to confirm before you move to your live key. The common ones come first, then one list per integration: hosted checkout, Elements, the Payments API, Apple Pay, and in-person payments.</Card>
+<Card title="Security" href="/docs/developers/security">Keep your API key on your server and card data out of your systems. Covers PCI scope by integration, how the Elements iframe protects card data, the CSP your page needs, and why you must never trust the redirect query string.</Card>
+</Cards>
+
+## What "live" means on VINR
+
+- **Your live key** is created in the VINR Dashboard under **Settings → API Keys** and shown once.
+  It is tied to the role you choose. Choose Developer for a checkout-only integration, or Operations
+  if you also take in-person payments or issue refunds. See [API keys and environments](/docs/developers/api-keys).
+- **The hosts stay the same** for everyone: `edge.vinr.com` for the Payments and Checkout APIs,
+  `api.vinr.com` for the Transactions and In-person APIs. Sandbox hosts (`*.sandbox.vinr.com`) are
+  reserved. They will take their own keys once the sandbox opens. See
+  [Environments](/api-reference/environments).
+- **Your account must be approved** by VINR risk and your partner bank before the live key
+  processes a payment. See [Account setup and verification](/docs/get-started/account).
+- **Features that require enablement** are MOTO, MCC override and merchant-initiated charges. Your
+  account manager switches them on per account. They are not switched on by a flag in your code.
+
+## Features VINR sets up for your account
+
+Some other features are also off until VINR turns them on or sets them up for your account. Ask
+[VINR support](https://support.vinr.com) before you go live if you use any of these:
+
+- Pre-authorization holds (`txPreAuth`).
+- Apple Pay, Google Pay and Click to Pay on a checkout configuration (`enableApplePay`,
+  `enableGooglePay`, `enableClickToPay`).
+- Checkout configurations and promo codes.
+- Payment links.
+- The local (LAN) listener.
+- Cloud POS callback delivery.
+- Apple Pay domain registration for Elements.
+- Card schemes beyond Visa and Mastercard.
+
+## The five things people get wrong
+
+1. **Fulfilling on the redirect.** The browser landing on your `successUrl` is not proof of payment.
+   Read the result from your server first — [`GET /checkout/session/{id}/result`](/api-reference/sessions).
+2. **Skipping the challenge path.** Test a 3-D Secure *challenge*, not only frictionless
+   authentication. Elements and the Payments API need your code to show it.
+   See [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge).
+3. **Retrying blindly.** The Payments API does not deduplicate retries today, and Elements' process
+   call has no guard. See [Idempotency](/api-reference/idempotency).
+4. **Losing the `transactionRef`.** It is the only handle for a later capture, refund or lookup on a
+   Payments API payment. Store it with the order.
+5. **Keying in major units.** Every amount is an integer in minor units: `1999` is €19.99.
+
+## After you switch
+
+Watch the first live payments in the VINR Dashboard under **Transactions → Payments**. Confirm the
+first [payout](/docs/operations/payouts) matches the [Settlement report](/docs/operations/reports).
+Keep the technical contact on your account current, because incidents and planned maintenance are
+announced there. If something looks wrong, the [Troubleshooting](/docs/developers/troubleshooting) page covers
+the ten most common first-week problems and what to send [support](/docs/support).
+
+## Next steps
+
+**Required**
+
+<Cards>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">Every check before you switch to your live key.</Card>
+<Card title="Security" href="/docs/developers/security">Keys, card data and callbacks.</Card>
+</Cards>

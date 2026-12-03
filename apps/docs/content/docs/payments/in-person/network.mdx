@@ -1,0 +1,66 @@
+---
+title: Network and connectivity
+description: How a VINR terminal connects, what your firewall must allow, failover between Wi-Fi and mobile data, what happens offline, and how to troubleshoot a terminal that shows offline.
+status: confirmed
+questions: ["Q-GAP-07"]
+lastUpdated: "2026-10-09"
+priority: "P1"
+pageType: concept
+---
+
+A terminal needs an outbound internet connection to VINR to authorize payments and to receive
+[Cloud POS](/docs/payments/in-person/cloud-pos) requests. It never needs an inbound connection from the
+internet. The only case where something on your network connects **to** the terminal is the
+[local (LAN) integration](/docs/payments/in-person/local). Cloud POS needs only an ordinary HTTPS call
+from your POS; the terminal keeps its own connection to VINR.
+
+## Connectivity options by model
+
+| Model | Wi-Fi | Mobile data (SIM) | Ethernet |
+|---|---|---|---|
+| Nexgo N92 | Yes | Yes | Via base, where supplied |
+| Nexgo N86 / N86 Pro | Yes | Yes | Via base, where supplied |
+| Nexgo UN20 | Yes | Yes | — |
+| Nexgo CT20P | Yes | — | Yes |
+
+A terminal with both Wi-Fi and a SIM **fails over** automatically: if Wi-Fi drops, it continues on
+mobile data and returns to Wi-Fi when it is back. Keep both configured on terminals that must not
+stop trading.
+
+## What to allow through your firewall
+
+Terminals connect outbound over HTTPS (TCP 443) to VINR's terminal management and authorization
+hosts. Allow outbound TCP 443 from the terminal's network segment to the internet. Don't
+intercept TLS (no SSL inspection) on that segment. The terminal validates VINR's certificates and
+will refuse a proxied connection.
+
+Local (LAN) integration adds one inbound rule on your own network: your POS connects to the
+terminal's IP on the TCP port support assigned. The listener is off by default. VINR support turns
+it on and assigns each terminal's TCP port, for example 9091. Keep that segment isolated, such as on
+a dedicated VLAN; the listener has no authentication. See [Local (LAN) integration](/docs/payments/in-person/local).
+
+## When the connection drops
+
+- A payment in progress that loses connectivity during authorization is declined or times out. The
+  terminal shows the outcome, and a Cloud POS request resolves to `EXPIRED` or `UNKNOWN`. See
+  [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses).
+- Cloud POS requests stay deliverable for three minutes; a terminal that reconnects within that
+  window still takes the request.
+
+## A terminal shows offline — checklist
+
+1. Is the terminal powered and on the home screen? A device in a maintenance update is temporarily
+   offline; wait for it to finish.
+2. Does the Wi-Fi network have internet access? Test another device on the same network.
+3. On a SIM: does the device show signal? Captive-portal and guest networks that require a browser
+   login do not work for terminals.
+4. Was the network's firewall or proxy changed recently? TLS inspection breaks the connection.
+5. Is the terminal still [activated](/docs/payments/in-person/setup/activate) and bound to a device on the
+   location? Re-activation is needed after a factory reset.
+6. Still offline: contact [support](/docs/support) with the terminal id or serial,
+   the location and the time it went offline.
+
+## Related
+
+- [Supported terminals](/docs/payments/in-person/terminals)
+- [Local (LAN) integration](/docs/payments/in-person/local)

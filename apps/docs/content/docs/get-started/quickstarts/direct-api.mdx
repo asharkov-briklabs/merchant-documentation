@@ -1,0 +1,228 @@
+---
+title: "Quickstart: Payments API"
+description: "Authorize a card with one server-to-server call and read the result."
+pageType: quickstart
+status: verified
+lastUpdated: "2026-11-29"
+priority: "P0"
+---
+
+At the end you have an authorized payment and the `transactionRef` that every later capture, refund or reversal needs.
+
+<Callout type="warn">
+Sending a raw card number puts your servers in PCI DSS scope, and the Direct API requires enablement. If you do not need that, use [Checkout](/docs/get-started/quickstarts/checkout) or [Elements](/docs/get-started/quickstarts/elements).
+</Callout>
+
+## Before you begin
+
+- An `X-Api-Key`. See [API keys](/docs/developers/api-keys).
+- Your own PCI attestation on file with VINR. See [PCI DSS](/docs/operations/compliance/pci-dss).
+
+<Steps>
+
+### Create an authorization
+
+<Tabs groupId="language" persist items={["cURL", "Node.js", "Python", "PHP", "Java", ".NET"]}>
+<Tab value="cURL">
+
+```bash
+curl https://edge.vinr.com/payments/authorization \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: api_…" \
+  -d '{
+    "amount": { "value": 850, "currency": "EUR" },
+    "method": { "card": { "pan": "4341792000000044", "expiry": "2812", "cvv2": "678" } },
+    "purchaseDetails": { "description": "Order #10293" }
+  }'
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const response = await fetch('https://edge.vinr.com/payments/authorization', {
+  method: 'POST',
+  headers: {
+    'X-Api-Key': process.env.VINR_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    "amount": {
+      "value": 850,
+      "currency": "EUR"
+    },
+    "method": {
+      "card": {
+        "pan": "4341792000000044",
+        "expiry": "2812",
+        "cvv2": "678"
+      }
+    },
+    "purchaseDetails": {
+      "description": "Order #10293"
+    }
+  }),
+});
+const result = await response.json();
+```
+
+</Tab>
+<Tab value="Python">
+
+```python
+import os
+import requests
+
+response = requests.post(
+    "https://edge.vinr.com/payments/authorization",
+    headers={"X-Api-Key": os.environ["VINR_API_KEY"]},
+    json={
+        "amount": {
+            "value": 850,
+            "currency": "EUR",
+        },
+        "method": {
+            "card": {
+                "pan": "4341792000000044",
+                "expiry": "2812",
+                "cvv2": "678",
+            },
+        },
+        "purchaseDetails": {
+            "description": "Order #10293",
+        },
+    },
+)
+result = response.json()
+```
+
+</Tab>
+<Tab value="PHP">
+
+```php
+$ch = curl_init('https://edge.vinr.com/payments/authorization');
+curl_setopt_array($ch, [
+  CURLOPT_CUSTOMREQUEST => 'POST',
+  CURLOPT_HTTPHEADER => ['X-Api-Key: ' . getenv('VINR_API_KEY'), 'Content-Type: application/json'],
+  CURLOPT_POSTFIELDS => json_encode([
+    'amount' => [
+      'value' => 850,
+      'currency' => 'EUR'
+    ],
+    'method' => [
+      'card' => [
+        'pan' => '4341792000000044',
+        'expiry' => '2812',
+        'cvv2' => '678'
+      ]
+    ],
+    'purchaseDetails' => [
+      'description' => 'Order #10293'
+    ]
+  ]),
+  CURLOPT_RETURNTRANSFER => true,
+]);
+$result = json_decode(curl_exec($ch), true);
+```
+
+</Tab>
+<Tab value="Java">
+
+```java
+HttpClient client = HttpClient.newHttpClient();
+HttpRequest request = HttpRequest.newBuilder()
+    .uri(URI.create("https://edge.vinr.com/payments/authorization"))
+    .header("X-Api-Key", System.getenv("VINR_API_KEY"))
+    .header("Content-Type", "application/json")
+    .POST(HttpRequest.BodyPublishers.ofString("""
+{
+      "amount": {
+        "value": 850,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4341792000000044",
+          "expiry": "2812",
+          "cvv2": "678"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #10293"
+      }
+    }
+    """))
+    .build();
+HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+String result = response.body();
+```
+
+</Tab>
+<Tab value=".NET">
+
+```csharp
+using var client = new HttpClient();
+client.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("VINR_API_KEY"));
+var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.vinr.com/payments/authorization")
+{
+    Content = new StringContent("""
+{
+      "amount": {
+        "value": 850,
+        "currency": "EUR"
+      },
+      "method": {
+        "card": {
+          "pan": "4341792000000044",
+          "expiry": "2812",
+          "cvv2": "678"
+        }
+      },
+      "purchaseDetails": {
+        "description": "Order #10293"
+      }
+    }
+    """, Encoding.UTF8, "application/json")
+};
+var response = await client.SendAsync(request);
+var result = await response.Content.ReadAsStringAsync();
+```
+
+</Tab>
+</Tabs>
+
+By default this reserves and settles the funds in one call.
+
+### Read the result
+
+A processed call always returns HTTP `200`. The outcome is the numeric `code` in the body: `2000` is approved. Keep the `transactionRef`.
+
+Anything else is a decline, a risk decision or a request for 3-D Secure. See [Response codes](/docs/developers/response-codes) and [Read the response](/docs/payments/direct-api/response).
+
+### Handle a challenge if the issuer asks
+
+When the response carries a `challengeUrl`, load it in an iframe and continue the payment afterwards. See [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge).
+
+</Steps>
+
+## Test it
+
+An amount of `1005` declines; `650` forces a challenge. See [Testing](/docs/developers/testing).
+
+## Next steps
+
+**Required**
+
+<Cards>
+<Card title="Direct API: the full guide" href="/docs/payments/direct-api">Every request field and processing option.</Card>
+<Card title="Read the response" href="/docs/payments/direct-api/response">Codes, references and what to store.</Card>
+<Card title="Go-live checklist" href="/docs/get-started/go-live/checklist">What to check before you switch to your live key.</Card>
+</Cards>
+
+**Optional**
+
+<Cards>
+<Card title="Authorize now, capture later" href="/docs/payments/scenarios/capture">Hold funds and capture when you ship.</Card>
+<Card title="Save a card" href="/docs/payments/scenarios/save-a-card">Charge a token instead of a card number.</Card>
+<Card title="Idempotency" href="/docs/developers/idempotency">Which requests are safe to retry.</Card>
+</Cards>

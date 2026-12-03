@@ -1,0 +1,2102 @@
+{
+  "info": {
+    "name": "VINR API",
+    "description": "Payments, Checkout, Transactions and In-person APIs. Set apiKey, and switch edgeUrl/apiUrl to the sandbox hosts once the sandbox opens. Generated from the OpenAPI documents at https://docs.vinr.com/openapi/.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "edgeUrl",
+      "value": "https://edge.vinr.com"
+    },
+    {
+      "key": "apiUrl",
+      "value": "https://api.vinr.com"
+    },
+    {
+      "key": "apiKey",
+      "value": "api_your_key_here"
+    }
+  ],
+  "item": [
+    {
+      "name": "Payments API",
+      "description": "Server-to-server payment processing: authorizations, captures, reversals, refunds, updates,\nadditional charges, subscriptions, verification and stored-card tokens. Call this API only\nfrom your own backend — every request carries your secret API key.\n\n**Every processed transaction returns HTTP 200**, whether the card issuer approved or\ndeclined it. The outcome is the numeric `code` in the response body: `2xxx` approved,\n`3xxx` soft decline, `4xxx` risk decline, `5xxx` hard decline, `6xxx` strong customer\nauthentication (`6000` is a 3-D Secure challenge), `7xxx` processor/format error. HTTP 400 is\nreserved for requests Vinr could not even attempt to process (a missing field, a malformed\nvalue); HTTP 401 means the `X-Api-Key` header was missing or not recognized.\n\nIf you are building a browser checkout instead of calling this API directly from your\nserver, see the **Checkout API** (`checkout.yaml`).\n",
+      "item": [
+        {
+          "name": "Authorize",
+          "item": [
+            {
+              "name": "Create an authorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/authorization",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "authorization"
+                  ],
+                  "query": []
+                },
+                "description": "The entry point for most payments. Reserves the payment amount on the cardholder's\naccount. By default the authorization is captured automatically in Brik's normal\nprocessing cycle — set `processing.capture` to `false` to capture it yourself later\n(see **Capture**), or `processing.preauth` to `true` if you don't yet know the final\namount and want to increment it before capturing.\n\nIf the issuer or scheme requires 3-D Secure, this call returns a\n`ThreeDSChallengeResponse` (`code` `6000`) instead of the usual outcome. Run the\nchallenge in the cardholder's browser and then call\n`POST /payments/{transactionRef}/continue` with the result.\n\nSet `processing.saveCard` to `true` to save the card as a token for later use — see\n**Stored credentials & recurring**.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 1999,\n    \"currency\": \"USD\"\n  },\n  \"method\": {\n    \"card\": {\n      \"pan\": \"4761739001011133\",\n      \"expiry\": \"2712\",\n      \"cvv2\": \"737\"\n    }\n  },\n  \"purchaseDetails\": {\n    \"description\": \"Order #10293\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Adjust authorizations",
+          "item": [
+            {
+              "name": "Increment an authorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/increment",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "increment"
+                  ],
+                  "query": []
+                },
+                "description": "Increases the authorized amount of a preauthorization (`processing.preauth: true` on the\noriginal `POST /payments/authorization` call). Only valid while the authorization is\nstill open — before it has been captured or reversed.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 500,\n    \"currency\": \"USD\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Reauthorize (chargeback-protection period extension)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reauthorize",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "reauthorize"
+                  ],
+                  "query": []
+                },
+                "description": "Use when fulfillment of the order extends beyond the authorization validity window the\nscheme allows, so the authorization stays valid for chargeback protection. Valid for any\nopen authorization, including a preauthorization not yet incremented; not valid for a\nnon-payment transaction or an increment itself.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Update (resize) a preauthorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/update",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "update"
+                  ],
+                  "query": []
+                },
+                "description": "Resizes an open preauthorization to a new total amount in one call: send the full new\namount and Vinr submits an increment (if it's larger than the original) or a partial\nreversal (if it's smaller) for you. The new amount must differ from the original.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 2500,\n    \"currency\": \"USD\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "3-D Secure",
+          "item": [
+            {
+              "name": "Continue a transaction after a 3DS challenge",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/continue",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "continue"
+                  ],
+                  "query": []
+                },
+                "description": "Call this once the cardholder has completed a 3-D Secure challenge (`code` `6000`\nresponse from `POST /payments/authorization` or `POST /payments/subscription`),\nsupplying the same `threeDSServerTransID` the challenge response carried. Vinr resumes\nthe original authorization with the authentication result.\n\nA challenge left unfinished past its window (30 minutes) expires, and a later call is declined with `6003`; nothing is sent to\nthe card scheme. Repeating the call after the payment finished returns the original outcome\nagain, and a call that races another one in flight is answered with `7090`.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authentication\": {\n    \"type\": \"internal\",\n    \"threeDSServerTransID\": \"3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Capture",
+          "item": [
+            {
+              "name": "Capture an authorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/capture",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "capture"
+                  ],
+                  "query": []
+                },
+                "description": "Only valid after `POST /payments/authorization` with `processing.capture: false`.\nCaptures the full authorized amount when no `amount` is given, or a partial amount\notherwise — partial capture is supported. Send `options` with a\n`sequenceNumber`/`totalCount` when the amount is captured across several shipments; every\ncapture request after the first multi-clearing one must keep using `options`.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refunds",
+          "item": [
+            {
+              "name": "Refund a payment",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/refund",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "refund"
+                  ],
+                  "query": []
+                },
+                "description": "Only after the referenced authorization has been captured. A refund — partial or full —\nmoves funds back from the merchant's bank to the issuing bank. The refund amount can\nnever exceed the amount of the original transaction, and only one refund may be pending\nagainst a transaction at a time.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 1999,\n    \"currency\": \"USD\"\n  },\n  \"method\": {\n    \"card\": {\n      \"pan\": \"4761739001011133\",\n      \"expiry\": \"2712\"\n    }\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel & reverse",
+          "item": [
+            {
+              "name": "Reverse (partially or fully) an authorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/reversal",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "reversal"
+                  ],
+                  "query": []
+                },
+                "description": "Only valid before the authorization has been cleared. If `amount` is less than the\ncurrently authorized amount, the authorization is partially reversed, leaving an\nauthorization open for the difference; if it matches the full amount, the authorization\nis fully reversed.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 500,\n    \"currency\": \"USD\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Cancel (fully reverse) an authorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/cancel",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "cancel"
+                  ],
+                  "query": []
+                },
+                "description": "Fully reverses an authorization for its entire outstanding amount — a shorthand for a\nfull `POST /payments/{transactionRef}/reversal` that takes no body. Not valid once\ncapture has started, and not valid for a multi-clearing (partial-shipment) authorization,\nwhich must be reversed via `POST /payments/{transactionRef}/reversal` for the exact\nremaining amount instead.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Additional charges",
+          "item": [
+            {
+              "name": "Charge an additional amount against a past transaction",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/charge",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "charge"
+                  ],
+                  "query": []
+                },
+                "description": "Industry-specific merchant-initiated transactions billed against a card used in a past\ntransaction, by reference only (no card data is sent). Use `reason: NoShow` to charge a\ncancellation penalty per your posted policy, or `reason: DelayedCharge` for a supplemental\ncharge after services already billed have been rendered.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 5000,\n    \"currency\": \"USD\"\n  },\n  \"reason\": \"NoShow\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stored credentials & recurring",
+          "item": [
+            {
+              "name": "Create a subscription (initial charge)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/subscription",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "subscription"
+                  ],
+                  "query": []
+                },
+                "description": "Charges the card for the first payment of a recurring contract and stores the token\nneeded for every later charge. Send subsequent charges to\n`POST /payments/{transactionRef}/subscription`, using the `transactionRef` this call\nreturns. Like a regular authorization, this call can return a 3DS challenge\n(`code` `6000`); resume it with `POST /payments/{transactionRef}/continue`.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 999,\n    \"currency\": \"USD\"\n  },\n  \"method\": {\n    \"card\": {\n      \"pan\": \"4761739001011133\",\n      \"expiry\": \"2712\",\n      \"cvv2\": \"737\"\n    }\n  },\n  \"contract\": {\n    \"frequency\": \"monthly\",\n    \"rule\": \"max\",\n    \"amount\": {\n      \"value\": 999,\n      \"currency\": \"USD\"\n    }\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Charge a subsequent subscription payment",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "subscription"
+                  ],
+                  "query": []
+                },
+                "description": "A follow-up charge for an existing subscription, run on your own billing schedule\nagainst the `transactionRef` the initial `POST /payments/subscription` call returned. No\ncard data is required; Vinr replays the stored token and the mandate/frequency recorded\nfor the subscription.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 999,\n    \"currency\": \"USD\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Cancel a subscription",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/subscription",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "subscription"
+                  ],
+                  "query": []
+                },
+                "description": "Cancels the subscription and removes its stored token, so no further\n`POST /payments/{transactionRef}/subscription` charges can be made against it.\n"
+              }
+            },
+            {
+              "name": "Remove a stored token",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/dx5jaAk333Akom/token",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "dx5jaAk333Akom",
+                    "token"
+                  ],
+                  "query": []
+                },
+                "description": "Permanently deletes a token created by an earlier call with `processing.saveCard: true`.\nThe token can no longer be used on `method.token.value` in any request afterwards.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verification",
+          "item": [
+            {
+              "name": "Verify cardholder data",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/payments/verification",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "payments",
+                    "verification"
+                  ],
+                  "query": []
+                },
+                "description": "Sends a zero-amount authorization to the scheme purely to validate the supplied\ncardholder data, without reserving funds. Provide `billingAddress` to run scheme address\nverification, a `card.cvv2` to check the security code, or `cardholder.firstName` and\n`cardholder.lastName` (or `cardholder.cardholderName`) to check the account name. A stored-token payment method cannot be used here — use `card` or\n`remote`.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"method\": {\n    \"card\": {\n      \"pan\": \"4761739001011133\",\n      \"expiry\": \"2712\",\n      \"cvv2\": \"737\"\n    }\n  },\n  \"billingAddress\": {\n    \"country\": \"US\",\n    \"postCode\": \"10001\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Checkout API",
+      "description": "The API behind Vinr's hosted checkout (sessions) and Elements embedded forms (intents):\ncreate a session or intent from your server, then let the browser or your embedded form\ndrive the rest of the flow directly against this API.\n\n**Two credential models on one API.** `POST /checkout/session` and `POST /checkout/intent`\nare made from your own backend and carry your `X-Api-Key`. Every other `/checkout/*` call in\nthis document is made by the browser itself — from the hosted checkout page or from an\nElements form — and carries no API key at all: the session id or payment-intent id in the\npath identifies what the call acts on. Keep that id between your server and the customer's\nbrowser — don't log it or expose it elsewhere — and never put your API key in a browser-facing\ncheckout page.\n\nThe two result reads, `GET /checkout/session/{id}/result` and `GET /checkout/intent/{id}`, work\nwithout a key too, but take your `X-Api-Key` optionally: presented from your server, they also\nreturn what the browser never gets — the buyer's recorded shipping, business and consent\ndetails and the token of a card the payment saved. A key of another account counts as no key.\n\nThis document only covers the calls a merchant makes. The hosted checkout page itself makes\nseveral further calls directly (loading and updating the session, submitting and confirming\nthe payment) — those are Vinr's own browser-to-server traffic, not part of your integration,\nand are not documented here. Apple Pay merchant validation is the one exception: hosted\ncheckout calls it itself, but if you build your own Apple Pay button for Elements, your page\ncalls it directly too — see `validateApplePayMerchant` below.\n\nReal HTTP status codes are used throughout (unlike the Payments API, which returns 200 for\nevery processed transaction). Every error response has the shape\n`{ \"error\": { \"code\", \"message\", \"details\" } }`.\n",
+      "item": [
+        {
+          "name": "Sessions",
+          "item": [
+            {
+              "name": "Create a hosted checkout session",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/session",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "session"
+                  ],
+                  "query": []
+                },
+                "description": "Called from your backend to start a hosted checkout. Vinr returns a `Session`; redirect\nthe shopper's browser to your hosted checkout page (or open it in an iframe) with the\nreturned `id` and let it drive the rest of the flow — loading the cart, taking the\npayment, running 3DS if needed — directly with Vinr. None of that needs your API key.\n\n`submitType`, `buyerNameCollection` and `captureMethod` override your checkout\nconfiguration's setting for this one session.\n\nThree of the fields change what the payment does and are checked here, answering `400`\nwith the field named in `error.details`:\n\n- `captureMethod` other than `sale` holds the payment for a later capture, and is refused\n  unless the account may pre-authorize (`details.captureMethod`).\n- `saveCard: true` offers the buyer to save the card; `amount` may be `0` only with it,\n  since a zero amount only saves a card (`details.amount`).\n- `paymentToken` opens the session to pay with a card you saved earlier. A token the account\n  does not hold is refused (`details.field: paymentToken`), as is one sent with `saveCard:\n  true` — a saved card cannot be saved again.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": 4999,\n  \"currency\": \"USD\",\n  \"description\": \"Order #10293\",\n  \"cartItems\": [\n    {\n      \"id\": \"tshirt-001\",\n      \"name\": \"T-Shirt\",\n      \"price\": 4999,\n      \"quantity\": 1\n    }\n  ],\n  \"successUrl\": \"https://shop.example.com/checkout/success\",\n  \"cancelUrl\": \"https://shop.example.com/checkout/cancel\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Get the outcome of a completed session",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/session/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/result",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "session",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "result"
+                  ],
+                  "query": []
+                },
+                "description": "Call this from your server before fulfilling the order; the redirect back to your site is\nnot proof of payment. Vinr has no merchant webhooks today, so this call (and the browser\npolling it directly) are the only ways to learn a session's final outcome. Returns `400`\nuntil the session reaches `COMPLETED`.\n\nSend your `X-Api-Key` to read everything. Without it — or with the key of another account —\nthe answer omits `shippingDetails`, `business`, `consent` and `token`; the rest, including\n`transactionRef`, `buyerName` and `authorization`, is there either way. A completed session\nkeeps this data until it expires; after that the read answers `404`.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Intents",
+          "item": [
+            {
+              "name": "Create a payment intent",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/intent",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "intent"
+                  ],
+                  "query": []
+                },
+                "description": "Called from your backend to start an Elements (embedded-form) payment. Vinr returns a\n`PaymentIntent` including a fresh RSA `publicKey`; pass the intent's `id` and `publicKey`\nto `new VinrSDK({ merchantId, publicKey, ... })` in the browser. Card data is encrypted\ninside the Elements iframe with this key and never touches your server in the clear.\n\nA direct intent takes no buyer details: the Elements form collects none. An intent created\nwith `shippingDetails` or `paymentToken` is refused with `400` naming the field in\n`error.details.field`. `captureMethod` and `saveCard` are checked as on\n[`createSession`](/api-reference/checkout-api/createSession).\n\nAn `amount` of `0` verifies the card without charging it, and always asks for 3-D Secure.\nSend `cardholder` to have the issuer check the name; see\n[Verify a card with Elements](/docs/payment-scenarios/verify-a-card-with-elements).\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": 4999,\n  \"currency\": \"USD\",\n  \"description\": \"Order #10293\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Get a payment intent",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "intent",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+                  ],
+                  "query": []
+                },
+                "description": "Returns the intent's `status` and, once a payment has been attempted, its `lastAttempt`.\nRead it until `status` is final to learn the result of a 3DS challenge: Vinr completes the\npayment itself once the bank's result is in, so no confirm call is needed. `status` is\nauthoritative; a missing `lastAttempt` means no attempt, or one that could not be read.\n\nOnce the intent has `succeeded` it also returns `transactionRef` and `authorization`. Send\nyour `X-Api-Key` from your server to read `token` as well — the card the payment saved,\nwhen it saved one; without the key, or with the key of another account, `token` is\nomitted. The same key reads `nameVerification`, once the attempt is final and reached the\nissuer, a decline included.\n"
+              }
+            },
+            {
+              "name": "Submit a payment method for this intent",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/process",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "intent",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "process"
+                  ],
+                  "query": []
+                },
+                "description": "Called by Elements once the shopper has entered a payment method inside the embedded\nform. The card payload arrives already encrypted against the intent's `publicKey`\n(`paymentMethod.encryptedCard`); Vinr decrypts it server-side before authorizing.\n\n`billingDetails` must carry the cardholder's `name`, an `email` and an `address` with\n`line1`, `city` and a known ISO 3166-1 country — `400` otherwise, naming what is missing.\nA direct intent takes no buyer details, so a `shippingDetails`, `business` or `consent` in\nthe body is refused with `400` and the field in `error.details.field`, checked in that\norder and before anything else is read.\n\nThis call has no idempotency guard of any kind — no `Idempotency-Key`, no dedup by\nintent state. A retried request (a network timeout, a doubled click) is processed as a\nsecond, independent attempt against the same intent; guard against a double charge on\nyour own page instead, e.g. by disabling the pay button once `submit()` has fired.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"paymentMethod\": {\n    \"encryptedCard\": {\n      \"payload\": \"R1NBLU9BRVAtY2lwaGVydGV4dC1leGFtcGxlLWJhc2U2NA==\"\n    }\n  },\n  \"billingDetails\": {\n    \"name\": \"John Smith\",\n    \"email\": \"john.smith@test.com\",\n    \"address\": {\n      \"line1\": \"12 Harbour Street\",\n      \"city\": \"Dublin\",\n      \"country\": \"IE\",\n      \"postalCode\": \"D01 F5P2\"\n    }\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Confirm an intent payment after a 3DS challenge",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/intent/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f/confirm",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "intent",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                    "confirm"
+                  ],
+                  "query": []
+                },
+                "description": "Called by Elements once the shopper has completed the 3DS challenge `POST .../process`\nasked for, supplying the same `threeDSServerTransID`.\n\nThe call is optional: Vinr continues a challenge itself a few seconds after the bank's\nresult is in. It is idempotent: once the payment finished it answers the stored outcome,\nand if Vinr is completing it at that moment it waits briefly and answers the result,\nreturning `in_progress` only if that wait runs out. Before the bank's result has arrived it\nanswers `in_progress` at once.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"threeDSServerTransID\": \"3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Validate an Apple Pay merchant session",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{edgeUrl}}/checkout/apple-pay/validate-merchant",
+                  "host": [
+                    "{{edgeUrl}}"
+                  ],
+                  "path": [
+                    "checkout",
+                    "apple-pay",
+                    "validate-merchant"
+                  ],
+                  "query": []
+                },
+                "description": "Called by your own page when you build the Apple Pay button yourself for Elements.\nProxies the request to Apple using Vinr's own Apple Pay merchant identity and certificate,\nand returns the merchant session Apple Pay JS needs for\n`session.completeMerchantValidation()`.\n\n`domain` must be the domain your page is served from, and Vinr must have that domain\nregistered under its Apple Pay merchant identity first — see\n[Apple Pay](/docs/online-payments/payment-methods/apple-pay). Hosted checkout calls this\nendpoint itself; you never call it for that integration.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"domain\": \"shop.example.com\",\n  \"displayName\": \"Your Store\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Transactions API",
+      "description": "Find a payment Vinr already processed and act on it — refund it, reverse it before it clears,\ncapture a hold taken at checkout, or (for the roles that carry it) decide a risk hold standing\non it. This is a different surface from the **Payments API** and the **Checkout API**: those take a\npayment; this one reads and acts on the record left behind, however the payment was taken — a\ndirect Payments API call, hosted checkout, an Elements payment, or a card presented at a\nterminal through Cloud POS.\n\n**This API does not tell you which of those doors a payment came through beyond\nonline-vs-in-person.** `channel` on every record is `rest` for a direct Payments API call, a\nhosted-checkout session and an Elements intent alike — station runs all three through the same\nin-process authorization path, so nothing on the stored record can tell them apart. `terminal`\n(the list) / `terminalId` (the single-record read) is the reliable in-person signal: it is set\nonly when a physical terminal handled the card, and null otherwise. The record carries no\nCheckout API `sessionId` or `intentId`, so you cannot go from a payment here back to the checkout\nthat took it. Go the other way: a completed hosted-checkout session's result, and a succeeded\nElements intent's read, return the payment's `transactionRef`, which this API takes. For a payment\nwhose result did not carry one, match it by amount, currency and timestamp.\n\n**Authentication.** Every route takes `X-Api-Key`, the same key used by the in-person setup\nsurface. It must carry the `MANAGE` surface (the `TRANSACT` surface is for the card-acceptance\nedge and is Account-only; `MANAGE` has no such restriction). A key minted at Account level sees\nthat Account's transactions; one minted at Merchant, Organization, Partner, Platform or Acquirer\nlevel sees every Account beneath it. Each operation below states which role your key (or the\nperson signed in to Barracuda) needs — a key holding `MANAGE` but the wrong role still gets a\n`403`.\n\n**Two response shapes for the same facts.** `GET /transactions` returns flat, display-ready\nstrings (`\"status\": \"APPROVED\"`, `\"method\": \"refund\"`). `GET /transactions/{txRef}` returns the\nfull record, and on it several fields that read as strings on the list — the lifecycle `state`,\n`reviewStatus`, `reconciliationStatus`, `channel`, `capture`, `transactionType`, the risk\n`riskAction` — come back as their **raw stored integer code**, not a name. Each of those fields\nbelow documents its code table; decode by the table, not by guessing a label from the number.\n",
+      "item": [
+        {
+          "name": "Transactions",
+          "item": [
+            {
+              "name": "List transactions",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/transactions?offset=0&size=20",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "transactions"
+                  ],
+                  "query": [
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    },
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Requires any role — this read is not gated by role, only by your key's scope (see\n**Authentication** above). Rows are always restricted to what your key can see; `accountId`\nfurther narrows a Merchant/Organization-scoped key to one Account (`404` if that Account is\noutside your reach) and has no effect for an Account-scoped key, which already sees only its\nown Account.\n\n**Filtering — the `query` parameter.** There is no query parameter per field. Instead\n`query` carries a small filter language of its own:\n\n```\nquery=//attr=value1;value2/attr2>value/min<attr3<max/$s=searchTerm\n```\n\n- `//` opens the filter string; each filter is separated by `/`.\n- `attr=value1;value2` — equals one of several values (`IN`).\n- `attr>value`, `attr<value`, `attr>=value`, `attr<=value` — comparison (numeric and date\n  attributes only).\n- `min<attr<max` — a range, inclusive.\n- `$s=term` — free-text search, matched against the scheme transaction identifier, the RRN\n  and the terminal id.\n\nRecognized `attr` names, and what each accepts:\n\n| `attr` | Accepts | Notes |\n|---|---|---|\n| `status` | A `status` value from the table below, lower-cased (`approved`, `settled`, …) | |\n| `review_status` | `none`, `held`, `in_review`, `released`, `rejected` | |\n| `reconciliation_status` | `pending`, `verified`, `discrepancy` | |\n| `method` | A `method` value from the table below (`sale`\\* see note, `refund`, `reversal`, `capture`, …) | |\n| `channel` | `rest`, `tlv`, `iso`, `system`, `terminal` | Not shown as a facet on the response, but accepted — the fastest way to ask this API for in-person-only or online-only rows |\n| `scheme` | `Visa`, `Mastercard`, `Maestro`, `Amex`, `Diners Club`, `JCB`, `Discover` | Case-insensitive |\n| `account` | One or more Account ids (UUID) | Narrower than `accountId` — accepts several accounts in one call; scope still applies on top |\n| `customer` / `customer_id` | A customer id (UUID) | |\n| `currency` | An ISO 4217 code | |\n| `amount` | An integer, minor units | Supports `>`, `<`, `>=`, `<=`, range |\n| `date` | `YYYY-MM-DD`, a comparison, a range, or a relative token — `today`, `yesterday`, `this_week`, `this_month`, `last_24h`, `last_7d`, `last_30d`, `last_3m`, `last_6m`, `last_1y` | Matches the transaction's own timestamp, not its settlement date |\n| `description` | A substring | Matched against the scheme transaction identifier |\n\n\\* `method` has no literal `sale` value — the code that names an ordinary purchase is\n`authorization` (see the table on the single-transaction read). An unrecognized `attr` is\nsilently ignored rather than rejected.\n\nOnly `account`, `date`, `status`, `method`, `scheme` and `review_status` are advertised in\nthe response's `facets` array; the rest above work identically but are not listed there.\n"
+              }
+            },
+            {
+              "name": "Get a transaction",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "transactions",
+                    "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122"
+                  ],
+                  "query": []
+                },
+                "description": "Requires any role. `{txRef}` is `transactionRef` from the list response (a UUID) — a\nmalformed value is a `400`, one that names a transaction outside your scope is a `404`.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Payment operations",
+          "item": [
+            {
+              "name": "Refund a transaction",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/refund",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "transactions",
+                    "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+                    "refund"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. Vinr looks up the original\npayment method from the captured transaction itself — you send only the amount, never card\ndata.\n\n**What is enforced here, precisely:**\n- `amount.value` is a positive integer in minor units.\n- `amount.currency` is a 3-letter ISO 4217 code, and it must equal the original transaction's\n  own currency — refunding in a different currency is refused, not converted.\n- `amount.value`, added to every refund already issued against this transaction that is not\n  itself `DECLINED`, `FAILED`, `VOIDED` or `REVERSED`, must not exceed the transaction's\n  approved amount. Refunding a live transaction down to zero across several calls is fine;\n  overshooting it in one call or across several is a `400`.\n- `note`, if sent, is at most 500 characters and must not contain HTML markup.\n\nThere is no separate \"the transaction must be settled\" check at this layer — the balance\ncheck above is this API's own gate; whether Vinr's own processing platform accepts a refund\non a transaction in a given lifecycle state is decided when the call reaches it, not here.\n\n**Retrying is safe.** The idempotency key Vinr sends downstream is derived from the\ntransaction, the amount and the currency — an identical retry after a network failure\nreaches the same outcome rather than a second refund; a retry with a different amount is a\nnew attempt.\n\n**Server errors.** Refunding depends on Vinr's processing platform being reachable from this\ndeployment, and not every environment can reach it yet. A failure on that path comes back as\na 5xx — retry later, or contact Vinr support with the time and your txRef; confirm with your\nintegration contact whether refunds are enabled before building against it.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 500,\n    \"currency\": \"EUR\"\n  },\n  \"note\": \"Customer returned one item\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Reverse a transaction",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/reverse",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "transactions",
+                    "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+                    "reverse"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER`. A reversal voids an\nauthorization before it clears — once a transaction has been submitted for clearing, it can\nonly be refunded, not reversed.\n\n**What is enforced here, precisely:**\n- `amount.value` is a positive integer in minor units. There is no `currency` field on this\n  request — the reversal always runs in the transaction's own currency.\n- The transaction must not already carry clearing data — `409` (`Transaction has already\n  been submitted for clearing and cannot be reversed`) once it does.\n- `amount.value`, added to every reversal already issued against this transaction that is\n  not itself `DECLINED`, `FAILED`, `VOIDED` or `REVERSED`, must not exceed the transaction's\n  approved amount.\n\nThere is no `note` field on this request, unlike refund.\n\nRetrying is safe on the same terms as refund — an identical retry (transaction and amount)\nreaches the same outcome. The same server-error caveat applies as refund: a 5xx here means\nretry later, or contact Vinr support with the time and your txRef.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": {\n    \"value\": 1999,\n    \"currency\": \"EUR\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Capture a held authorization",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/capture",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "transactions",
+                    "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+                    "capture"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER` — whoever may reverse a\nhold may capture it. Captures an authorization held at checkout: a hosted-checkout session\nor Elements intent created with `captureMethod` `manual` or `estimated`, whose\n`transactionRef` the session result or intent read returned. Vinr's processing platform\ndecides whether the transaction can still be captured and for how much; its answer comes\nback as for refund and reverse. A hold that is not captured before it expires is released —\nthe session result's `authorization.expiresAt` says when.\n\n**What is enforced here, precisely:**\n- `amount`, if sent, is a **decimal number in the transaction's own currency** — `12.50` for\n  EUR, `500` for JPY — not the minor-unit `{ value, currency }` object refund and reverse\n  take. It must be positive and carry no more decimals than the currency has; either fault\n  is a `400` naming `amount`.\n- An absent body, or one without `amount`, captures everything still authorized. A smaller\n  amount captures that much and releases the rest.\n\nRetrying is safe on the same terms as refund — an identical retry (transaction and amount)\nreaches the same outcome. The same server-error caveat applies: a 5xx here means retry later,\nor contact Vinr support with the time and your txRef.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": 12.5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Move a transaction's risk-review status forward",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/transactions/0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122/review",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "transactions",
+                    "0198f2c1-7a10-7bb2-9e01-3d5c4a9f1122",
+                    "review"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `FINANCE` or `STORE_MANAGER` — the same role set as\nrefund and reverse, not an operator-only action.\n\nReview status follows a fixed, one-way state machine; an out-of-order request is refused\nrather than silently clamped:\n\n```\nNONE ──▶ HELD ──▶ IN_REVIEW ──┬──▶ RELEASED\n              │               └──▶ REJECTED\n              └───────────────────▶ RELEASED\n```\n\n`status` is matched case-insensitively against `none`, `held`, `in_review`, `released`,\n`rejected`. `note` rules depend on the transition:\n\n| Transition | `note` |\n|---|---|\n| `NONE → HELD`, `HELD → IN_REVIEW`, `HELD → RELEASED` | Must be omitted — sending one is a `400` |\n| `IN_REVIEW → RELEASED` | Optional; if sent, non-blank and ≤ 1000 characters |\n| `IN_REVIEW → REJECTED` | Required, non-blank, ≤ 1000 characters |\n\n`RELEASED` clears any risk hold on the transaction; `REJECTED` records a risk decline. Both\nwrite a permanent, singleton decision record (who decided, when, and the note) — a second\n`RELEASED`/`REJECTED` call on the same transaction is refused by the state machine, since\n`IN_REVIEW` is not reachable again from either of them.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"released\",\n  \"note\": \"Confirmed with cardholder by phone\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "In-person API",
+      "description": "The cloud POS surface, plus the merchant-side setup behind it: locations, terminals and the\npayment settings composed onto them. This is a different service from the **Payments API** and\nthe **Checkout API** — no money moves through it. Authorization still runs terminal → acquiring\nhost, and the financial transaction reaches your reporting through the normal clearing path. A\nrow created here only records that someone *asked* for a card operation and what the terminal\n*said* about it; reconcile against clearing, never against this API.\n\n**The model in one breath.** A cash register standing next to a terminal can open a local\nconnection to it directly. Your point-of-sale system usually cannot — it is a web application\nand the terminal sits behind your own network — so the direction is inverted: you call this API,\nVinr reaches the terminal over the management channel it already holds open, and the terminal's\nanswer comes back to you.\n\n```\nyour POS ──POST /pos-transactions──▶ Vinr ──command──▶ terminal\n                                                            │\n                                                     card interaction\n                                                            │\nyour POS ◀── held-open reply, or a callback ◀── result ◀────┘\n```\n\nTwo things follow from that shape and hold across every operation below:\n\n- **A request is deliverable for three minutes and no longer.** Every other instruction Vinr\n  sends a terminal is safely replayable hours later; a sale is not.\n- **One in-flight request per terminal.** A second request while one is open is refused, not\n  queued.\n\n**Authentication.** Every route takes `X-Api-Key`. One key serves this API and the Payments/\nCheckout APIs: an account-level key with both the transaction surface and the management surface\nenabled. In-person routes need the management surface. Each operation below states which roles\nyour key (or the person signed in to Barracuda) needs to call it — a key holding the right\nsurface but the wrong role still gets a `403`.\n\n**Addressing a terminal is always by our terminal id or by the serial number printed on the\nbox** — never both on the same request, and never neither.\n",
+      "item": [
+        {
+          "name": "POS transactions",
+          "item": [
+            {
+              "name": "Run a card operation on a terminal (canonical dialect)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/pos-transactions",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "pos-transactions"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in\nto Barracuda for one location, not an API key; use an Operations key. The terminal is\nresolved through the same scoped lookup every other route in this API uses, so a terminal\noutside your account's reach is a `404` — never a `403`, which would confirm it exists.\n\n**Addressing.** Supply exactly one of `terminalId` or `serialNumber`. The terminal must be\nactivated, with an active device bound to it, and cloud POS must be turned on for it (see\n`PATCH .../external-pos` under **Terminals**) — an operator switch you cannot flip yourself\nfrom this API.\n\n**Idempotency.** `requestId` is your own idempotency key, unique to your account. Send the\nsame key with the same payload to safely retry after a network failure — you get back the\nexisting row in whatever state it is in, never a second charge. The same key with a\n*different* payload is refused as `IDEMPOTENCY_MISMATCH`. \"Same payload\" compares\n`operation`, `amountMinor`, `tipMinor`, `currency`, `parentOrderCode`, `chargingSessionId`\nand the resolved terminal.\n\n**How you get the answer — three modes, chosen per request:**\n\n| Mode | How | Reply |\n|---|---|---|\n| Hold open (default) | omit `waitSeconds`, or send a positive value | `200` with the outcome, as soon as the terminal reports it |\n| Poll | `waitSeconds: 0` | `202` immediately; call `GET /pos-transactions/{id}` |\n| Callback | supply `callbackUrl` | `202` immediately; Vinr POSTs the outcome to your URL — see **Callbacks** |\n\nHolding open is the default and the cheapest mode for both sides. `waitSeconds` bounds\n**only how long the HTTP reply is held open** — the instruction itself always stays\ndeliverable for the full three-minute window regardless of what you ask for. A hold-open\nreply that reaches its deadline is not a failure: you get a `200` carrying the row in\nwhatever state it is actually in (`DISPATCHED` or `IN_PROGRESS`), and the transaction may\nstill complete. Poll `GET /pos-transactions/{id}` until it settles. Supplying `callbackUrl`\nalways switches to out-of-band delivery, even if `waitSeconds` is also sent.\n\n**Statuses.** `status` is the *delivery* lifecycle, not the card outcome — an approved and a\ndeclined authorization both land in `ANSWERED`; the card outcome is `result.responseCode`.\n\n| Status | Meaning | What to do |\n|---|---|---|\n| `DISPATCHED` | Committed; no device has claimed it yet | Keep waiting or polling |\n| `IN_PROGRESS` | A device has claimed it — a card is being presented right now | Keep waiting; do not retry |\n| `ANSWERED` | The terminal reported an outcome; `result` is populated | Read `result.responseCode` |\n| `EXPIRED` | Nothing happened to a card — no device ever took the instruction, or a device took it and refused | Safe to start a new transaction |\n| `UNKNOWN` | A device took the instruction and never answered | A card **may** have been charged — see below |\n\n`EXPIRED` and `UNKNOWN` are not two spellings of \"it failed\", and collapsing them is the\nsingle most damaging mistake an integration here can make. `EXPIRED` means Vinr can say with\ncertainty that no card operation took place. `UNKNOWN` means the terminal claimed the\ninstruction and went silent before answering — it may have completed the operation before\nlosing connectivity, and Vinr genuinely cannot tell. Never silently retry an `UNKNOWN` as a\nfailure; surface it to the cashier and reconcile against clearing. If the terminal\neventually reports back, the row resolves to `ANSWERED` with the real result, and — in\ncallback mode — you are sent that correction as a second callback for the same\n`requestId`. `EXPIRED` is never revisited.\n\n**`chargingSessionId`** correlates several card operations belonging to one EV charging\nsession (a `PREAUTH` when the cable is plugged in, an `INCREMENT_PREAUTH` as the session\nruns long, a `CAPTURE` when it ends). It is required only when the terminal itself is\nconfigured as an EV charge point — this API never decides that. Omitting it on a deployment\nthat needs one is not a `400`: the request is accepted and dispatched, and the terminal\ndeclines it, which reaches you as an ordinary `ANSWERED` reply carrying the terminal's own\ndecline. A retail terminal ignores the field entirely.\n\n**Refusals** (before any card interaction — no HTTP body other than the reason):\n\n| `message` | HTTP status | When |\n|---|---|---|\n| `TERMINAL_NOT_FOUND` | `404` | Unknown terminal, or one outside your account |\n| `TERMINAL_NOT_ACTIVATED` | `409` | No active device bound to the terminal |\n| `EXTERNAL_POS_DISABLED` | `409` | The terminal is activated, but cloud POS has not been turned on for it |\n| `TERMINAL_BUSY` | `409` | Another request is already open on this terminal |\n| `IDEMPOTENCY_MISMATCH` | `409` | Your `requestId` was reused with a different payload |\n| `UNKNOWN_OPERATION` | `400` | `operation` is not one of the values below |\n| `MALFORMED_REQUEST` | `400` | Bad addressing, missing `requestId`, a missing/negative amount, an unusable currency, a missing `parentOrderCode`, or a rejected `callbackUrl` |\n| `CALLBACKS_NOT_CONFIGURED` | `503` | `callbackUrl` was supplied, but this environment has no callback delivery configured — retrying the same request against an environment with callbacks enabled would succeed |\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"terminalId\": \"0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3\",\n  \"requestId\": \"order-40218-sale-1\",\n  \"operation\": \"SALE\",\n  \"amountMinor\": 1999,\n  \"tipMinor\": 200,\n  \"currency\": \"EUR\",\n  \"waitSeconds\": 60\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "List POS transaction requests",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/pos-transactions?offset=0&size=20",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "pos-transactions"
+                  ],
+                  "query": [
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    },
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means\na person signed in to Barracuda for one location, not an API key; use an Operations key.\n`status` narrows on the *stored* delivery status only — `IN_PROGRESS` is derived at read time\nfrom whether a device has claimed the request, so it is not accepted as a filter here (it\nstill appears on an individual row's `status`).\n"
+              }
+            },
+            {
+              "name": "Run a card operation on a terminal (Viva ECR dialect)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "text/plain"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/pos-transactions/viva",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "pos-transactions",
+                    "viva"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the same permission as the\ncanonical route; the last role means a person signed in to Barracuda for one location, not\nan API key — use an Operations key. For an integration that already speaks the Viva ECR\nwire protocol to a directly-connected terminal: send the same framed message, addressed by\nquery string instead of by dialling a socket, and get a framed response back. Both\ndirections are `text/plain`; the frame format — a 4-digit UTF-8 byte-length prefix, a leading `|`,\npipe-delimited, positionally indexed fields — matches the Viva POS Integration Guide\nexactly.\n\nAddressing lives in the query string (`terminalId` or `serialNumber`, exactly one), because\nthe frame itself carries no terminal field.\n\nOnly three `(msgType, msgCode)` pairs are executed; anything else answers `UN`:\n\n| `msgType` | `msgCode` | Operation | Response `msgType` |\n|---|---|---|---|\n| `200` | `00` | Sale | `210` |\n| `100` | `00` | Preauth | `110` |\n| `200` | `04` | Reversal | `210` |\n\nRequest fields read from the frame: `1` session id, `2` `msgType`, `3` `msgCode`, `4`\nrequest id (idempotency key), `5` amount in **major units**, `8` order code (reversal only),\n`11` tip. Field `12` (charging session id) is read only when field `15` carries the `EV1`\nmarker; an unmarked frame's field 12 is ignored, matching the terminal's own rule.\n\n**Everything else works exactly as the canonical route** — idempotency, the three-minute\nwindow, `EXPIRED` vs `UNKNOWN` — with three deliberate limitations:\n\n- **No poll or callback mode.** A Viva connection has one request, one response, then the\n  socket closes; every request here holds open for the deployment's configured maximum.\n- **STAN-only reversals are refused (`NO`).** A reversal that names the original transaction\n  only by session id (field 8 absent) cannot be resolved in cloud mode — send the\n  `orderCode` from the original response at field 8.\n- **The Viva route always answers `200`.** Refusals are rendered as frames carrying a\n  response code in field 4, never as an HTTP error status — read field 4, not the status\n  line.\n\n**Currency has no field in the Viva frame.** It is resolved from the acceptance currencies\nconfigured on the terminal's account: exactly one configured currency is used; zero, or more\nthan one, refuses the request (`IP`) — use the canonical JSON route instead if your account\naccepts more than one currency.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "",
+                  "options": {
+                    "raw": {
+                      "language": "text"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Get a POS transaction request",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/pos-transactions/018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "pos-transactions",
+                    "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means\na person signed in to Barracuda for one location, not an API key; use an Operations key.\n`{id}` is the `id` this row was created with — not `requestId`, your own idempotency key.\nVisible to whoever could have initiated the request: your own account, or the account that\nowns the terminal, so you see card operations that ran on your own terminal even when they\nwere initiated by an operator.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Locations",
+          "item": [
+            {
+              "name": "List locations under an account",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations?offset=0&size=20",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations"
+                  ],
+                  "query": [
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    },
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER`."
+              }
+            },
+            {
+              "name": "Create a location",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. `address.country` is required — it\nis what a terminal enrolled here inherits as its own country, and there is no account-level\ndefault for it.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Dublin — Grafton Street\",\n  \"address\": {\n    \"country\": \"IE\",\n    \"city\": \"Dublin\",\n    \"postCode\": \"D02 X285\",\n    \"streetAddress\": \"12 Grafton Street\"\n  },\n  \"contactInfo\": {\n    \"email\": \"grafton@example.com\",\n    \"phoneNumber\": \"+353871234567\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Get a location",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `FINANCE` or `STORE_MANAGER`."
+              }
+            },
+            {
+              "name": "Update a location",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Full replacement of the address and\ncontact info. Changing `address.country` reaches every terminal at this location — Vinr\nre-composes and re-syncs their payment settings so the change takes effect promptly rather\nthan waiting for a device's cache to expire.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Dublin — Grafton Street\",\n  \"address\": {\n    \"country\": \"IE\",\n    \"city\": \"Dublin\",\n    \"postCode\": \"D02 X285\",\n    \"streetAddress\": \"14 Grafton Street\"\n  },\n  \"contactInfo\": {\n    \"email\": \"grafton@example.com\",\n    \"phoneNumber\": \"+353871234567\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Delete a location",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN` only. Refused with `409` while the location still has active\nterminals; pass `moveTerminalsToLocationId` to move them to another location under the same\naccount before deleting, in the same call.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Terminals",
+          "item": [
+            {
+              "name": "List every terminal under an account",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminals?offset=0&size=20",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "terminals"
+                  ],
+                  "query": [
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    },
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`.\nRead-only, account-wide view across every location — writes stay on the location-scoped\nterminal routes below. Each row carries its own `locationId` and `locationName`. `query`\nmatches terminal name, TID and serial number; the `location` filter takes one or more\nlocation ids.\n"
+              }
+            },
+            {
+              "name": "List terminals at a location",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals?offset=0&size=20",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals"
+                  ],
+                  "query": [
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    },
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`."
+              }
+            },
+            {
+              "name": "Create a terminal",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Registers a terminal record ahead of\nprovisioning a physical device to it — pair this with `POST .../activate-device` to bind a\ndevice. For a serial-backed device you already hold stock for, `POST .../manual-enrollments`\ndoes both steps in one call.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"terminalId\": \"A1B2C3D4\",\n  \"name\": \"Till 1\",\n  \"terminalSerialNo\": \"N86-0022014\",\n  \"profile\": {\n    \"magstripeReadCapable\": true,\n    \"EMVReadCapable\": true,\n    \"contactlessReadCapable\": true,\n    \"keyEntryCapable\": false,\n    \"OCRReadCapable\": false,\n    \"QRReadCapable\": false,\n    \"BarcodeReadCapable\": false,\n    \"partialAuthorizationCapable\": false,\n    \"mPOS\": false,\n    \"attended\": true,\n    \"purchaseAmountOnlyApproval\": true,\n    \"pinEntry\": true,\n    \"maxPINCharacters\": 4,\n    \"outputCapability\": \"PRINTING_AND_DISPLAY\",\n    \"TleCompliant\": true,\n    \"UkptDukptCompliant\": true,\n    \"singleTapCapable\": true,\n    \"terminalLocation\": \"ON_PREMISES\",\n    \"catLevel\": \"NOT_CAT\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Enroll a terminal by serial number, without an activation code",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/manual-enrollments",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "manual-enrollments"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. For stock you already hold outside\nthe normal activation-code flow: creates the terminal record and returns the device API key\nin one call, so there is no separate `POST .../activate-device` step. Leave `apiKey` blank\n(or omit it) to have Vinr generate one; a supplied value must already look like a Vinr-\ngenerated key (`api_` followed by 32 lowercase hex characters).\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"serialNumber\": \"N86-0021938\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Get a terminal",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER`, `STORE_MANAGER` or `ANALYST`."
+              }
+            },
+            {
+              "name": "Update a terminal",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Describes the device's own shape —\nits TID, its serials, its read capabilities — not the operator settings that have their own\nroutes below (`externalPosEnabled`, `acceptanceProfile`, `allowedMccs` are read-only in this\nbody and untouched by it; write them through their own `PATCH` routes).\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"terminalId\": \"A1B2C3D4\",\n  \"name\": \"Till 1\",\n  \"terminalSerialNo\": \"N86-0022014\",\n  \"profile\": {\n    \"magstripeReadCapable\": true,\n    \"EMVReadCapable\": true,\n    \"contactlessReadCapable\": true,\n    \"keyEntryCapable\": false,\n    \"OCRReadCapable\": false,\n    \"QRReadCapable\": false,\n    \"BarcodeReadCapable\": false,\n    \"partialAuthorizationCapable\": false,\n    \"mPOS\": false,\n    \"attended\": true,\n    \"purchaseAmountOnlyApproval\": true,\n    \"pinEntry\": true,\n    \"maxPINCharacters\": 4,\n    \"outputCapability\": \"PRINTING_AND_DISPLAY\",\n    \"TleCompliant\": true,\n    \"UkptDukptCompliant\": true,\n    \"singleTapCapable\": true,\n    \"terminalLocation\": \"ON_PREMISES\",\n    \"catLevel\": \"NOT_CAT\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Rename a terminal",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. A blank name clears it back to `null`.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Till 2\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Remove a terminal",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN` only. Deassociates the terminal from its location and clears its active device binding."
+              }
+            },
+            {
+              "name": "Move a terminal to another location",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/location",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                    "location"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. The destination must be another location under the same account.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"targetLocationId\": \"0198f5a3-6d12-7e40-8c61-2b9f3a7d5e91\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Turn cloud POS on or off for a terminal",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/external-pos",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                    "external-pos"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface —\nthe same predicate as **Terminal settings**, because this is a per-terminal payment setting\nrather than a fact about the device record. `POST /pos-transactions` against this terminal\nis refused with `EXTERNAL_POS_DISABLED` until it is turned on here. The change reaches an\nalready-activated device promptly, over the same sync path used for any other setting\nchange.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"enabled\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Override the acceptance profile for one terminal",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/acceptance-profile",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                    "acceptance-profile"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface.\n`null` clears the override so the terminal inherits its location's profile again — the\ncomposed value a device reads is `terminal ?? location ?? RETAIL`. Setting `EV_CHARGING`\nonly names the kind of acceptance point the terminal stands at; it does not by itself make\n`chargingSessionId` required on `POST /pos-transactions` — the terminal owns that refusal,\nand `txPreAuth`/`txCapture` must also be enabled (see **Terminal settings**) for the\ncharging lifecycle to run at all.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"acceptanceProfile\": \"EV_CHARGING\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Replace a terminal's allowed merchant category codes",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminals/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5/allowed-mccs",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminals",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b5",
+                    "allowed-mccs"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` on the terminal settings surface.\nReplaces the whole list — not a delta. An empty (or omitted) list removes the terminal's own\nrows so it inherits its location's list again; the composed value is\n`terminal ?? location ?? account`, most-specific-wins. Your account's own MCC is always\npermitted and must not be listed here.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"allowedMccs\": [\n    \"7542\",\n    \"5542\"\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Mint an activation code for a new device at this location",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/activate-device",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "activate-device"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. Generates a fresh 6-digit code on\nevery call — there is no code pool to draw from. Give the code to the device being set up;\nit expires in 15 minutes.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Terminal settings",
+          "item": [
+            {
+              "name": "Get account-level terminal settings",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "terminal-settings"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last reads\nthe account-wide document their location inherits from; it does not admit a `PUT` on this\nroute. `STORE_MANAGER` here means a person signed in to Barracuda for one location, not an\nAPI key; use an Operations key. `404` until a first location has been created under the\naccount — the first location write seeds this document with sensible defaults for its\ncountry.\n"
+              }
+            },
+            {
+              "name": "Replace account-level terminal settings",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/terminal-settings",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "terminal-settings"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN` or `OPERATIONS` — a store manager can't change account-wide settings\nand gets `403`. Full replacement, upserting the document if it does not exist yet. There is\nno shared terminal credential here — no admin\npassword, no supervisor PIN; those are per operator, on the terminal-user routes this\ndocument does not cover. `countryCode` must be ISO 3166-1 alpha-2, `currencyCode` ISO 4217\nalpha-3, and `defaultLanguage` a BCP 47 language-region tag naming a known language and\nregion (e.g. `en-IE`, not a bare `en`).\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"defaultLanguage\": \"en-IE\",\n  \"countryCode\": \"IE\",\n  \"currencyCode\": \"EUR\",\n  \"receiptHeader\": \"Ada Coffee\",\n  \"receiptFooter\": \"Thank you for shopping with us\",\n  \"transactionTimeout\": 60,\n  \"maxPinLength\": 4,\n  \"maxCashbackAmount\": 5000,\n  \"minPurchaseAmount\": 100,\n  \"minHoldAmount\": 500,\n  \"captureDelay\": 0,\n  \"tipsEnabled\": true,\n  \"tipPresets\": \"10,15,20\",\n  \"cashbackEnabled\": false,\n  \"randomizePinPad\": true,\n  \"contactlessLimitNoCdcvm\": \"5000\",\n  \"cvmRequiredLimit\": \"10000\",\n  \"txPurchase\": true,\n  \"txReverse\": true,\n  \"txTips\": true,\n  \"txRefund\": true,\n  \"txBalance\": false,\n  \"txPreAuth\": true,\n  \"txCapture\": true,\n  \"txVerification\": false,\n  \"txCashback\": false,\n  \"txMoto\": false,\n  \"schemeVisa\": true,\n  \"schemeMastercard\": true,\n  \"schemeUnionpay\": false,\n  \"schemeAmex\": true,\n  \"timezone\": \"Europe/Dublin\",\n  \"dateFormat\": \"DD/MM/YYYY\",\n  \"timeFormat\": \"HH:mm\",\n  \"datetimeFormat\": \"DD/MM/YYYY HH:mm\",\n  \"use24HourFormat\": true,\n  \"statisticsReportsPerDay\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Get a location's terminal-setting overrides",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminal-settings"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER` — the last means\na person signed in to Barracuda for one location, not an API key; use an Operations key. Only\nthe fields this location overrides — every other field composes from the account defaults\nabove.\n"
+              }
+            },
+            {
+              "name": "Update a location's terminal-setting overrides",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminal-settings"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in\nto Barracuda for one location, not an API key; use an Operations key. Sparse: a field left\nout of the body is untouched, an explicit `null` clears the override so the location\ninherits the account default again. `allowedMccs` is the one field with three states rather than two: omit it to\nleave the location's own list untouched, send `[]` or `null` to delete it and inherit again,\nor send a list to replace it whole. `acceptanceProfile` has no account-level default above\nit — unset at both the location and the terminal composes to `RETAIL`. The same bounds as\n`PUT` above apply to `countryCode`, `currencyCode` and `defaultLanguage` when present.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"receiptFooter\": \"Thank you for shopping with us on Grafton Street\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Remove a location's terminal-setting overrides",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-settings",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminal-settings"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER` — the last means a person signed in\nto Barracuda for one location, not an API key; use an Operations key. The location reverts\nto the account defaults, including its allowed-MCC list — once this call succeeds, `GET` on\nthis route is a `404` again.\n"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Terminal users",
+          "item": [
+            {
+              "name": "List a location's terminal users",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminal-users"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS`, `RISK`, `DEVELOPER` or `STORE_MANAGER`. A store manager\nsees only the location their own grant names — that role means a person signed in to\nBarracuda for one location, not an API key; use an Operations key. Every operator on record\nat the location, including the PIN itself — there is no masked variant of this read.\n"
+              }
+            },
+            {
+              "name": "Replace a location's terminal users",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Api-Key",
+                    "value": "{{apiKey}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{apiUrl}}/accounts/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4/locations/0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3/terminal-users",
+                  "host": [
+                    "{{apiUrl}}"
+                  ],
+                  "path": [
+                    "accounts",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b4",
+                    "locations",
+                    "0198e0c1-4f2a-7c31-9a44-6b21f0f1a2b3",
+                    "terminal-users"
+                  ],
+                  "query": []
+                },
+                "description": "Requires role `ADMIN`, `OPERATIONS` or `STORE_MANAGER`. A store manager may only change the\nlocation their own grant names — that role means a person signed in to Barracuda for one\nlocation, not an API key; use an Operations key. Replaces the whole list — not a delta. Send\nan empty array to remove every operator; an absent body is refused, so a truncated request\ncannot silently lock the location's terminals out of every operator.\n\nEach entry: `displayName`, `role` (`supervisor` or `cashier`) and `pin` (exactly 4 digits)\nare required. `id` and `userId` are optional — an id is generated when omitted, and `userId`\ndefaults to that id when left out; both must be unique within the list. `active` defaults to\n`true` when omitted.\n",
+                "body": {
+                  "mode": "raw",
+                  "raw": "[\n  {\n    \"userId\": \"jane\",\n    \"displayName\": \"Jane\",\n    \"role\": \"supervisor\",\n    \"pin\": \"1234\",\n    \"active\": true\n  },\n  {\n    \"userId\": \"sam\",\n    \"displayName\": \"Sam\",\n    \"role\": \"cashier\",\n    \"pin\": \"5678\",\n    \"active\": true\n  }\n]",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

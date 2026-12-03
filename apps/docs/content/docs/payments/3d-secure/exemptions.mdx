@@ -1,0 +1,93 @@
+---
+title: "SCA exemptions"
+description: "What each SCA exemption means, when VINR claims it for you, and when you have to claim it yourself."
+status: verified
+source: "https://docs.vinr.com/docs/payments/3d-secure/exemptions"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+An SCA exemption lets the issuer skip the 3DS challenge for a transaction. The scheme must consider
+the transaction low-risk enough not to need it. VINR computes and requests most exemptions for you
+automatically on a normal authorization. A couple apply only when you pass through an authentication
+result you obtained yourself. Either way, you see the result the same way. You get a frictionless
+outcome or, if the issuer disagrees, a challenge.
+
+## `lowValue`
+
+VINR requests this automatically for a card-not-present e-commerce authorization under the scheme's
+regulatory low-value threshold. You don't set it yourself when VINR runs 3DS. VINR computes it from
+the transaction amount at authorization time. It appears on `authentication.exemption` only when you
+claim it on an authentication you ran outside VINR. See
+[Use your own 3DS provider](/docs/payments/3d-secure/own-3ds).
+
+## `tra` (Transaction Risk Analysis)
+
+VINR requests this automatically when its own risk engine scores a card-not-present e-commerce
+authorization as low-risk enough to qualify. You don't request it. It follows from the risk
+score, not from anything you send.
+
+## `scp` (Secure Corporate Payment)
+
+This exemption is for a payment on a virtual or lodged corporate card. The payment originates in an
+access-controlled corporate purchasing or travel-management system. VINR doesn't compute or request
+this exemption automatically today. Set `exemption: "scp"` on an `authentication.type: external`
+result only if you obtained SCP treatment yourself and are passing it through.
+
+## `trusted` (Trusted beneficiary)
+
+The issuer grants this when the cardholder has whitelisted your business with their issuing bank.
+Only the issuer can grant it. VINR doesn't request it on your behalf automatically today. Set
+`exemption: "trusted"` only when you pass through an authentication result that already carries
+this exemption.
+
+## `delegated` (Delegated authentication)
+
+This exemption is for a network token whose issuing wallet performed the cardholder authentication
+itself. VINR doesn't run a 3DS session. For the exact request shape, see [Visa Delegated
+Authentication](/docs/payments/3d-secure/own-3ds#visa-delegated-authentication).
+
+## Subsequent merchant-initiated and recurring charges
+
+A merchant-initiated or recurring charge that follows an authenticated initial transaction is
+exempt from SCA outright. You don't set any exemption value. See [Merchant-initiated
+charges](/docs/payments/scenarios/merchant-initiated) and [Recurring payments](/docs/payments/scenarios/recurring).
+This mechanism is separate from the five exemptions above. The transaction type and payment
+initiator you already declared drive it, not an `exemption` field.
+
+## Browser data
+
+Send `browserData` on every card-not-present authorization you can. Of everything you control, it
+does the most to get you a frictionless outcome instead of a challenge. This holds for both
+VINR-run 3DS and your own external 3DS:
+
+- **browserData.acceptHeader** `string` — The browser's `Accept` header value.
+- **browserData.userAgent** `string` — The browser's `User-Agent` string.
+- **browserData.acceptLanguage** `string` — The browser's `Accept-Language` header value.
+- **browserData.browserLanguage** `string` — The browser's configured language, e.g. `en-US`.
+- **browserData.screenHeight** `string` — Screen height in pixels.
+- **browserData.screenWidth** `string` — Screen width in pixels.
+- **browserData.colorDepth** `string` — Screen color depth in bits.
+- **browserData.timeZone** `string` — Browser timezone offset from UTC, in minutes.
+- **browserData.javaEnabled** `boolean` — Whether Java is enabled in the browser.
+- **browserData.javaScriptEnabled** `boolean` — Whether JavaScript is enabled in the browser.
+- **browserData.ipAddress** `string` — The cardholder's IP address, as seen by your own server.
+- **browserData.notificationURL** `string` — URL the ACS notifies after the cardholder completes (or abandons) a challenge.
+- **browserData.challengeWindowSize** `string` — EMV 3DS challenge window size code your page can render. Codes run from `01` (250×400) through `05`
+  (full screen). The default is `03` when you omit it. See [Challenge window sizes](/docs/payments/3d-secure/handle-a-challenge#challenge-window-sizes).
+
+VINR falls back to conservative defaults for any field you omit. This lowers your odds of a
+frictionless outcome, but it doesn't fail the request.
+
+## Next steps
+
+<Cards>
+<Card title="Payment methods" href="/docs/payments/payment-methods/cards">Cards, Google Pay, Apple Pay and Click to Pay.</Card>
+</Cards>
+
+## Related
+
+<Cards>
+<Card title="Authorize now, capture later" href="/docs/payments/scenarios/capture">Hold an amount now and take it once the exemption is confirmed.</Card>
+</Cards>

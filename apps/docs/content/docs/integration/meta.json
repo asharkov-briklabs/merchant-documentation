@@ -1,6 +1,0 @@
-{
-  "root": true,
-  "title": "Integration",
-  "icon": "Blocks",
-  "pages": ["index", "integration-models", "checkout", "elements", "advanced-flow", "mobile-sdks", "webhooks", "testing"]
-}

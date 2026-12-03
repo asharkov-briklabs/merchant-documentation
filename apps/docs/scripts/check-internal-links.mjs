@@ -133,6 +133,23 @@ for (const [, source, destination] of configText.matchAll(REDIRECT_PAIR_RE)) {
   redirectBroken.push({ source, destination });
 }
 
+// A redirect whose source is a live page hides that page (the redirect wins). Fail on any.
+{
+  const map = JSON.parse(readFileSync(join(ROOT, "lib", "restructure-redirects.json"), "utf8"));
+  const shadowed = Object.keys(map).filter((src) => {
+    if (!src.startsWith("/docs/")) return false;
+    const base = join(CONTENT_DIR, ...src.slice("/docs/".length).split("/"));
+    try { statSync(base + ".mdx"); return true; } catch {}
+    try { statSync(join(base, "index.mdx")); return true; } catch {}
+    return false;
+  });
+  if (shadowed.length) {
+    console.error(`✖ restructure-redirects.json redirects away from live pages: ${shadowed.join(", ")}`);
+    process.exit(1);
+  }
+  console.log("✔ no redirect hides a live page");
+}
+
 const totalBroken = broken.size + mdxBroken.size + navBroken.length + redirectBroken.length;
 
 if (totalBroken === 0) {
@@ -183,3 +200,4 @@ console.error(
     "and not derived from the content tree — this guard is the only thing catching the drift."
 );
 process.exit(1);
+

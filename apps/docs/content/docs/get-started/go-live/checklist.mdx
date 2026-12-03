@@ -1,0 +1,177 @@
+---
+title: "Go-live checklist"
+description: "What to check before you move from sandbox to live."
+status: verified
+source: "https://docs.vinr.com/docs/get-started/go-live/checklist"
+lastUpdated: "2026-09-25"
+priority: "P0"
+pageType: guide
+---
+
+Run through this before you switch your integration over to your live key. For an in-person
+integration, run through it before you point it at a terminal taking real payments. Each item links to where it's
+explained in full.
+
+## Common
+
+- Your live API key lives in server-side configuration only. It's never in a browser bundle, a
+  mobile app, a till application's client code, or a log. See
+  [API keys and environments](/docs/developers/api-keys).
+- Your live key was created with the narrowest role your integration actually calls. That's
+  Developer for online payments alone, or Operations if it also takes in-person payments or
+  issues refunds. See [Choose a role](/docs/developers/api-keys#choose-a-role).
+- You never fulfil an order from a client-side signal alone. Every integration below has its
+  own server-side call to confirm what actually happened before you act on it.
+- Your code handles every response-code range, not just approvals. On the Payments API: `2xxx` approved, `3xxx`
+  soft decline, `4xxx` risk decline, `5xxx` hard decline, `6xxx` strong customer authentication,
+  `7xxx` processor error. On the Checkout API: real HTTP status + `error.code`. See [Response codes](/docs/developers/response-codes).
+
+## Hosted checkout
+
+- You verify the outcome with [`getSessionResult`](/api-reference/sessions#get-the-outcome-of-a-completed-session)
+  from your server before fulfilling the order. Never rely on the browser redirect alone. See
+  [Quickstart](/docs/payments/checkout).
+- You never trust the `amount` in the `successUrl` query string. It's what the page displayed,
+  not what the result call confirms was charged.
+- `successUrl` and `cancelUrl` are on your own domain, over HTTPS. Hosted checkout only
+  redirects to `http:`/`https:` URLs. It requires `https:` once your checkout page itself is
+  served over HTTPS, which live checkout always is.
+- You store each payment's `transactionRef` from the session result. It's the handle to
+  capture a hold, reverse or refund the payment later. See
+  [Refunds](/docs/payments/operations/refunds) and
+  [Authorize now, capture later](/docs/payments/scenarios/capture#hold-a-checkout-payment).
+- If you set `captureMethod` to hold payments, pre-authorizations are enabled on your live
+  account. You capture or reverse every hold before its `authorization.expiresAt`.
+- If you save cards, you read the token with your API key from the session result. The token is never
+  shown to the browser. Your customers expect the 3-D Secure challenge a save always runs.
+  See [Save a card](/docs/payments/scenarios/save-a-card#save-a-card-at-checkout).
+- You've tested the 3DS **challenge** path, not only frictionless authentication. Hosted
+  checkout runs the whole challenge itself and needs nothing from you. See
+  [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge) and
+  [Testing](/docs/developers/testing).
+- Nothing to build for idempotency. The hosted checkout page submits the payment itself. It
+  genuinely dedupes a doubled click or page retry on its own `Idempotency-Key`. See
+  [Idempotency](/docs/developers/idempotency).
+
+## Elements
+
+- You verify the outcome from your own server. Use the `process` response, or `GET /checkout/intent/{id}`
+  (`status` and `lastAttempt`) for a payment that went through a challenge. After a page reload, you
+  read the intent you already created before showing a result or creating another one.
+- You store each payment's `transactionRef` from the `process` response or the intent read.
+  It's the handle to capture a hold, reverse or refund the payment later. See
+  [Refunds](/docs/payments/operations/refunds) and
+  [Authorize now, capture later](/docs/payments/scenarios/capture#hold-a-checkout-payment).
+- You've tested the 3DS **challenge** path, not only frictionless authentication. Elements
+  needs your own code to show the challenge and to read the intent until it is final. Optionally, your code can
+  call [`confirmPaymentIntent`](/api-reference/payment-intents#confirm-an-intent-payment-after-a-3ds-challenge) for an immediate result. See
+  [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge) and
+  [Testing](/docs/developers/testing).
+- `allowedOrigins` on your `VinrSDK` instance lists every origin your page is actually served
+  from (each environment, each custom domain). Elements validates the parent page's origin
+  before it will exchange messages with it.
+- Your page's own Content-Security-Policy allows the Elements iframe origin. Add
+  `frame-src https://elements.vinr.com`. Without it, browsers block the iframe outright, before
+  Elements' own origin checks ever run. See [Security](/docs/developers/security).
+- [`processPaymentIntent`](/api-reference/payment-intents#submit-a-payment-method-for-this-intent) has no idempotency
+  guard at all. Disable the pay button once `submit()` fires. Don't call `.../process`
+  again until you have a result. That way a doubled click or a retried network call can't authorize
+  the card twice. See [Idempotency](/docs/developers/idempotency).
+
+## Direct API
+
+- You verify every payment's outcome from the Payments API response itself. You never fulfil
+  an order from a client-side signal alone.
+- You store `transactionRef` from every response. It's the only handle you have for a later
+  capture, refund or lookup.
+- You've tested the 3DS **challenge** path, not only frictionless authentication. The Payments
+  API needs your own code to show the challenge and call
+  [`continueThreeDSTransaction`](/api-reference/3d-secure#continue-a-transaction-after-a-3ds-challenge). See
+  [Handle a challenge](/docs/payments/3d-secure/handle-a-challenge) and
+  [Testing](/docs/developers/testing).
+- Treat every call as **not safely retryable** on a timeout or a dropped connection. An
+  identical retry, `Idempotency-Key` or not, is processed as a new attempt, not replayed.
+  Recover deliberately instead of resubmitting: see [Idempotency](/docs/developers/idempotency).
+
+## Apple Pay
+
+- If you only offer Apple Pay through [hosted checkout](/docs/payments/checkout),
+  there's nothing to do. The domain Apple validates against is `checkout.vinr.com`, not yours.
+- If you build your own Apple Pay button for [Elements](/docs/payments/elements), contact
+  [VINR support](https://support.vinr.com) before you go live. Ask them to add your page's own domain to VINR's Apple Pay
+  merchant identity. Merchant validation fails for an unregistered domain.
+  See [Apple Pay](/docs/payments/payment-methods/apple-pay).
+
+## In-person payments
+
+<Callout type="warn">
+VINR's in-person sandbox (`https://api.sandbox.vinr.com`) isn't available yet. Until it opens, test
+against the live host with a terminal set aside for it. These are **real transactions** on real cards. Use your own card, keep amounts low, and [refund](/docs/payments/in-person/cloud-pos/refunds) each one afterwards. Never test against a terminal that's also
+taking real customer payments.
+</Callout>
+
+### Get test terminals
+
+[Contact VINR support](https://support.vinr.com) to arrange terminals for testing. This is the way
+to exercise the full flow before the sandbox is
+available: a real card presented at a real device.
+
+### Keys and roles
+
+- Your Cloud POS key is **Operations** or **Admin** role, not **Developer**. A Developer-role
+  key can read POS transactions back but can't create one. `POST /pos-transactions` answers
+  `403` regardless of it carrying the management surface. See
+  [Take a payment from your POS](/docs/payments/in-person/cloud-pos).
+- The key lives in server-side configuration only, the same as any other API credential. It's never
+  in the till application's client bundle or a log line.
+
+### Terminal setup
+
+- Every terminal you'll drive is [activated](/docs/payments/in-person/setup/activate), with an active
+  device bound to it.
+- [External POS control is turned on](/docs/payments/in-person/setup/settings) for each of those
+  terminals. `POST /pos-transactions` against one that isn't refuses with
+  `EXTERNAL_POS_DISABLED`.
+- If you're taking EV charging payments, the terminal's acceptance profile is `EV_CHARGING`.
+  `PREAUTH`/`CAPTURE` are enabled for it. See
+  [EV charging sessions](/docs/payments/in-person/cloud-pos/ev-charging).
+
+### Idempotency
+
+- `requestId` is stable per logical transaction on your side. A retry after a timeout or a
+  dropped connection is then a safe retry and not a second charge. See
+  [Idempotency and retries](/docs/payments/in-person/cloud-pos/idempotency).
+- You store the response's `id` against your own order. It's what you poll or look up with,
+  and it isn't the same value as your `requestId`.
+
+### Statuses
+
+- Your integration handles every `status` value, not just `ANSWERED`. A hold-open reply can
+  come back `DISPATCHED` or `IN_PROGRESS` at its deadline. That isn't a failure: you keep waiting
+  or polling. See [Statuses and refusals](/docs/payments/in-person/cloud-pos/statuses).
+- `EXPIRED` and `UNKNOWN` are handled differently, and `UNKNOWN` is never silently retried.
+
+### Callbacks (if you're using them)
+
+- You verify `X-Brik-Signature` over the **raw** request body before trusting a callback, and
+  reject one outside your tolerance window. See
+  [Verify callbacks](/docs/payments/in-person/cloud-pos/callbacks).
+- Your callback handler is idempotent on `requestId`. A redelivered or corrected callback for
+  one you've already processed is a no-op, not a new transaction.
+- You've confirmed with your integration contact that callback delivery is enabled on the
+  environment you're targeting. A `callbackUrl` sent where it isn't comes back `503`
+  (`CALLBACKS_NOT_CONFIGURED`) rather than silently never delivering.
+
+### Network, if you're also using the local integration
+
+- The [local (LAN) integration](/docs/payments/in-person/local) runs over a plain, unauthenticated local
+  connection to the terminal. Only run it on a network you trust and that customer or public
+  traffic can't reach. It's a different integration path from Cloud POS. See
+  [Choose your in-person integration](/docs/payments/in-person/choose-integration) if you're deciding
+  between the two.
+
+## Next steps
+
+<Cards>
+<Card title="Security" href="/docs/developers/security">keep your API key and card data safe once you're live.</Card>
+</Cards>

@@ -1,0 +1,1522 @@
+openapi: 3.1.0
+info:
+  title: Vinr Payments API
+  version: "1.0.0"
+  description: |
+    Server-to-server payment processing: authorizations, captures, reversals, refunds, updates,
+    additional charges, subscriptions, verification and stored-card tokens. Call this API only
+    from your own backend — every request carries your secret API key.
+
+    **Every processed transaction returns HTTP 200**, whether the card issuer approved or
+    declined it. The outcome is the numeric `code` in the response body: `2xxx` approved,
+    `3xxx` soft decline, `4xxx` risk decline, `5xxx` hard decline, `6xxx` strong customer
+    authentication (`6000` is a 3-D Secure challenge), `7xxx` processor/format error. HTTP 400 is
+    reserved for requests Vinr could not even attempt to process (a missing field, a malformed
+    value); HTTP 401 means the `X-Api-Key` header was missing or not recognized.
+
+    If you are building a browser checkout instead of calling this API directly from your
+    server, see the **Checkout API** (`checkout.yaml`).
+  contact:
+    name: Vinr support
+    url: https://support.vinr.com
+servers:
+  - url: https://edge.vinr.com
+    description: Live
+  - url: https://edge.sandbox.vinr.com
+    description: Sandbox — not available yet, coming soon
+
+security:
+  - apiKey: []
+
+tags:
+  - name: Authorize
+    description: Create and adjust authorizations.
+  - name: Capture
+    description: Take the reserved funds and move them from the issuing to the acquiring bank.
+  - name: Cancel & reverse
+    description: Release funds that were reserved but not (yet) captured.
+  - name: Refunds
+    description: Return funds to the cardholder after a transaction has been captured.
+  - name: Adjust authorizations
+    description: Increment, reauthorize or resize a preauthorization before it is captured.
+  - name: Additional charges
+    description: Industry-practice merchant-initiated charges against a past transaction (no-show, delayed charge).
+  - name: Stored credentials & recurring
+    description: Subscriptions and other merchant- or customer-initiated transactions against a saved card, plus token cleanup.
+  - name: 3-D Secure
+    description: Resume a transaction after a 3DS challenge.
+  - name: Verification
+    description: Verify cardholder data (card, address, CVV) without moving money.
+
+paths:
+  /payments/authorization:
+    post:
+      operationId: createAuthorization
+      tags: [Authorize]
+      summary: Create an authorization
+      description: |
+        The entry point for most payments. Reserves the payment amount on the cardholder's
+        account. By default the authorization is captured automatically in Brik's normal
+        processing cycle — set `processing.capture` to `false` to capture it yourself later
+        (see **Capture**), or `processing.preauth` to `true` if you don't yet know the final
+        amount and want to increment it before capturing.
+
+        If the issuer or scheme requires 3-D Secure, this call returns a
+        `ThreeDSChallengeResponse` (`code` `6000`) instead of the usual outcome. Run the
+        challenge in the cardholder's browser and then call
+        `POST /payments/{transactionRef}/continue` with the result.
+
+        Set `processing.saveCard` to `true` to save the card as a token for later use — see
+        **Stored credentials & recurring**.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizationRequest'
+            examples:
+              cardAuthorization:
+                summary: Card-not-present authorization, auto-capture
+                value:
+                  amount: { value: 1999, currency: "USD" }
+                  method:
+                    card: { pan: "4761739001011133", expiry: "2712", cvv2: "737" }
+                  purchaseDetails: { description: "Order #10293" }
+      responses:
+        "200":
+          description: |
+            The transaction was processed. Inspect `code`: `2xxx` is approved, anything else is a
+            decline or an error the issuer/scheme returned. A `code` of `6000` means the response
+            body is a `ThreeDSChallengeResponse` instead of an `AuthorizationResponse`.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthorizationResponse'
+                  - $ref: '#/components/schemas/ThreeDSChallengeResponse'
+              examples:
+                approved:
+                  summary: Approved
+                  value:
+                    responseTime: "2026-09-24T10:15:30"
+                    transactionRef: "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+                    code: "2000"
+                    message: "Approved"
+                    rrn: "123456789012"
+                    amount: { value: 1999, currency: "USD" }
+                    details: { authIdentCode: "123456" }
+                challenge:
+                  summary: 3DS challenge required
+                  value:
+                    responseTime: "2026-09-24T10:15:30"
+                    transactionRef: "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+                    code: "6000"
+                    message: "Challenge Required by 3DS server"
+                    challenge:
+                      challengeUrl: "https://acs.example.com/challenge"
+                      threeDSServerTransID: "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+                      acsTransID: "8f1a2b3c-4d5e-6f7a-9c2a-1f2b3c4d5e6f"
+                      messageVersion: "2.2.0"
+                      challengeWindowSize: "03"
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/increment:
+    post:
+      operationId: incrementAuthorization
+      tags: [Adjust authorizations]
+      summary: Increment an authorization
+      description: |
+        Increases the authorized amount of a preauthorization (`processing.preauth: true` on the
+        original `POST /payments/authorization` call). Only valid while the authorization is
+        still open — before it has been captured or reversed.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizationIncrementRequest'
+            examples:
+              increment:
+                value:
+                  amount: { value: 500, currency: "USD" }
+      responses:
+        "200":
+          description: The increment was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/reauthorize:
+    post:
+      operationId: reauthorizeTransaction
+      tags: [Adjust authorizations]
+      summary: Reauthorize (chargeback-protection period extension)
+      description: |
+        Use when fulfillment of the order extends beyond the authorization validity window the
+        scheme allows, so the authorization stays valid for chargeback protection. Valid for any
+        open authorization, including a preauthorization not yet incremented; not valid for a
+        non-payment transaction or an increment itself.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReauthorizationRequest'
+            examples:
+              reauthorize:
+                summary: Empty body is valid
+                value: {}
+      responses:
+        "200":
+          description: The reauthorization was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/continue:
+    post:
+      operationId: continueThreeDSTransaction
+      tags: [3-D Secure]
+      summary: Continue a transaction after a 3DS challenge
+      description: |
+        Call this once the cardholder has completed a 3-D Secure challenge (`code` `6000`
+        response from `POST /payments/authorization` or `POST /payments/subscription`),
+        supplying the same `threeDSServerTransID` the challenge response carried. Vinr resumes
+        the original authorization with the authentication result.
+
+        A challenge left unfinished past its window (30 minutes) expires, and a later call is declined with `6003`; nothing is sent to
+        the card scheme. Repeating the call after the payment finished returns the original outcome
+        again, and a call that races another one in flight is answered with `7090`.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Continue3DSRequest'
+            examples:
+              continue:
+                value:
+                  authentication:
+                    type: internal
+                    threeDSServerTransID: "3d5a7f5e-2b3c-4d5e-8f1a-2b3c4d5e6f7a"
+      responses:
+        "200":
+          description: |
+            The resumed transaction was processed; inspect `code`. In rare cases the scheme
+            issues a second challenge, in which case the body is again a
+            `ThreeDSChallengeResponse`.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthorizationResponse'
+                  - $ref: '#/components/schemas/ThreeDSChallengeResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/capture:
+    post:
+      operationId: captureAuthorization
+      tags: [Capture]
+      summary: Capture an authorization
+      description: |
+        Only valid after `POST /payments/authorization` with `processing.capture: false`.
+        Captures the full authorized amount when no `amount` is given, or a partial amount
+        otherwise — partial capture is supported. Send `options` with a
+        `sequenceNumber`/`totalCount` when the amount is captured across several shipments; every
+        capture request after the first multi-clearing one must keep using `options`.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureRequest'
+            examples:
+              fullCapture:
+                summary: Full capture (no body needed)
+                value: {}
+              partialCapture:
+                summary: Partial capture
+                value:
+                  amount: { value: 1000, currency: "USD" }
+      responses:
+        "200":
+          description: |
+            The capture was processed. A successful capture returns a `CaptureSuccessResponse`
+            (`code` `2001`); a capture that could not be performed (wrong state, invalid amount,
+            capture already in progress) returns an `AuthorizationResponse`-shaped error instead,
+            with a `7xxx` code and a human-readable `additionalDetails`.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/CaptureSuccessResponse'
+                  - $ref: '#/components/schemas/AuthorizationResponse'
+              examples:
+                captured:
+                  value:
+                    responseTime: "2026-09-24T10:20:00"
+                    transactionRef: "018f1e2b-8b3a-7c3e-9c2a-1f2b3c4d5e6f"
+                    code: "2001"
+                    message: "Capture Approved"
+                    amount: { value: 1999, currency: "USD" }
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/refund:
+    post:
+      operationId: refundTransaction
+      tags: [Refunds]
+      summary: Refund a payment
+      description: |
+        Only after the referenced authorization has been captured. A refund — partial or full —
+        moves funds back from the merchant's bank to the issuing bank. The refund amount can
+        never exceed the amount of the original transaction, and only one refund may be pending
+        against a transaction at a time.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+            examples:
+              refund:
+                value:
+                  amount: { value: 1999, currency: "USD" }
+                  method:
+                    card: { pan: "4761739001011133", expiry: "2712" }
+      responses:
+        "200":
+          description: The refund was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/reversal:
+    post:
+      operationId: reverseAuthorization
+      tags: [Cancel & reverse]
+      summary: Reverse (partially or fully) an authorization
+      description: |
+        Only valid before the authorization has been cleared. If `amount` is less than the
+        currently authorized amount, the authorization is partially reversed, leaving an
+        authorization open for the difference; if it matches the full amount, the authorization
+        is fully reversed.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReversalRequest'
+            examples:
+              partialReversal:
+                value:
+                  amount: { value: 500, currency: "USD" }
+      responses:
+        "200":
+          description: The reversal was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/cancel:
+    post:
+      operationId: cancelAuthorization
+      tags: [Cancel & reverse]
+      summary: Cancel (fully reverse) an authorization
+      description: |
+        Fully reverses an authorization for its entire outstanding amount — a shorthand for a
+        full `POST /payments/{transactionRef}/reversal` that takes no body. Not valid once
+        capture has started, and not valid for a multi-clearing (partial-shipment) authorization,
+        which must be reversed via `POST /payments/{transactionRef}/reversal` for the exact
+        remaining amount instead.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      responses:
+        "200":
+          description: The cancellation was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/update:
+    post:
+      operationId: updateAuthorization
+      tags: [Adjust authorizations]
+      summary: Update (resize) a preauthorization
+      description: |
+        Resizes an open preauthorization to a new total amount in one call: send the full new
+        amount and Vinr submits an increment (if it's larger than the original) or a partial
+        reversal (if it's smaller) for you. The new amount must differ from the original.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequest'
+            examples:
+              resize:
+                value:
+                  amount: { value: 2500, currency: "USD" }
+      responses:
+        "200":
+          description: The update was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/charge:
+    post:
+      operationId: chargeAdditionalAmount
+      tags: [Additional charges]
+      summary: Charge an additional amount against a past transaction
+      description: |
+        Industry-specific merchant-initiated transactions billed against a card used in a past
+        transaction, by reference only (no card data is sent). Use `reason: NoShow` to charge a
+        cancellation penalty per your posted policy, or `reason: DelayedCharge` for a supplemental
+        charge after services already billed have been rendered.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeRequest'
+            examples:
+              noShow:
+                value:
+                  amount: { value: 5000, currency: "USD" }
+                  reason: "NoShow"
+      responses:
+        "200":
+          description: The charge was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/subscription:
+    post:
+      operationId: createSubscription
+      tags: [Stored credentials & recurring]
+      summary: Create a subscription (initial charge)
+      description: |
+        Charges the card for the first payment of a recurring contract and stores the token
+        needed for every later charge. Send subsequent charges to
+        `POST /payments/{transactionRef}/subscription`, using the `transactionRef` this call
+        returns. Like a regular authorization, this call can return a 3DS challenge
+        (`code` `6000`); resume it with `POST /payments/{transactionRef}/continue`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionInitialRequest'
+            examples:
+              monthlySubscription:
+                value:
+                  amount: { value: 999, currency: "USD" }
+                  method:
+                    card: { pan: "4761739001011133", expiry: "2712", cvv2: "737" }
+                  contract:
+                    frequency: "monthly"
+                    rule: "max"
+                    amount: { value: 999, currency: "USD" }
+      responses:
+        "200":
+          description: |
+            The initial subscription charge was processed; inspect `code`. A `code` of `6000`
+            means the body is a `ThreeDSChallengeResponse`.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthorizationResponse'
+                  - $ref: '#/components/schemas/ThreeDSChallengeResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{transactionRef}/subscription:
+    post:
+      operationId: chargeSubsequentSubscription
+      tags: [Stored credentials & recurring]
+      summary: Charge a subsequent subscription payment
+      description: |
+        A follow-up charge for an existing subscription, run on your own billing schedule
+        against the `transactionRef` the initial `POST /payments/subscription` call returned. No
+        card data is required; Vinr replays the stored token and the mandate/frequency recorded
+        for the subscription.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionSubsequentRequest'
+            examples:
+              subsequentCharge:
+                value:
+                  amount: { value: 999, currency: "USD" }
+      responses:
+        "200":
+          description: The subsequent charge was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      operationId: unsubscribe
+      tags: [Stored credentials & recurring]
+      summary: Cancel a subscription
+      description: |
+        Cancels the subscription and removes its stored token, so no further
+        `POST /payments/{transactionRef}/subscription` charges can be made against it.
+      parameters:
+        - $ref: '#/components/parameters/TransactionRef'
+      responses:
+        "200":
+          description: The subscription was canceled; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/verification:
+    post:
+      operationId: verifyCardholderData
+      tags: [Verification]
+      summary: Verify cardholder data
+      description: |
+        Sends a zero-amount authorization to the scheme purely to validate the supplied
+        cardholder data, without reserving funds. Provide `billingAddress` to run scheme address
+        verification, a `card.cvv2` to check the security code, or `cardholder.firstName` and
+        `cardholder.lastName` (or `cardholder.cardholderName`) to check the account name. A stored-token payment method cannot be used here — use `card` or
+        `remote`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationRequest'
+            examples:
+              verifyCard:
+                value:
+                  method:
+                    card: { pan: "4761739001011133", expiry: "2712", cvv2: "737" }
+                  billingAddress:
+                    country: "US"
+                    postCode: "10001"
+      responses:
+        "200":
+          description: The verification was processed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  /payments/{tokenValue}/token:
+    delete:
+      operationId: deleteToken
+      tags: [Stored credentials & recurring]
+      summary: Remove a stored token
+      description: |
+        Permanently deletes a token created by an earlier call with `processing.saveCard: true`.
+        The token can no longer be used on `method.token.value` in any request afterwards.
+      parameters:
+        - name: tokenValue
+          in: path
+          required: true
+          description: The token value to remove, as returned in a prior `token.token` response field.
+          schema:
+            type: string
+            maxLength: 64
+            pattern: "^[A-Za-z0-9_-]+$"
+      responses:
+        "200":
+          description: The token was removed; inspect `code` for the outcome.
+          headers:
+            Brik-Trace-Id:
+              $ref: '#/components/headers/BrikTraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        Your secret API key, format `api_` followed by 32 lowercase hex characters. Server-side
+        only — never expose it to a browser or mobile app. Sandbox and live are separate
+        deployments with their own keys, not a key prefix.
+
+  parameters:
+    TransactionRef:
+      name: transactionRef
+      in: path
+      required: true
+      description: The `transactionRef` returned by the call that created the original transaction.
+      schema:
+        type: string
+        format: uuid
+  headers:
+    BrikTraceId:
+      description: Correlation id for this request; include it when contacting [Vinr support](https://support.vinr.com).
+      schema:
+        type: string
+
+  responses:
+    ValidationError:
+      description: The request could not be validated or parsed. No transaction was attempted.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ValidationErrorResponse'
+              - $ref: '#/components/schemas/GenericErrorResponse'
+          examples:
+            fieldError:
+              summary: A single field failed bean validation
+              value: { reason: "Amount is mandatory" }
+            fieldErrors:
+              summary: Multiple fields failed bean validation
+              value: { reasons: ["Amount is mandatory", "Card number is mandatory"] }
+    Unauthorized:
+      description: The `X-Api-Key` header was missing or was not recognized. The response body is empty.
+
+  schemas:
+    TotalAmount:
+      type: object
+      description: An amount in the smallest unit of the given currency (e.g. cents for USD).
+      required: [value, currency]
+      properties:
+        value:
+          type: integer
+          minimum: 0
+          example: 1099
+          description: The amount in minor units (e.g. `1099` is $10.99 for a 2-decimal currency).
+        currency:
+          type: string
+          example: "USD"
+          description: ISO 4217 3-letter currency code.
+
+    PaymentMethod:
+      type: object
+      description: |
+        Exactly one of `card`, `token` or `remote` must be set — there is no `type`
+        discriminator field. Vinr identifies the payment method by which of these three objects
+        is present.
+      oneOf:
+        - required: [card]
+        - required: [token]
+        - required: [remote]
+      properties:
+        card:
+          $ref: '#/components/schemas/CardPaymentMethod'
+        token:
+          $ref: '#/components/schemas/TokenPaymentMethod'
+        remote:
+          $ref: '#/components/schemas/RemotePaymentMethod'
+
+    CardPaymentMethod:
+      type: object
+      description: Raw card data. Use this only from a PCI-scoped server; most integrations should tokenize with Elements instead.
+      required: [pan, expiry]
+      properties:
+        pan:
+          type: string
+          minLength: 12
+          maxLength: 19
+          example: "4761739001011133"
+          description: The card number (PAN), digits only.
+        expiry:
+          type: string
+          minLength: 4
+          maxLength: 4
+          example: "2712"
+          description: Card expiry in `YYMM` format.
+        cvv2:
+          type: string
+          minLength: 3
+          maxLength: 4
+          example: "232"
+          description: Card security code. Omit only when you already verified it out of band.
+
+    TokenPaymentMethod:
+      type: object
+      description: A previously created token, from `token.token` on an earlier `AuthorizationResponse`.
+      properties:
+        value:
+          type: string
+          example: "dx5jaAk333Akom)oAmkf=klasdf!kkam$oAmFkkk93"
+          description: The token value to charge.
+        cvv2:
+          type: string
+          minLength: 3
+          maxLength: 4
+          example: "129"
+          description: |
+            Card security code for this charge, if the cardholder is present and re-entering it.
+            Sending it without `value` is rejected.
+
+    RemotePaymentMethod:
+      type: object
+      description: |
+        A network token from a wallet or remote-commerce program (e.g. Click to Pay), rather than
+        the raw PAN. `token` and `expiry` are both required together when this method initiates a
+        new transaction; they can be omitted only on a subsequent transaction that references a
+        prior one by `transactionRef`.
+      properties:
+        token:
+          type: string
+          example: "5413330089600036"
+          description: The network token (DPAN), in place of a PAN.
+        expiry:
+          type: string
+          example: "2712"
+          description: Token expiry in `YYMM` format.
+        cvv2:
+          type: string
+          minLength: 3
+          maxLength: 4
+          example: "232"
+          description: Dynamic token verification code (Mastercard MDES DTVC / Visa DTVV), if supplied by the wallet.
+        walletId:
+          type: string
+          example: "327"
+          description: Identifier for the wallet or token requestor program.
+        requestorId:
+          type: string
+          example: "50123197928"
+          description: Token requestor ID assigned by the network.
+        acceptorIdentifier:
+          type: string
+          description: Merchant business URL or reverse-domain name shown to the consumer during checkout, for DSRP cryptogram format 3.
+        assuranceMethod:
+          type: string
+          description: The identity/assurance method the wallet used to verify the cardholder before provisioning the token.
+        deviceType:
+          type: string
+          description: The type of device the token is provisioned to.
+        storageTechnology:
+          type: string
+          description: How the token is stored on the consumer's device.
+
+    Cardholder:
+      type: object
+      description: |
+        Optional cardholder identity fields. On a verification, `firstName` and `lastName`, or
+        else `cardholderName`, are the name the issuer's name check compares. On an
+        authorization the name only goes into the 3-D Secure request.
+      properties:
+        cardholderName:
+          type: string
+          example: "John Smith"
+          description: |
+            Name on the card. On a verification and without `lastName`, it is split on spaces and
+            the parts are checked against the issuer's account-name verification. Given
+            `lastName`, it is not split.
+        firstName:
+          type: string
+          maxLength: 35
+          pattern: '.*\S.*'
+          example: "Maria"
+          description: |
+            First name for the issuer's name check, at most 35 characters and not blank. Needs
+            `lastName`.
+        lastName:
+          type: string
+          maxLength: 35
+          pattern: '.*\S.*'
+          example: "de la Cruz"
+          description: |
+            Last name for the issuer's name check, at most 35 characters and not blank, sent
+            whole however many words it has. With `lastName`, the name is sent in these parts and
+            `cardholderName` is not split; without `firstName`, the name is `lastName` alone. On
+            an authorization, `firstName` and `lastName` joined (at most 45 characters) form the
+            3-D Secure cardholder name.
+        email:
+          type: string
+          format: email
+          example: "john.smith@test.com"
+          description: Cardholder email address.
+        phone:
+          type: string
+          example: "+359888123456"
+          description: Cardholder phone number, in E.164-like free text (not validated server-side today).
+
+    CustomerData:
+      type: object
+      description: Links this transaction to one of your own customer records.
+      properties:
+        customerId:
+          type: string
+          format: uuid
+          description: Your customer identifier, echoed back on the transaction record.
+
+    InputAddress:
+      type: object
+      description: A postal address, used for address verification and 3DS.
+      required: [country]
+      properties:
+        country:
+          type: string
+          pattern: "^[A-Z]{2}$"
+          example: "US"
+          description: ISO 3166-1 alpha-2 country code. For `US` and `CA`, `state` must be a valid state/province code for that country.
+        city:
+          type: string
+          example: "New York"
+          description: City.
+        state:
+          type: string
+          example: "NY"
+          description: State or province code; required in practice for `US`/`CA` addresses.
+        postCode:
+          type: string
+          example: "10001"
+          description: Postal or ZIP code.
+        line1:
+          type: string
+          example: "909 Fifth Ave"
+          description: Address line 1.
+        line2:
+          type: string
+          description: Address line 2.
+        line3:
+          type: string
+          description: Address line 3.
+
+    AuthorizationProcessingDetails:
+      type: object
+      description: |
+        Controls capture timing and the interaction model. `extended` cannot be combined with
+        `capture` or `preauth`, and `capture` and `preauth` are mutually exclusive with each
+        other.
+      properties:
+        capture:
+          type: boolean
+          default: true
+          description: Auto-capture this authorization in Brik's normal processing cycle. Set `false` to capture it yourself later.
+        preauth:
+          type: boolean
+          default: false
+          description: Open (estimated-amount) authorization that can be incremented before capture — for hotels, rentals and similar use cases.
+        extended:
+          type: boolean
+          default: false
+          description: Extended authorization with a 30-day extended clearing window; only valid for a cardholder-initiated interaction.
+        datetime:
+          type: string
+          example: "2024-10-01T11:57:37"
+          description: ISO-8601 local transaction date/time to submit to the scheme, if different from now.
+        interaction:
+          $ref: '#/components/schemas/InteractionType'
+        saveCard:
+          type: boolean
+          default: false
+          description: Cardholder has asked to save this card; only valid alongside `method.card` (not `method.token`).
+
+    InteractionType:
+      type: string
+      default: Customer
+      enum: [Customer, CardOnFile, Phone, Mail, BrickMortar, Recurring, Other]
+      description: |
+        How the transaction was initiated: `Customer` is the default cardholder-present or
+        card-not-present flow; `CardOnFile` is a cardholder-initiated stored-credential charge;
+        `Phone`/`Mail` are MOTO; `BrickMortar`, `Recurring` and `Other` are scheme-specific test
+        or edge cases.
+
+    RefundProcessingDetails:
+      type: object
+      properties:
+        capture:
+          type: boolean
+          default: true
+          description: Whether to auto-capture the refund's counterpart transaction record in Brik's normal processing cycle.
+        datetime:
+          type: string
+          example: "2024-10-01T11:57:37"
+          description: ISO-8601 local transaction date/time to submit to the scheme, if different from now.
+
+    CaptureRequestOptions:
+      type: object
+      description: Required only when capturing the same authorization across several shipments (multi-clearing).
+      required: [sequenceNumber, totalCount]
+      properties:
+        sequenceNumber:
+          type: integer
+          minimum: 1
+          description: This capture's position in the sequence, starting at 1 and incrementing by exactly 1 on each subsequent capture.
+        totalCount:
+          type: integer
+          minimum: 1
+          description: Total number of captures you expect to make; must be greater than or equal to `sequenceNumber`.
+
+    PurchaseDetails:
+      type: object
+      properties:
+        identifier:
+          type: string
+          maxLength: 25
+          pattern: "^[A-Za-z0-9]*$"
+          example: "MerchantX"
+          description: Identifier shown to the cardholder at their issuing bank — a recognizable reference to the merchant or the order. Alphanumeric only.
+        description:
+          type: string
+          example: "Order number 12993"
+          description: Free-text order description, visible only in the Brik back office.
+        goodsType:
+          type: string
+          enum: [digital, physical]
+          example: "digital"
+          description: Whether the goods purchased are digital or physical.
+        digitalCurrency:
+          type: string
+          enum: [cbdc, stablecoin, nativeToken, cryptocurrency]
+          example: "stablecoin"
+          description: Set only when the purchase itself is of a digital currency asset.
+
+    Authentication:
+      description: |
+        3DS authentication data, either performed by Brik (`internal`) or performed by you and
+        passed through (`external`). The `type` property is Jackson's own polymorphism
+        discriminator and must be sent alongside whichever shape you use.
+      oneOf:
+        - $ref: '#/components/schemas/InternalAuthentication'
+        - $ref: '#/components/schemas/ExternalAuthentication'
+      discriminator:
+        propertyName: type
+        mapping:
+          internal: '#/components/schemas/InternalAuthentication'
+          external: '#/components/schemas/ExternalAuthentication'
+
+    InternalAuthentication:
+      type: object
+      description: Reference to a 3DS authentication Brik itself ran (the usual case for `POST /payments/{transactionRef}/continue`).
+      required: [type, threeDSServerTransID]
+      properties:
+        type:
+          type: string
+          enum: [internal]
+        threeDSServerTransID:
+          type: string
+          format: uuid
+          description: The 3DS server transaction id from the original challenge response.
+        exemption:
+          $ref: '#/components/schemas/ScaExemption'
+        browserData:
+          $ref: '#/components/schemas/BrowserData'
+
+    ExternalAuthentication:
+      type: object
+      description: A 3DS (or scheme network-token) authentication result you obtained yourself and are passing through to Brik.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [external]
+        eci:
+          type: string
+          minLength: 2
+          maxLength: 2
+          description: Electronic Commerce Indicator from the scheme's authentication response.
+        authenticationValue:
+          type: string
+          minLength: 28
+          maxLength: 28
+          description: CAVV/AAV authentication value from the scheme's authentication response.
+        threeDSServerTransID:
+          type: string
+          format: uuid
+        dsTransID:
+          type: string
+          format: uuid
+          description: Directory Server transaction id.
+        protocolVersion:
+          type: string
+          description: 3DS protocol version used for the authentication.
+        status:
+          type: string
+          description: 3DS transaction status code returned by the ACS/directory server.
+        statusReason:
+          type: string
+          description: Reason code accompanying `status` when authentication was not fully successful.
+        exemption:
+          $ref: '#/components/schemas/ScaExemption'
+        tokenCryptogram:
+          type: string
+          description: UCAF (Mastercard, base64, up to 32 chars) or TAVV (Visa, base64, 40 chars) cryptogram.
+        tokenEMV:
+          type: string
+          description: ICC data (Mastercard only), hex-encoded, up to 512 characters.
+        browserData:
+          $ref: '#/components/schemas/BrowserData'
+
+    ScaExemption:
+      type: string
+      enum: [lowValue, scp, trusted, tra, delegated]
+      description: PSD2 SCA exemption to request/claim for this authentication — low-value, secure corporate payment, trusted beneficiary, transaction-risk-analysis, or delegated authentication.
+
+    BrowserData:
+      type: object
+      description: |
+        Cardholder browser fingerprint, used for 3DS risk-based authentication. Recommended on
+        every card-not-present authorization; Vinr falls back to conservative defaults (and logs
+        a warning) for any field left out, which can reduce approval rates.
+      properties:
+        acceptHeader:
+          type: string
+          description: The browser's `Accept` header value.
+        notificationURL:
+          type: string
+          description: URL the ACS notifies after the cardholder completes (or abandons) the challenge.
+        browserLanguage:
+          type: string
+          description: Browser's configured language, e.g. `en-US`.
+        screenHeight:
+          type: string
+          description: Browser screen height in pixels.
+        screenWidth:
+          type: string
+          description: Browser screen width in pixels.
+        challengeWindowSize:
+          type: string
+          description: EMV 3DS challenge window size code, `01` (250×400) through `05` (full screen).
+        userAgent:
+          type: string
+          description: The browser's `User-Agent` string.
+        colorDepth:
+          type: string
+          description: Browser color depth in bits.
+        timeZone:
+          type: string
+          description: Browser timezone offset from UTC in minutes.
+        ipAddress:
+          type: string
+          description: Cardholder's IP address as seen by your own server.
+        javaEnabled:
+          type: boolean
+          description: Whether Java is enabled in the browser.
+        javaScriptEnabled:
+          type: boolean
+          description: Whether JavaScript is enabled in the browser.
+        acceptLanguage:
+          type: string
+          description: The browser's `Accept-Language` header value.
+
+    RecurringContract:
+      type: object
+      description: The recurring schedule this subscription follows.
+      required: [frequency]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        frequency:
+          $ref: '#/components/schemas/RecurringFrequency'
+        rule:
+          type: string
+          enum: [max, exact, variable]
+          example: "max"
+          description: |
+            How the amount may vary per charge: `max` and `exact` describe a subscription with a
+            fixed or ceiling amount and fixed frequency; `variable` describes a standing order
+            with a variable amount and fixed frequency (e.g. utility bills).
+        endsAt:
+          type: string
+          format: date
+          example: "2024-10-01"
+          description: Date the contract ends, if it is not open-ended.
+
+    RecurringFrequency:
+      type: string
+      enum: [adhoc, daily, weekly, biWeekly, monthly, quarterly, halfYearly, yearly]
+      example: "monthly"
+      description: How often subsequent charges are expected against this subscription.
+
+    AuthorizationRequest:
+      type: object
+      required: [amount, method]
+      properties:
+        processing:
+          $ref: '#/components/schemas/AuthorizationProcessingDetails'
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        billingAddress:
+          $ref: '#/components/schemas/InputAddress'
+        shippingAddress:
+          $ref: '#/components/schemas/InputAddress'
+          description: |
+            When omitted, Vinr tells the issuer the shipping address matches billing but does
+            not copy `billingAddress` field values across. Send it explicitly whenever it's
+            known and different, for a more accurate 3DS risk assessment on a card-not-present
+            transaction.
+        cardholder:
+          $ref: '#/components/schemas/Cardholder'
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        purchaseDetails:
+          $ref: '#/components/schemas/PurchaseDetails'
+        authentication:
+          $ref: '#/components/schemas/Authentication'
+        mcc:
+          type: string
+          pattern: "^[0-9]{4}$"
+          example: "0742"
+          description: Merchant category code to submit for this transaction, if different from your account's default.
+        customer:
+          $ref: '#/components/schemas/CustomerData'
+
+    AuthorizationIncrementRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+
+    ReauthorizationRequest:
+      type: object
+      description: Currently carries no fields; send an empty JSON object.
+
+    Continue3DSRequest:
+      type: object
+      required: [authentication]
+      properties:
+        authentication:
+          $ref: '#/components/schemas/Authentication'
+
+    CaptureRequest:
+      type: object
+      description: Omit entirely (or send `{}`) to capture the full authorized amount.
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        options:
+          $ref: '#/components/schemas/CaptureRequestOptions'
+
+    RefundRequest:
+      type: object
+      required: [amount, method]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        processing:
+          $ref: '#/components/schemas/RefundProcessingDetails'
+        mcc:
+          type: string
+          pattern: "^[0-9]{4}$"
+          example: "0742"
+          description: Merchant category code to submit for this transaction, if different from your account's default.
+
+    ReversalRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+
+    UpdateRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+          description: The new total authorized amount; must differ from the current one.
+
+    ChargeRequest:
+      type: object
+      required: [amount, reason]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        reason:
+          type: string
+          enum: [NoShow, DelayedCharge]
+          description: Why this additional charge is being made.
+        mcc:
+          type: string
+          pattern: "^[0-9]{4}$"
+          example: "0742"
+          description: Merchant category code to submit for this transaction, if different from your account's default.
+
+    SubscriptionInitialRequest:
+      type: object
+      required: [amount, method, contract]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        billingAddress:
+          $ref: '#/components/schemas/InputAddress'
+        shippingAddress:
+          $ref: '#/components/schemas/InputAddress'
+        cardholder:
+          $ref: '#/components/schemas/Cardholder'
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        contract:
+          $ref: '#/components/schemas/RecurringContract'
+        purchaseDetails:
+          $ref: '#/components/schemas/PurchaseDetails'
+        authentication:
+          $ref: '#/components/schemas/Authentication'
+        customer:
+          $ref: '#/components/schemas/CustomerData'
+        mcc:
+          type: string
+          pattern: "^[0-9]{4}$"
+          example: "0742"
+          description: Merchant category code to submit for this transaction, if different from your account's default.
+
+    SubscriptionSubsequentRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+          description: Only needed to override the stored network token with fresh wallet/requestor data; omit to charge the stored token as-is.
+        authentication:
+          $ref: '#/components/schemas/Authentication'
+          description: 3RI (3DS Requestor Initiated) authentication data, if this subsequent charge itself needs to carry a fresh authentication result.
+
+    VerificationRequest:
+      type: object
+      description: A stored-token payment method (`method.token`) cannot be used for verification — use `method.card` or `method.remote`.
+      required: [method]
+      properties:
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+          description: Normally omitted; verification runs as a zero-amount authorization regardless.
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        billingAddress:
+          $ref: '#/components/schemas/InputAddress'
+        cardholder:
+          $ref: '#/components/schemas/Cardholder'
+        authentication:
+          $ref: '#/components/schemas/Authentication'
+        mcc:
+          type: string
+          pattern: "^[0-9]{4}$"
+          example: "0742"
+          description: Merchant category code to submit for this transaction, if different from your account's default.
+
+    TokenResponse:
+      type: object
+      description: Present on the response when `processing.saveCard` was `true` on the original authorization.
+      properties:
+        token:
+          type: string
+          description: The token value; store it and send it back as `method.token.value` on later requests.
+        panLast4:
+          type: string
+          description: Last 4 digits of the underlying card.
+        expiry:
+          type: string
+          description: Card/token expiry in `YYMM` format.
+        scheme:
+          type: string
+          description: Card scheme (e.g. `VISA`, `MASTERCARD`) the token was created against.
+
+    SchemeResponse:
+      type: object
+      description: Raw scheme-level response detail, useful when reconciling with issuer/scheme reporting.
+      properties:
+        rc:
+          type: string
+          description: The scheme's own response code.
+        mac:
+          type: string
+          description: Merchant advice code from the scheme, when present.
+        authIdentCode:
+          type: string
+          description: Authorization identification (approval) code from the scheme.
+
+    FraudScore:
+      type: object
+      properties:
+        score:
+          type: string
+          description: Merchant fraud score / ASI probability indicator.
+        reasonCode:
+          type: string
+          description: Reason code accompanying the fraud score.
+
+    AuthorizationVerificationDetails:
+      type: object
+      properties:
+        authIdentCode:
+          type: string
+          description: Authorization identification (approval) code.
+        avsResultCode:
+          type: string
+          description: Address verification service result code, present when `billingAddress` was sent.
+        cvv2ResultCode:
+          type: string
+          description: CVV2 verification result code, present when `card.cvv2` was sent.
+        aniResultCode:
+          type: string
+          description: Account name inquiry (account-name verification) result code.
+        cardholderInfoMessage:
+          type: string
+          description: Free-text message returned by the issuer for display to the cardholder, when present.
+
+    ChallengeDetails:
+      type: object
+      properties:
+        challengeUrl:
+          type: string
+          description: URL to load in the cardholder's browser (typically inside an iframe) to run the 3DS challenge.
+        threeDSServerTransID:
+          type: string
+          format: uuid
+          description: 3DS server transaction id; send this back on `POST /payments/{transactionRef}/continue`.
+        acsTransID:
+          type: string
+          format: uuid
+          description: ACS transaction id for this challenge.
+        messageVersion:
+          type: string
+          description: 3DS protocol message version used for the challenge.
+        challengeWindowSize:
+          type: string
+          description: EMV 3DS challenge window size code the ACS will render at.
+
+    AuthorizationResponse:
+      type: object
+      description: The outcome of a processed transaction. `code` carries the real result — see the Response codes reference.
+      properties:
+        responseTime:
+          type: string
+          example: "2026-09-24T10:15:30"
+          description: When Brik produced this response, as a local timestamp with no timezone offset (matches Java's `LocalDateTime`, not RFC 3339).
+        transactionRef:
+          type: string
+          format: uuid
+          description: Reference for this transaction; use it on every follow-up call (capture, refund, reversal, continue, etc.).
+        code:
+          type: string
+          example: "2000"
+          description: |
+            Numeric response code as a string. `2xxx` approved, `3xxx` soft decline, `4xxx` risk
+            decline, `5xxx` hard decline, `6xxx` strong customer authentication, `7xxx`
+            processor/format error, `8xxx` terminal/EMV kernel outcome. See the Response codes
+            reference for the full table.
+        message:
+          type: string
+          description: Human-readable text for `code`.
+        rrn:
+          type: string
+          description: Retrieval reference number assigned to the transaction.
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+        billingAmount:
+          $ref: '#/components/schemas/TotalAmount'
+          description: Amount in the cardholder's billing currency, when it differs from the transaction currency.
+        details:
+          $ref: '#/components/schemas/AuthorizationVerificationDetails'
+        fraudScore:
+          $ref: '#/components/schemas/FraudScore'
+        additionalDetails:
+          type: string
+          description: Free-text detail on a decline or error, when Vinr has one to add.
+        threeDSServerTransID:
+          type: string
+          format: uuid
+          description: Present when this transaction went through 3DS authentication.
+        token:
+          $ref: '#/components/schemas/TokenResponse'
+        scheme:
+          $ref: '#/components/schemas/SchemeResponse'
+
+    ThreeDSChallengeResponse:
+      type: object
+      description: Returned instead of `AuthorizationResponse` when the scheme requires a 3DS challenge (`code` `6000`).
+      properties:
+        responseTime:
+          type: string
+          example: "2026-09-24T10:15:30"
+          description: When Brik produced this response, as a local timestamp with no timezone offset (matches Java's `LocalDateTime`, not RFC 3339).
+        transactionRef:
+          type: string
+          format: uuid
+          description: Use this on `POST /payments/{transactionRef}/continue` once the challenge is complete.
+        code:
+          type: string
+          example: "6000"
+        message:
+          type: string
+        challenge:
+          $ref: '#/components/schemas/ChallengeDetails'
+
+    CaptureSuccessResponse:
+      type: object
+      description: Returned by a successful capture (`code` `2001`).
+      properties:
+        responseTime:
+          type: string
+          example: "2026-09-24T10:20:00"
+          description: When Brik produced this response, as a local timestamp with no timezone offset (matches Java's `LocalDateTime`, not RFC 3339).
+        transactionRef:
+          type: string
+          format: uuid
+        code:
+          type: string
+          example: "2001"
+        message:
+          type: string
+        amount:
+          $ref: '#/components/schemas/TotalAmount'
+          description: The amount cleared by this capture call (and every prior capture on the same authorization).
+        availableAmount:
+          $ref: '#/components/schemas/TotalAmount'
+          description: Amount still available to capture; present only for a multi-clearing (partial-shipment) authorization.
+
+    ValidationErrorResponse:
+      type: object
+      description: Bean-validation failure on the request body.
+      properties:
+        reason:
+          type: string
+          description: Present when exactly one field failed validation.
+        reasons:
+          type: array
+          items:
+            type: string
+          description: Present when more than one field failed validation.
+
+    GenericErrorResponse:
+      type: object
+      description: Malformed JSON, an invalid enum value, or an unhandled server error.
+      properties:
+        traceId:
+          type: string
+          description: Correlation id for this request; the same value as the `Brik-Trace-Id` response header.
+        invalidValue:
+          description: The value that failed to parse, when known.
+        path:
+          type: string
+          description: JSON path of the field that failed to parse, when known.
